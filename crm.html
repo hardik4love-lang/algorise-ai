@@ -355,6 +355,7 @@
       if (bounds.length) {
         _map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
       }
+      setTimeout(() => { if (_map) _map.invalidateSize(); }, 200);
     }
 
     function captureBrowserGps() {
