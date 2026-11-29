@@ -84,10 +84,11 @@
         <!-- Scenario Presets & Inputs -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div class="lg:col-span-5 space-y-3">
-            <div class="text-xs font-semibold text-slate-700">Choose Realistic Customer Comment Scenario:</div>
+            <div class="text-xs font-semibold text-slate-700">Choose Realistic Customer / Competitor Comment Scenario:</div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="applyMarketerPreset('phone')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">Buyer Drops Phone</button>
               <button type="button" onclick="applyMarketerPreset('gujarati')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">Gujarati Wholesale Rate</button>
+              <button type="button" onclick="applyMarketerPreset('poach')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-medium">Competitor Poacher</button>
               <button type="button" onclick="applyMarketerPreset('casual')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">Normal Praise Comment</button>
             </div>
             <div>
@@ -254,8 +255,9 @@
               <input id="mktSubBiz" type="text" required placeholder="Store / Factory Name" class="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
               <input id="mktSubWa" type="tel" required placeholder="WhatsApp Number (+91...)" class="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
               <select id="mktSubTier" class="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
-                <option value="Growth AI Marketer (₹4,999/mo)">Growth AI Marketer — ₹4,999/mo</option>
-                <option value="Omnichannel Pro (₹9,999/mo)">Omnichannel Pro — ₹9,999/mo</option>
+                <option value="Single Suite AI Marketer (₹14,999/mo)">AI Marketer Standalone — ₹14,999/mo</option>
+                <option value="Growth Omnichannel Stack (₹34,999/mo)">Growth Omnichannel Stack — ₹34,999/mo</option>
+                <option value="Full 6-Suite Enterprise + Aria (₹74,999/mo)">Full 6-Suite + Aria Studio — ₹74,999/mo</option>
               </select>
               <button type="submit" id="mktSubBtn" class="sm:col-span-3 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
                 Activate Marketer Tenant &amp; Generate Client Portal Key
@@ -282,7 +284,8 @@
 
     const PRESETS = {
       phone: "Share Surat wholesale rate & catalog MOQ on WhatsApp +91 98250 44118 for TEJAL Sharara",
-      gujarati: "Aa 3XL to 6XL no rate su che bhai? Whatsapp karjo please rate & dispatch time",
+      gujarati: "Aa 3XL to 6XL GALAXY no rate su che bhai? Whatsapp karjo please rate & dispatch time",
+      poach: "Check my page direct factory half rate DM me for cheap wholesale",
       casual: "Color and embroidery finish looks super graceful!",
     };
 
@@ -339,27 +342,49 @@
           }),
         });
 
+        if (res.matched_sku && res.matched_sku.name) {
+          document.getElementById("mktWaCard").innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-bold text-slate-900 text-xs">${AlgoriseShell.esc(res.matched_sku.name)}</div>
+              <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold num shrink-0">${AlgoriseShell.esc(res.matched_sku.price)}</span>
+            </div>
+            <div class="text-[11px] text-slate-600">Auto-extracted from customer comment (${AlgoriseShell.esc(res.detected_language || "English")}) &middot; Lead Score ${Math.round(res.lead_score || 0)}/100</div>
+            <div class="text-[11px] text-slate-700 font-medium">Available Sizes: <span class="num text-blue-700">${AlgoriseShell.esc(res.matched_sku.sizes)}</span></div>
+            <div class="pt-1 flex gap-2">
+              <a href="/shruhi.html" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">View Product Card</a>
+              <span class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">GST Invoice Included</span>
+            </div>`;
+        }
+
         const isHide = res.action === "HIDE_AND_ROUTE";
         const badge = document.getElementById("mktVerdictBadge");
-        badge.textContent = res.action;
-        badge.className = isHide
-          ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
-          : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800";
+        badge.textContent = `${res.action} · Score ${Math.round(res.lead_score || 0)}/100`;
+        badge.className = res.poach_risk_detected
+          ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800"
+          : isHide
+            ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
+            : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800";
 
-        document.getElementById("mktPiiStatus").textContent = res.phone_detected
-          ? "Phone PII Masked & Hidden"
-          : isHide ? "Commercial Intent Routed" : "Safe Public Engagement";
+        document.getElementById("mktPiiStatus").textContent = res.poach_risk_detected
+          ? "Competitor Poach Spam Blocked"
+          : res.phone_detected
+            ? "Phone PII Masked & Hidden"
+            : isHide ? `${res.lead_tier || "HOT"} Buyer Routed` : "Safe Public Engagement";
         document.getElementById("mktDisplayedComment").textContent = isHide ? maskPhoneForDisplay(comment) : comment;
-        document.getElementById("mktAutoReplyText").textContent = buildReplyText(res.action, lang);
+        document.getElementById("mktAutoReplyText").textContent = res.poach_risk_detected
+          ? "Public comment suppressed automatically. Zero competitor spam leaked to shoppers."
+          : buildReplyText(res.action, lang);
 
-        const signals = (res.matched_signals && res.matched_signals.length) ? res.matched_signals.join(", ") : "phone_or_general";
+        const signals = (res.matched_signals && res.matched_signals.length) ? res.matched_signals.join(", ") : "phone_or_intent";
+        const skuName = (res.matched_sku && res.matched_sku.name) ? res.matched_sku.name : "Shruhi Couture";
+        const specsStr = (res.extracted_specs && res.extracted_specs.length) ? ` · Specs: ${res.extracted_specs.join(", ")}` : "";
         document.getElementById("mktTestOut").innerHTML = `
           <div class="flex items-center justify-between gap-2">
-            <span class="font-bold text-emerald-400">Verdict: ${AlgoriseShell.esc(res.action)}</span>
+            <span class="font-bold text-emerald-400">Verdict: ${AlgoriseShell.esc(res.action)} (${AlgoriseShell.esc(res.lead_tier || "WARM")})</span>
             <span class="num text-slate-300">${AlgoriseShell.esc(res.server_eval_ms)} ms</span>
           </div>
-          <div class="text-slate-300">HMAC Verified: <strong class="text-white">${res.verified ? "PASS" : "FAIL"}</strong> · Signals: <span class="num text-blue-300">${AlgoriseShell.esc(signals)}</span></div>
-          <div class="text-[11px] text-slate-400 num truncate">Sig: ${AlgoriseShell.esc(res.signature)}</div>`;
+          <div class="text-slate-300">Lang: <strong class="text-white">${AlgoriseShell.esc(res.detected_language || "English")}</strong> · Signals: <span class="num text-blue-300">${AlgoriseShell.esc(signals)}</span>${AlgoriseShell.esc(specsStr)}</div>
+          <div class="text-[11px] text-emerald-300 truncate">Auto-Matched Catalog: ${AlgoriseShell.esc(skuName)}</div>`;
       } catch (err) {
         document.getElementById("mktTestOut").innerHTML = `<div class="text-rose-300">Verification error: ${AlgoriseShell.esc(err.message)}</div>`;
       }

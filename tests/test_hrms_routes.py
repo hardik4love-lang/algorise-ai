@@ -143,3 +143,33 @@ def test_hrms_biometric_punch_stock_and_payroll(hrms_client):
     )
     assert dec.status_code == 200
     assert dec.json()["leave"]["status"] == "APPROVED"
+
+    # Unpaid LOP leave & Overtime adjustment inside payroll
+    lop = hrms_client.post(
+        "/api/v1/hrms/leaves",
+        json={
+            "workspace_id": "demo_unit_2",
+            "emp_code": "EMP-102",
+            "leave_type": "LOP",
+            "from_date": "2026-11-10",
+            "to_date": "2026-11-12",
+            "days_count": 3.0,
+            "reason": "Unpaid absence",
+        },
+    ).json()["leave"]["leave_id"]
+    hrms_client.patch(f"/api/v1/hrms/leaves/{lop}", json={"workspace_id": "demo_unit_2", "status": "APPROVED"})
+
+    pay_lop = hrms_client.post(
+        "/api/v1/hrms/payroll/run",
+        json={
+            "workspace_id": "demo_unit_2",
+            "month_yyyy_mm": "2026-11",
+            "default_present_days": 26,
+            "overtime_hours_by_emp": {"EMP-102": 10.0},
+        },
+    ).json()
+    emp_102 = next(p for p in pay_lop["payslips"] if p["emp_code"] == "EMP-102")
+    assert emp_102["lop_days_deducted"] == 3.0
+    assert emp_102["paid_days"] == 23.0
+    assert float(emp_102["overtime_inr"]) > 0
+    assert "reorder_recommendations" in hrms_client.get("/api/v1/hrms/summary?workspace_id=demo_unit_2").json()

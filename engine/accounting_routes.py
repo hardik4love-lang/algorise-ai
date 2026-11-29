@@ -17,7 +17,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from engine.accounting import (
@@ -28,6 +28,7 @@ from engine.accounting import (
     evaluate_msme_43bh,
     parse_tally_xml,
     reconcile_gstr2b,
+    validate_gstin_checksum,
 )
 from engine.accounting_phase2 import (
     cancel_einvoice_irn,
@@ -125,6 +126,7 @@ class GSTCalculateRequest(BaseModel):
     company_state_code: str = Field("24", min_length=2, max_length=2)
     party_gstin: Optional[str] = None
     party_state_code: Optional[str] = None
+    tds_section: str = Field("NONE", max_length=16)
 
 
 class LedgerCreateRequest(BaseModel):
@@ -260,9 +262,15 @@ async def calculate_gst(req: GSTCalculateRequest):
             company_state_code=req.company_state_code,
             party_gstin=req.party_gstin,
             party_state_code=req.party_state_code,
+            tds_section=req.tds_section,
         )
     except AccountingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/compliance/validate-gstin")
+async def validate_gstin_endpoint(gstin: str = Query(..., min_length=15, max_length=15)):
+    return validate_gstin_checksum(gstin)
 
 
 @router.post("/shadow-audit")

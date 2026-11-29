@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from aria.model_router import FreeModelRouter
 from engine.aria_agent_orchestrator import AriaInfluencerOrchestrator
 from engine.aria_content_studio import AriaAutonomousContentStudio
 from engine.aria_youtube_influencer import AriaYouTubeInfluencerEngine
@@ -48,6 +49,7 @@ _yt_engine = AriaYouTubeInfluencerEngine()
 _studio_engine = AriaAutonomousContentStudio()
 _orchestrator = AriaInfluencerOrchestrator()
 _telegram = AlgoriseTelegramService()
+_model_router = FreeModelRouter()
 
 VALID_CALENDAR_STATUSES = ("DRAFT", "SAFETY_APPROVED", "SCHEDULED", "PUBLISHED")
 VALID_TASK_STATUSES = ("OPEN", "IN_PROGRESS", "DONE")
@@ -143,15 +145,19 @@ async def _authorize_workspace(workspace_id: str, api_key: str) -> None:
 
 
 def _safe_sqlite_metrics() -> Dict[str, Any]:
-    """Reads live summary metrics across sibling Algorise product databases safely."""
+    """Reads live summary metrics across all sibling Algorise product databases safely."""
     metrics: Dict[str, Any] = {
         "hrms_employees": 0,
         "hrms_punched_today": 0,
         "hrms_low_stock": 0,
+        "hrms_low_stock_skus": [],
+        "hrms_pending_leaves": 0,
         "hrms_stock_skus": 0,
         "field_reps_total": 0,
         "field_reps_on_duty": 0,
         "field_pipeline_inr": "0.00",
+        "books_companies": 0,
+        "books_vouchers": 0,
         "guardian_scans": 0,
         "guardian_scams_blocked": 0,
     }
@@ -170,11 +176,29 @@ def _safe_sqlite_metrics() -> Dict[str, Any]:
                     "SELECT COUNT(DISTINCT emp_code) FROM hrms_punches WHERE punched_at LIKE ?",
                     (f"{today}%",),
                 ).fetchone()[0]
-                stock = conn.execute("SELECT current_qty, reorder_level FROM hrms_stock_items").fetchall()
+                stock = conn.execute("SELECT sku, item_name, current_qty, reorder_level FROM hrms_stock_items").fetchall()
                 metrics["hrms_stock_skus"] = len(stock)
-                metrics["hrms_low_stock"] = sum(
-                    1 for s in stock if Decimal(str(s["current_qty"] or 0)) <= Decimal(str(s["reorder_level"] or 0))
-                )
+                low_list = [
+                    f"{s['sku']} ({s['current_qty']}/{s['reorder_level']})"
+                    for s in stock
+                    if Decimal(str(s["current_qty"] or 0)) <= Decimal(str(s["reorder_level"] or 0))
+                ]
+                metrics["hrms_low_stock"] = len(low_list)
+                metrics["hrms_low_stock_skus"] = low_list[:5]
+                metrics["hrms_pending_leaves"] = conn.execute(
+                    "SELECT COUNT(*) FROM hrms_leaves WHERE status = 'PENDING'"
+                ).fetchone()[0]
+    except Exception:
+        pass
+
+    try:
+        import engine.accounting as ac
+
+        acct_db = Path(ac.accounting_store.db_path)
+        if acct_db.exists():
+            with sqlite3.connect(str(acct_db), timeout=5.0) as conn:
+                metrics["books_companies"] = conn.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
+                metrics["books_vouchers"] = conn.execute("SELECT COUNT(*) FROM vouchers WHERE is_cancelled = 0").fetchone()[0]
     except Exception:
         pass
 
@@ -383,10 +407,24 @@ def _generate_assistant_reply(
                 "meta": {"task_id": tid, "metrics": metrics},
             }
 
+    if any(k in low for k in ("stock", "inventory", "reorder", "godown", "sku")):
+        low_skus = metrics.get("hrms_low_stock_skus") or []
+        sku_detail = ", ".join(low_skus) if low_skus else "All SKUs above reorder threshold"
+        return {
+            "intent": "inventory_audit",
+            "reply": (
+                f"PeopleOS Godown Inventory Audit: tracking {metrics['hrms_stock_skus']} active SKUs with {metrics['hrms_low_stock']} low-stock alert(s).\n"
+                f"• Actionable items: {sku_detail}.\n"
+                f"• Pending employee leave approvals waiting: {metrics.get('hrms_pending_leaves', 0)}."
+            ),
+            "meta": {"metrics": metrics},
+        }
+
     if any(k in low for k in ("brief", "status", "summary", "report", "today", "business", "how are")):
         reply = (
             f"Live Cross-Suite Business Pulse:\n"
-            f"• Workforce (PeopleOS): {metrics['hrms_employees']} active staff, {metrics['hrms_punched_today']} biometric punches logged today, {metrics['hrms_low_stock']} low-stock SKU alert(s) across {metrics['hrms_stock_skus']} items.\n"
+            f"• Workforce & Inventory (PeopleOS): {metrics['hrms_employees']} active staff, {metrics['hrms_punched_today']} biometric punches today, {metrics['hrms_low_stock']} low-stock alert(s), {metrics.get('hrms_pending_leaves', 0)} pending leaves.\n"
+            f"• Accounting & GST (BooksOS): {metrics.get('books_companies', 0)} active entities, {metrics.get('books_vouchers', 0)} Merkle-chained GST vouchers.\n"
             f"• Field Sales (FieldCRM): {metrics['field_reps_on_duty']}/{metrics['field_reps_total']} reps on duty, open pipeline INR {metrics['field_pipeline_inr']}.\n"
             f"• Security (Guardian Angel): {metrics['guardian_scans']} threat scans processed ({metrics['guardian_scams_blocked']} high-risk scams blocked).\n"
             f"• AI Influencer & Executive Queue: {cal_items} studio reels queued, {open_tasks} open action tasks."
@@ -503,6 +541,17 @@ async def chat_with_aria(
             (f"MSG-{uuid.uuid4().hex[:8].upper()}", req.workspace_id, req.message.strip(), now),
         )
         res = _generate_assistant_reply(conn, req.workspace_id, req.message, metrics)
+        llm_provider = "deterministic_ops_engine"
+        if res["intent"] in ("concierge_overview", "sales_draft") and _model_router.available():
+            sys_prompt = (
+                "You are Aria Executive AI for Algorise AI Solutions. Use only the real live workspace metrics provided. "
+                f"Live metrics: {json.dumps(metrics)}"
+            )
+            llm_out = await _model_router.generate(req.message, system=sys_prompt, max_tokens=280)
+            if llm_out.get("text"):
+                res["reply"] = llm_out["text"].strip()
+                llm_provider = f"cloud_llm:{llm_out.get('provider', 'router')}"
+        res["meta"]["model_engine"] = llm_provider
         asst_id = f"MSG-{uuid.uuid4().hex[:8].upper()}"
         conn.execute(
             "INSERT INTO aria_messages (msg_id, workspace_id, role, content, intent, data_json, created_at) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
@@ -578,6 +627,15 @@ async def generate_influencer_package(
 
     lang_tag = f"[{lang}] " if lang.lower() != "english" else ""
     hook = f"{lang_tag}How {brand} turns {topic} into measurable customer growth without wasting budget."
+    hook_score = 72
+    if len(hook) <= 135:
+        hook_score += 8
+    if any(w in topic.lower() for w in ("zero", "stop", "save", "fast", "s to 6xl", "gst", "festive", "auto")):
+        hook_score += 10
+    if brand.lower() in hook.lower():
+        hook_score += 5
+    hook_score = min(98, hook_score)
+    retention_pct = round(54.0 + (hook_score * 0.34), 1)
     script = (
         f"{hook} Most teams handle {topic} manually and lose high-intent buyers inside public comments or delayed spreadsheets. "
         f"With {brand} powered by Algorise AI, inquiries trigger sub-second protection, automated WhatsApp follow-ups, "
@@ -626,7 +684,13 @@ async def generate_influencer_package(
         )
         conn.commit()
         row = conn.execute("SELECT * FROM aria_content_calendar WHERE content_id = ?", (cid,)).fetchone()
-    return {"generated": True, "safety_score": score, "content": dict(row)}
+    return {
+        "generated": True,
+        "safety_score": score,
+        "viral_hook_score": hook_score,
+        "estimated_retention_pct": retention_pct,
+        "content": dict(row),
+    }
 
 
 @router.patch("/calendar/{content_id}")

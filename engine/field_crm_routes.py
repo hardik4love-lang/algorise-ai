@@ -34,6 +34,15 @@ FIELD_DB_PATH = DATA_DIR / "field_crm.db"
 TWOPLACES = Decimal("0.01")
 VALID_STAGES = ("NEW", "QUALIFIED", "VISIT_SCHEDULED", "PROPOSAL_SENT", "WON", "LOST")
 VALID_EVENTS = ("PUNCH_IN", "GPS_PING", "CLIENT_VISIT", "PUNCH_OUT")
+STAGE_WEIGHTS: Dict[str, Decimal] = {
+    "NEW": Decimal("0.15"),
+    "QUALIFIED": Decimal("0.35"),
+    "VISIT_SCHEDULED": Decimal("0.55"),
+    "PROPOSAL_SENT": Decimal("0.80"),
+    "WON": Decimal("1.00"),
+    "LOST": Decimal("0.00"),
+}
+TA_DA_RATE_INR_PER_KM = Decimal("8.50")
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -89,6 +98,8 @@ def _init_field_db() -> None:
                 location_label TEXT DEFAULT '',
                 notes TEXT DEFAULT '',
                 distance_from_prev_km REAL NOT NULL DEFAULT 0.0,
+                speed_kmh REAL NOT NULL DEFAULT 0.0,
+                verification_status TEXT NOT NULL DEFAULT 'VERIFIED_GPS',
                 created_at TEXT NOT NULL
             );
 
@@ -108,6 +119,14 @@ def _init_field_db() -> None:
             );
             """
         )
+        for col_sql in (
+            "ALTER TABLE field_attendance_pings ADD COLUMN speed_kmh REAL NOT NULL DEFAULT 0.0",
+            "ALTER TABLE field_attendance_pings ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'VERIFIED_GPS'",
+        ):
+            try:
+                conn.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass
 
 
 _init_field_db()
@@ -223,8 +242,18 @@ async def get_field_overview(
 
     on_duty = sum(1 for r in reps if r["duty_status"] == "ON_DUTY")
     pipeline_val = sum((Decimal(l["estimated_value_inr"]) for l in leads if l["stage"] not in ("LOST",)), Decimal("0.00"))
+    weighted_val = sum(
+        (Decimal(l["estimated_value_inr"]) * STAGE_WEIGHTS.get(str(l["stage"] or "").upper(), Decimal("0.15")) for l in leads),
+        Decimal("0.00"),
+    )
     won_val = sum((Decimal(l["estimated_value_inr"]) for l in leads if l["stage"] == "WON"), Decimal("0.00"))
     total_km = round(sum(float(p["distance_from_prev_km"] or 0.0) for p in pings), 2)
+    verified_km = round(
+        sum(float(p["distance_from_prev_km"] or 0.0) for p in pings if p.get("verification_status", "VERIFIED_GPS") == "VERIFIED_GPS"),
+        2,
+    )
+    spoof_flags = sum(1 for p in pings if p.get("verification_status") == "IMPOSSIBLE_SPEED_SPOOF")
+    ta_da_inr = (Decimal(str(verified_km)) * TA_DA_RATE_INR_PER_KM).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
     return {
         "workspace_id": workspace_id,
@@ -233,8 +262,12 @@ async def get_field_overview(
             "on_duty_reps": on_duty,
             "gps_pings_logged": len(pings),
             "total_tracked_km": total_km,
+            "verified_km": verified_km,
+            "flagged_spoof_count": spoof_flags,
+            "ta_da_allowance_inr": str(ta_da_inr),
             "active_deals": sum(1 for l in leads if l["stage"] not in ("WON", "LOST")),
             "pipeline_value_inr": str(pipeline_val.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+            "weighted_forecast_inr": str(weighted_val.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
             "won_value_inr": str(won_val.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
         },
         "reps": reps,
@@ -308,8 +341,24 @@ async def record_field_ping(
             raise HTTPException(status_code=404, detail=f"Field rep {code} not found")
 
         dist_km = 0.0
+        speed_kmh = 0.0
+        verif_status = "VERIFIED_GPS"
         if rep["last_lat"] is not None and rep["last_lng"] is not None:
             dist_km = _haversine_km(float(rep["last_lat"]), float(rep["last_lng"]), req.lat, req.lng)
+            last_ts_raw = str(rep["last_ping_at"] or "").strip()
+            if last_ts_raw:
+                try:
+                    prev_dt = datetime.fromisoformat(last_ts_raw.replace("Z", "+00:00"))
+                    now_dt = datetime.fromisoformat(now.replace("Z", "+00:00"))
+                    elapsed_h = max((now_dt - prev_dt).total_seconds(), 1.0) / 3600.0
+                    speed_kmh = round(dist_km / elapsed_h, 1)
+                except Exception:
+                    speed_kmh = 0.0
+
+        if dist_km > 2.0 and speed_kmh > 140.0:
+            verif_status = "IMPOSSIBLE_SPEED_SPOOF"
+        elif req.accuracy_m > 120.0:
+            verif_status = "LOW_GPS_ACCURACY"
 
         new_duty = "OFF_DUTY" if ev == "PUNCH_OUT" else "ON_DUTY"
         lbl = req.location_label.strip() or f"{req.lat:.4f}, {req.lng:.4f}"
@@ -324,10 +373,10 @@ async def record_field_ping(
         conn.execute(
             """
             INSERT INTO field_attendance_pings
-            (ping_id, workspace_id, rep_id, rep_code, rep_name, event_type, lat, lng, accuracy_m, location_label, notes, distance_from_prev_km, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (ping_id, workspace_id, rep_id, rep_code, rep_name, event_type, lat, lng, accuracy_m, location_label, notes, distance_from_prev_km, speed_kmh, verification_status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (ping_id, req.workspace_id, rep["rep_id"], code, rep["full_name"], ev, req.lat, req.lng, req.accuracy_m, lbl, req.notes.strip(), dist_km, now),
+            (ping_id, req.workspace_id, rep["rep_id"], code, rep["full_name"], ev, req.lat, req.lng, req.accuracy_m, lbl, req.notes.strip(), dist_km, speed_kmh, verif_status, now),
         )
         conn.commit()
         ping_row = conn.execute("SELECT * FROM field_attendance_pings WHERE ping_id = ?", (ping_id,)).fetchone()

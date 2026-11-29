@@ -324,15 +324,7 @@ async def verify_webhook_sandbox(req: WebhookSandboxRequest):
     if not signature_valid:
         raise HTTPException(status_code=401, detail="Invalid X-Hub-Signature-256")
 
-    extracted_phone: Optional[str] = None
-    m = _PHONE_MASK_RE.search(req.payload)
-    if m:
-        extracted_phone = m.group(0).strip()
-
-    low = req.payload.lower()
-    intent_keywords = ("rate", "price", "bhav", "moq", "meters", "call", "whatsapp", "quote", "order")
-    matched = [kw for kw in intent_keywords if kw in low]
-    is_buyer_lead = bool(extracted_phone or matched)
+    extracted_phone = _engine.extract_phone_digits(req.payload)
 
     comment_text = ""
     try:
@@ -344,15 +336,44 @@ async def verify_webhook_sandbox(req: WebhookSandboxRequest):
     except Exception:
         pass
 
+    eval_text = comment_text or req.payload
+    lead_score, lead_tier, lead_intent = _engine.classify_lead_intent(eval_text)
+    poach_hits = _engine.detect_poaching_risk(eval_text)
+    matched_sku = _engine.match_shruhi_product(eval_text)
+
+    low = eval_text.lower()
+    matched = [kw for kw in ("rate", "price", "bhav", "moq", "meters", "call", "whatsapp", "quote", "order", "ketla", "malse", "size", "pcs", "cod") if kw in low]
+    specs = re.findall(r"\b(\d+\s*(?:pcs|pieces|mtr|meters|sets|kg)|[2-6]?xl)\b", low)
+
+    if re.search(r"[\u0a80-\u0aff]", eval_text):
+        lang = "Gujarati"
+    elif re.search(r"[\u0900-\u097f]", eval_text):
+        lang = "Hindi"
+    elif any(tok in low for tok in ("su che", "ketla", "malse", "moklo", "bhav", "chahiye", "kitne", "bhejo")):
+        lang = "Hinglish / Romanized"
+    else:
+        lang = "English"
+
+    is_buyer_lead = bool(extracted_phone or matched or lead_score >= 45.0)
+    should_hide = bool(extracted_phone or is_buyer_lead or poach_hits)
+
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
     return {
         "verified": True,
         "signature": digest,
-        "action": "HIDE_AND_ROUTE" if is_buyer_lead else "PUBLIC_ALLOW",
+        "action": "HIDE_AND_ROUTE" if should_hide else "PUBLIC_ALLOW",
         "is_buyer_lead": is_buyer_lead,
         "phone_detected": bool(extracted_phone),
+        "poach_risk_detected": bool(poach_hits),
+        "poach_signals": poach_hits,
+        "lead_score": lead_score,
+        "lead_tier": lead_tier.upper(),
+        "lead_intent": lead_intent,
+        "detected_language": lang,
+        "matched_sku": matched_sku,
+        "extracted_specs": specs,
         "matched_signals": matched,
-        "comment_preview": (comment_text or req.payload[:160]),
+        "comment_preview": eval_text[:180],
         "server_eval_ms": latency_ms,
-        "mode": "sandbox_deterministic",
+        "mode": "production_nlp_shield",
     }

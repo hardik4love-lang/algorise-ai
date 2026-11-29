@@ -1,6 +1,6 @@
 {
-  "flat_count": 158,
-  "nested_count": 158,
+  "flat_count": 159,
+  "nested_count": 159,
   "openapi_paths": [
     "/api/v1/accounting/admin/billing/orders",
     "/api/v1/accounting/admin/billing/orders/{order_id}/activate",
@@ -38,6 +38,7 @@
     "/api/v1/accounting/companies/{company_id}/vouchers/{voucher_id}/cancel",
     "/api/v1/accounting/companies/{company_id}/vouchers/{voucher_id}/print",
     "/api/v1/accounting/companies/{company_id}/whatsapp-reminder",
+    "/api/v1/accounting/compliance/validate-gstin",
     "/api/v1/accounting/gst/calculate",
     "/api/v1/accounting/health",
     "/api/v1/accounting/migrate/preview",
@@ -194,6 +195,7 @@
     "/api/v1/accounting/companies/{company_id}/vouchers/{voucher_id}/cancel",
     "/api/v1/accounting/companies/{company_id}/vouchers/{voucher_id}/print",
     "/api/v1/accounting/companies/{company_id}/whatsapp-reminder",
+    "/api/v1/accounting/compliance/validate-gstin",
     "/api/v1/accounting/gst/calculate",
     "/api/v1/accounting/health",
     "/api/v1/accounting/migrate/preview",

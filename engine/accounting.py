@@ -103,6 +103,65 @@ def _normalize_invoice_no(inv_no: str) -> str:
     return re.sub(r"^0+", "", s) or s
 
 
+GST_STATE_CODES: Dict[str, str] = {
+    "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
+    "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan",
+    "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh",
+    "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura",
+    "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand",
+    "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat",
+    "26": "Dadra & Nagar Haveli and Daman & Diu", "27": "Maharashtra", "29": "Karnataka",
+    "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu",
+    "34": "Puducherry", "35": "Andaman & Nicobar Islands", "36": "Telangana",
+    "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory", "99": "Centre Jurisdiction",
+}
+
+TDS_SECTION_RATES: Dict[str, Decimal] = {
+    "NONE": Decimal("0.00"),
+    "194C_1": Decimal("0.01"),  # Individual/HUF Contractor 1%
+    "194C_2": Decimal("0.02"),  # Company/Firm Contractor 2%
+    "194H": Decimal("0.05"),    # Commission/Brokerage 5%
+    "194I": Decimal("0.10"),    # Rent 10%
+    "194J": Decimal("0.10"),    # Professional/Technical Fees 10%
+}
+
+_MOD36_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def validate_gstin_checksum(gstin: Optional[str]) -> Dict[str, Any]:
+    """Validate Indian GSTIN 15-char format, valid CBIC state code, and Mod-36 weighted checksum."""
+    raw = (gstin or "").upper().strip()
+    if not raw:
+        return {"provided": False, "format_valid": False, "checksum_valid": False, "state_code": "", "state_name": ""}
+    state_code = raw[:2] if len(raw) >= 2 else ""
+    state_name = GST_STATE_CODES.get(state_code, "Unknown State Code")
+    fmt_ok = bool(re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]", raw))
+    if not fmt_ok or state_code not in GST_STATE_CODES:
+        return {
+            "provided": True,
+            "gstin": raw,
+            "format_valid": fmt_ok,
+            "checksum_valid": False,
+            "state_code": state_code,
+            "state_name": state_name,
+        }
+    total = 0
+    for idx, ch in enumerate(raw[:14]):
+        val = _MOD36_CHARS.index(ch)
+        prod = val * (2 if idx % 2 else 1)
+        total += (prod // 36) + (prod % 36)
+    expected_digit = _MOD36_CHARS[(36 - (total % 36)) % 36]
+    return {
+        "provided": True,
+        "gstin": raw,
+        "format_valid": True,
+        "checksum_valid": raw[14] == expected_digit,
+        "expected_check_digit": expected_digit,
+        "state_code": state_code,
+        "state_name": state_name,
+    }
+
+
 def _gstin_state_code(gstin: Optional[str]) -> str:
     if not gstin or len(gstin.strip()) < 2:
         return ""
@@ -125,8 +184,9 @@ def compute_gst_breakdown(
     company_state_code: str,
     party_gstin: Optional[str] = None,
     party_state_code: Optional[str] = None,
+    tds_section: str = "NONE",
 ) -> Dict[str, Any]:
-    """Compute CGST/SGST vs IGST deterministically using Decimal math."""
+    """Compute CGST/SGST vs IGST, TDS deduction, E-Way Bill gate, and GSTIN Mod-36 diagnostics."""
     taxable = to_decimal(taxable_amount)
     rate = to_decimal(gst_rate_pct)
     total_tax = (taxable * rate / Decimal("100")).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
@@ -146,15 +206,39 @@ def compute_gst_breakdown(
         igst = ZERO
         supply_type = "INTRA_STATE"
 
+    gross_total = (taxable + total_tax).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+    tds_key = (tds_section or "NONE").upper().strip()
+    tds_rate = TDS_SECTION_RATES.get(tds_key, ZERO)
+    tds_amount = (taxable * tds_rate).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+    net_payable_after_tds = (gross_total - tds_amount).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+
+    gstin_diag = validate_gstin_checksum(party_gstin)
+    warnings: List[str] = []
+    if gstin_diag.get("provided") and not gstin_diag.get("checksum_valid"):
+        warnings.append(
+            f"Party GSTIN {gstin_diag.get('gstin')} failed CBIC Mod-36 check digit (expected {gstin_diag.get('expected_check_digit', 'valid char')})."
+        )
+    eway_required = gross_total >= Decimal("50000.00")
+    if eway_required:
+        warnings.append("Gross value exceeds ₹50,000 GST E-Way Bill Part-A/B threshold for goods movement.")
+
     return {
         "supply_type": supply_type,
+        "seller_state_name": GST_STATE_CODES.get(resolved_comp_state, resolved_comp_state),
+        "buyer_state_name": GST_STATE_CODES.get(resolved_party_state, resolved_party_state),
         "taxable_amount": str(taxable),
         "gst_rate_pct": str(rate),
         "cgst": str(cgst),
         "sgst": str(sgst),
         "igst": str(igst),
         "total_tax": str(total_tax),
-        "gross_total": str((taxable + total_tax).quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+        "gross_total": str(gross_total),
+        "tds_section": tds_key if tds_key in TDS_SECTION_RATES else "NONE",
+        "tds_amount": str(tds_amount),
+        "net_payable_after_tds": str(net_payable_after_tds),
+        "eway_bill_required": eway_required,
+        "party_gstin_check": gstin_diag,
+        "compliance_warnings": warnings,
     }
 
 

@@ -82,10 +82,20 @@ def test_aria_influencer_generation_safety_and_calendar(aria_client):
         },
     )
     assert gen.status_code == 200
+    assert gen.json()["viral_hook_score"] >= 80
     content = gen.json()["content"]
     assert content["safety_cleared"] == 1
     assert content["status"] == "SAFETY_APPROVED"
     cid = content["content_id"]
+
+    # Inventory & cross-suite intelligence query
+    inv = aria_client.post(
+        "/api/v1/aria/assistant/chat",
+        json={"workspace_id": "demo_aria_brand", "message": "Check low stock SKU inventory status"},
+    )
+    assert inv.status_code == 200
+    assert inv.json()["intent"] == "inventory_audit"
+    assert "PeopleOS" in inv.json()["reply"]
 
     # Promote calendar item to PUBLISHED
     pub = aria_client.patch(

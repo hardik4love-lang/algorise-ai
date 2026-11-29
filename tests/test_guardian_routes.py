@@ -317,3 +317,36 @@ def test_guardian_stripe_webhook_and_meta_sandbox(guardian_client, monkeypatch):
     assert sb_resp.status_code == 200
     assert sb_resp.json()["action"] == "HIDE_AND_ROUTE"
     assert sb_resp.json()["phone_detected"] is True
+
+    # 3. Spaced phone + competitor poaching + Gujarati NLP precision in sandbox
+    poach_payload = '{"entry":[{"changes":[{"value":{"text":"Check my page direct factory half rate DM me for cheap GALAXY 5XL +91 98250 44118"}}]}]}'
+    poach_resp = guardian_client.post(
+        "/api/v1/meta/webhook/sandbox-verify",
+        json={"payload": poach_payload, "secret": sb_secret},
+    )
+    assert poach_resp.status_code == 200
+    pdata = poach_resp.json()
+    assert pdata["action"] == "HIDE_AND_ROUTE"
+    assert pdata["phone_detected"] is True
+    assert pdata["poach_risk_detected"] is True
+    assert "GALAXY" in pdata["matched_sku"]["name"]
+
+    # 4. Guardian Digital Arrest + Levenshtein typosquatting + Corporate $49 desk
+    scam = guardian_client.post(
+        "/api/v1/guardian/triage",
+        json={
+            "channel": "CALL",
+            "content": "CBI officer says digital arrest issued for narcotics parcel; login at https://paypa1.com/verify",
+            "region": "IN",
+        },
+    )
+    assert scam.status_code == 200
+    assert scam.json()["category"] == "CRITICAL_FRAUD"
+    assert any("typosquat" in r.lower() or "lookalike" in r.lower() for u in scam.json()["extracted_urls"] for r in u["reasons"])
+
+    corp_order = guardian_client.post(
+        "/api/v1/guardian/orders",
+        json={"plan_tier": "corporate", "region": "US", "customer_name": "Ops Dir", "customer_email": "ops@acme.com"},
+    )
+    assert corp_order.status_code == 200
+    assert corp_order.json()["amount"] == 49.0

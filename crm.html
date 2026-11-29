@@ -61,12 +61,14 @@
           <div id="kpiCrmReps" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
         </div>
         <div class="card-panel p-4">
-          <div class="text-xs text-slate-500 font-medium">Distance Tracked Today</div>
+          <div class="text-xs text-slate-500 font-medium">Verified GPS &amp; TA/DA</div>
           <div id="kpiCrmKm" class="text-2xl font-bold text-blue-700 num mt-1">—</div>
+          <div id="kpiCrmTada" class="text-[11px] text-slate-500 num mt-0.5">₹0.00 TA/DA verified</div>
         </div>
         <div class="card-panel p-4">
-          <div class="text-xs text-slate-500 font-medium">Active Open Pipeline</div>
+          <div class="text-xs text-slate-500 font-medium">Weighted Forecast / Pipeline</div>
           <div id="kpiCrmPipe" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+          <div id="kpiCrmWeighted" class="text-[11px] text-blue-700 num mt-0.5">Expected: ₹0.00</div>
         </div>
         <div class="card-panel p-4">
           <div class="text-xs text-slate-500 font-medium">Closed WON Revenue</div>
@@ -398,8 +400,10 @@
         const data = await AlgoriseShell.apiFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
         const k = data.kpis || {};
         document.getElementById("kpiCrmReps").textContent = `${k.on_duty_reps ?? 0} / ${k.total_reps ?? 0}`;
-        document.getElementById("kpiCrmKm").textContent = `${Number(k.total_tracked_km ?? 0).toFixed(1)} km`;
+        document.getElementById("kpiCrmKm").textContent = `${Number(k.verified_km ?? k.total_tracked_km ?? 0).toFixed(1)} km`;
+        document.getElementById("kpiCrmTada").textContent = `${AlgoriseShell.fmtINR(k.ta_da_allowance_inr ?? 0)} TA/DA (${k.flagged_spoof_count ?? 0} flags)`;
         document.getElementById("kpiCrmPipe").textContent = AlgoriseShell.fmtINR(k.pipeline_value_inr ?? 0);
+        document.getElementById("kpiCrmWeighted").textContent = `Weighted Forecast: ${AlgoriseShell.fmtINR(k.weighted_forecast_inr ?? 0)}`;
         document.getElementById("kpiCrmWon").textContent = AlgoriseShell.fmtINR(k.won_value_inr ?? 0);
 
         const reps = data.reps || [];
@@ -421,7 +425,7 @@
             <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(p.rep_code)}</td>
             <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${AlgoriseShell.esc(p.event_type)}</span></td>
             <td class="text-slate-600">${AlgoriseShell.esc(p.location_label || "Coordinates Logged")}</td>
-            <td class="text-right num text-slate-700">${Number(p.distance_from_prev_km || 0).toFixed(2)} km</td>
+            <td class="text-right num text-slate-700">${Number(p.distance_from_prev_km || 0).toFixed(2)} km <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${p.verification_status === "IMPOSSIBLE_SPEED_SPOOF" ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"}">${AlgoriseShell.esc(p.verification_status || "VERIFIED_GPS")}</span></td>
           </tr>`).join("");
 
         const leads = data.leads || [];

@@ -214,6 +214,37 @@ OFFICIAL_TRUSTED_DOMAINS = (
     "barclays.co.uk",
     "hsbc.co.uk",
     "lloydsbank.com",
+    "rbi.org.in",
+    "incometax.gov.in",
+    "gst.gov.in",
+    "uidai.gov.in",
+    "epfindia.gov.in",
+    "npci.org.in",
+    "sbi.co.in",
+    "onlinesbi.sbi",
+    "hdfcbank.com",
+    "icicibank.com",
+    "axisbank.com",
+    "indiapost.gov.in",
+    "irctc.co.in",
+    "gov.in",
+)
+
+PROTECTED_BRAND_STEMS = (
+    "paypal",
+    "microsoft",
+    "google",
+    "apple",
+    "amazon",
+    "usps",
+    "royalmail",
+    "chase",
+    "hdfcbank",
+    "icicibank",
+    "incometax",
+    "npci",
+    "irctc",
+    "uidai",
 )
 
 RISKY_TLDS = {
@@ -326,12 +357,69 @@ COERCION_RULES = (
         re.compile(r"\b(guaranteed \d+% daily|deposit USDT|VIP crypto mining|financial analyst uncle)\b", re.IGNORECASE),
         55,
     ),
+    (
+        "Digital Arrest / Cyber Police Extortion",
+        re.compile(
+            r"\b(digital arrest|CBI officer|NCB narcotics|TRAI disconnect|SIM (?:will be )?blocked in \d+ hours|"
+            r"customs seized.*parcel|skype interrogation|RBI supervision account|money laundering case)\b",
+            re.IGNORECASE,
+        ),
+        60,
+    ),
+    (
+        "UPI Collect / QR PIN Extraction Trap",
+        re.compile(
+            r"\b(enter(?: your)? UPI PIN to receive|scan QR to (?:claim|receive)|approve collect request|"
+            r"KYC suspended today|update pan kyc immediately|cashback lottery approve)\b",
+            re.IGNORECASE,
+        ),
+        55,
+    ),
+    (
+        "Utility / Electricity / FASTag Disconnect Threat",
+        re.compile(
+            r"\b(electricity (?:supply|power) (?:will be )?disconnected tonight|bescom|mseb|tata power officer|"
+            r"FASTag (?:blacklist|kyc suspended))\b",
+            re.IGNORECASE,
+        ),
+        50,
+    ),
 )
 
 URGENCY_PAT = re.compile(
     r"\b(within 24\s?h(?:ours)?|within 30 minutes|do not hang up|immediate action|account suspended|final (notice|warning)|avoid court|legal action)\b",
     re.IGNORECASE,
 )
+
+
+def _levenshtein(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        curr = [i]
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            curr.append(min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def _detect_typosquat_brand(host: str) -> Optional[str]:
+    if _host_matches_official(host):
+        return None
+    normalized = host.translate(str.maketrans({"0": "o", "1": "l", "3": "e", "5": "s", "@": "a"}))
+    labels = [lbl for lbl in normalized.split(".") if lbl and lbl not in ("www", "com", "org", "net", "in", "co", "uk", "gov")]
+    for lbl in labels:
+        for stem in PROTECTED_BRAND_STEMS:
+            if lbl == stem and not _host_matches_official(host):
+                return stem
+            if abs(len(lbl) - len(stem)) <= 2 and len(lbl) >= 4:
+                if _levenshtein(lbl, stem) <= 2 or (stem in lbl and lbl != stem):
+                    return stem
+    return None
 
 
 def _host_matches_official(host: str) -> bool:
@@ -380,9 +468,16 @@ def analyze_urls(text: str) -> List[ExtractedUrlReport]:
                 if verdict == "SAFE_OFFICIAL":
                     verdict = "SUSPICIOUS"
                 reasons.append("Masking URL shortener hides real destination.")
-            if any(brand in host for brand in ("irs", "hmrc", "usps", "royalmail", "paypal", "chase", "microsoft", "apple")) and not _host_matches_official(host):
+            if any(brand in host for brand in ("irs", "hmrc", "usps", "royalmail", "paypal", "chase", "microsoft", "apple", "sbi", "hdfc", "icici", "incometax", "uidai")) and not _host_matches_official(host):
                 verdict = "MALICIOUS"
                 reasons.append("Brand name embedded inside unofficial third-party domain.")
+            typo_match = _detect_typosquat_brand(host)
+            if typo_match and verdict != "MALICIOUS":
+                verdict = "MALICIOUS"
+                reasons.append(f"Visual lookalike / typosquatting similarity to official '{typo_match}' brand.")
+            if any(ord(ch) > 127 for ch in host):
+                verdict = "MALICIOUS"
+                reasons.append("Non-ASCII homoglyph character in hostname.")
             if verdict == "SAFE_OFFICIAL":
                 verdict = "SUSPICIOUS"
                 reasons.append("External third-party domain; verify independently before entering credentials.")
@@ -660,6 +755,13 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
         "UK": {"amount": 119.00, "currency": "GBP"},
         "IN": {"amount": 11999.0, "currency": "INR"},
         "interval": "year",
+    },
+    "corporate": {
+        "label": "Corporate & Family Office Security Desk (Up to 25 Seats)",
+        "US": {"amount": 49.00, "currency": "USD"},
+        "UK": {"amount": 39.00, "currency": "GBP"},
+        "IN": {"amount": 3999.0, "currency": "INR"},
+        "interval": "month",
     },
 }
 

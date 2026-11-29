@@ -79,3 +79,22 @@ def test_field_overview_gps_ping_and_lead_pipeline(field_client):
     # Production workspace without API key must fail 401
     unauth = field_client.get("/api/v1/field/overview?workspace_id=prod_field_99")
     assert unauth.status_code == 401
+
+    # Impossible speed jump within seconds must flag IMPOSSIBLE_SPEED_SPOOF and exclude from TA/DA verified km
+    spoof = field_client.post(
+        "/api/v1/field/attendance/ping",
+        json={
+            "workspace_id": "demo_field_team",
+            "rep_code": "REP-01",
+            "event_type": "GPS_PING",
+            "lat": 28.6139,
+            "lng": 77.2090,
+            "accuracy_m": 15.0,
+            "location_label": "Impossible instant Delhi jump",
+        },
+    )
+    assert spoof.status_code == 200
+    assert spoof.json()["ping"]["verification_status"] == "IMPOSSIBLE_SPEED_SPOOF"
+    ov2 = field_client.get("/api/v1/field/overview?workspace_id=demo_field_team").json()
+    assert ov2["kpis"]["flagged_spoof_count"] >= 1
+    assert float(ov2["kpis"]["weighted_forecast_inr"]) <= float(ov2["kpis"]["pipeline_value_inr"])

@@ -7,23 +7,41 @@ from typing import Dict, Any, Optional
 
 # Commercial tier definitions
 PLAN_PRICING: Dict[str, Dict[str, Any]] = {
+    "single_suite": {
+        "name": "Single Suite Commercial License",
+        "monthly": 14999.0,
+        "setup": 14999.0,
+        "advance_pct": 0.25,
+    },
+    "growth_ops": {
+        "name": "Growth Operations Stack (HRMS + FieldCRM + Aria)",
+        "monthly": 34999.0,
+        "setup": 19999.0,
+        "advance_pct": 0.25,
+    },
+    "full_suite": {
+        "name": "Full 6-Suite AI + Aria Influencer Studio",
+        "monthly": 74999.0,
+        "setup": 25000.0,
+        "advance_pct": 0.30,
+    },
     "starter": {
-        "name": "Starter Merchant",
-        "monthly": 12499.0,
-        "setup": 12499.0,
-        "advance_pct": 0.20,
+        "name": "Single Suite Commercial License",
+        "monthly": 14999.0,
+        "setup": 14999.0,
+        "advance_pct": 0.25,
     },
     "pro": {
-        "name": "Surat Business Pro",
-        "monthly": 29999.0,
-        "setup": 29999.0,
-        "advance_pct": 0.20,
+        "name": "Growth Operations Stack",
+        "monthly": 34999.0,
+        "setup": 19999.0,
+        "advance_pct": 0.25,
     },
     "enterprise": {
-        "name": "Enterprise / Agency",
-        "monthly": 64999.0,
-        "setup": 64999.0,
-        "advance_pct": 0.20,
+        "name": "Full 6-Suite AI + Aria Influencer Studio",
+        "monthly": 74999.0,
+        "setup": 25000.0,
+        "advance_pct": 0.30,
     },
 }
 

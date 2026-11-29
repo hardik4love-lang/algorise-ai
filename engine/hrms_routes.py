@@ -304,6 +304,7 @@ class PayrollRunRequest(BaseModel):
     month_yyyy_mm: str = Field("2026-11", pattern=r"^\d{4}-\d{2}$")
     default_present_days: int = Field(26, ge=1, le=31)
     use_punches_only: bool = False
+    overtime_hours_by_emp: Dict[str, float] = Field(default_factory=dict)
 
 
 @router.get("/summary")
@@ -323,17 +324,36 @@ async def get_hrms_summary(
             (workspace_id, f"{today}%"),
         ).fetchone()[0]
         stock_rows = conn.execute(
-            "SELECT current_qty, reorder_level, unit_cost_inr FROM hrms_stock_items WHERE workspace_id = ?",
+            "SELECT sku, item_name, unit, godown, current_qty, reorder_level, unit_cost_inr FROM hrms_stock_items WHERE workspace_id = ?",
             (workspace_id,),
         ).fetchall()
         stock_value = Decimal("0.00")
         low_stock = 0
+        reorder_recs: List[Dict[str, Any]] = []
         for row in stock_rows:
             qty = _dec(row["current_qty"])
+            reord = _dec(row["reorder_level"])
             cost = _dec(row["unit_cost_inr"])
             stock_value += (qty * cost).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
-            if qty <= _dec(row["reorder_level"]):
+            if qty <= reord:
                 low_stock += 1
+                po_qty = max((reord * Decimal("2")) - qty, Decimal("10.00")).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+                reorder_recs.append(
+                    {
+                        "sku": row["sku"],
+                        "item_name": row["item_name"],
+                        "godown": row["godown"],
+                        "current_qty": str(qty),
+                        "reorder_level": str(reord),
+                        "suggested_po_qty": str(po_qty),
+                        "unit": row["unit"],
+                        "estimated_po_cost_inr": str((po_qty * cost).quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+                    }
+                )
+        pending_leaves = conn.execute(
+            "SELECT COUNT(*) FROM hrms_leaves WHERE workspace_id = ? AND status = 'PENDING'",
+            (workspace_id,),
+        ).fetchone()[0]
         last_run = conn.execute(
             "SELECT run_id, month_yyyy_mm, net_total_inr, created_at FROM hrms_payroll_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1",
             (workspace_id,),
@@ -346,9 +366,11 @@ async def get_hrms_summary(
             "cameras_online": cam_online,
             "stock_skus": len(stock_rows),
             "low_stock_alerts": low_stock,
+            "pending_leaves": pending_leaves,
             "stock_valuation_inr": str(stock_value),
             "last_payroll_run": dict(last_run) if last_run else None,
         },
+        "reorder_recommendations": reorder_recs,
     }
 
 
@@ -706,19 +728,34 @@ async def compute_and_save_payroll(
                 "SELECT COUNT(DISTINCT substr(punched_at, 1, 10)) FROM hrms_punches WHERE workspace_id = ? AND emp_code = ? AND punched_at LIKE ?",
                 (req.workspace_id, emp["emp_code"], f"{req.month_yyyy_mm}%"),
             ).fetchone()[0]
+            leave_rows = conn.execute(
+                "SELECT leave_type, days_count FROM hrms_leaves WHERE workspace_id = ? AND emp_code = ? AND status = 'APPROVED' AND from_date LIKE ?",
+                (req.workspace_id, emp["emp_code"], f"{req.month_yyyy_mm}%"),
+            ).fetchall()
+            paid_leave_days = sum(float(lv["days_count"] or 0.0) for lv in leave_rows if str(lv["leave_type"] or "").upper() not in ("UNPAID", "LOP"))
+            lop_days = sum(float(lv["days_count"] or 0.0) for lv in leave_rows if str(lv["leave_type"] or "").upper() in ("UNPAID", "LOP"))
+
             if req.use_punches_only or (not req.workspace_id.startswith("demo_") and punch_days > 0):
-                paid_days = min(month_days, punch_days)
+                raw_paid = float(punch_days) + paid_leave_days
             else:
-                paid_days = min(month_days, max(punch_days, req.default_present_days))
-            factor = Decimal(paid_days) / Decimal(month_days)
+                raw_paid = float(max(punch_days, req.default_present_days))
+
+            effective_paid_days = max(0.0, min(float(month_days), raw_paid - lop_days))
+            paid_days_dec = Decimal(str(round(effective_paid_days, 2)))
+            factor = paid_days_dec / Decimal(month_days)
 
             basic_full = _dec(emp["monthly_basic_inr"])
             earned_basic = (basic_full * factor).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
             earned_hra = (earned_basic * Decimal("0.40")).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
-            gross = earned_basic + earned_hra
+
+            ot_hrs = max(0.0, float(req.overtime_hours_by_emp.get(emp["emp_code"], 0.0) or 0.0))
+            hourly_rate = basic_full / Decimal("208")
+            overtime_inr = (hourly_rate * Decimal("1.5") * Decimal(str(ot_hrs))).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+            gross = earned_basic + earned_hra + overtime_inr
 
             epf_wage = min(earned_basic, Decimal("15000.00"))
             emp_epf = (epf_wage * Decimal("0.12")).quantize(TWOPLACES, rounding=ROUND_HALF_UP) if emp["pf_applicable"] else Decimal("0.00")
+            pf_employer = emp_epf
             emp_esic = (gross * Decimal("0.0075")).quantize(TWOPLACES, rounding=ROUND_HALF_UP) if (emp["esic_applicable"] and gross <= Decimal("21000.00")) else Decimal("0.00")
             pt = Decimal("200.00") if gross >= Decimal("12000.00") else Decimal("0.00")
             net = gross - emp_epf - emp_esic - pt
@@ -734,12 +771,16 @@ async def compute_and_save_payroll(
                     "emp_code": emp["emp_code"],
                     "full_name": emp["full_name"],
                     "department": emp["department"],
-                    "paid_days": paid_days,
+                    "paid_days": round(effective_paid_days, 2),
+                    "lop_days_deducted": round(lop_days, 2),
+                    "overtime_hours": round(ot_hrs, 2),
+                    "overtime_inr": str(overtime_inr),
                     "month_days": month_days,
                     "earned_basic_inr": str(earned_basic),
                     "earned_hra_inr": str(earned_hra),
                     "gross_inr": str(gross),
                     "epf_inr": str(emp_epf),
+                    "pf_employer_inr": str(pf_employer),
                     "esic_inr": str(emp_esic),
                     "pt_inr": str(pt),
                     "net_payable_inr": str(net),

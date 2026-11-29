@@ -46,13 +46,22 @@ HOT_INTENT_KEYWORDS = [
     # Gujarati
     "ભાવ", "ભાવ શું છે", "રેટ", "હોલસેલ", "ઓર્ડર", "સેમ્પલ", "કેટલોગ", "મોકલો", "ડિસ્કાઉન્ટ",
     "ખરીદવું", "ડીલર", "ડીલરશીપ", "સુરત", "માલ", "ડિલિવરી", "કિંમત", "જથ્થાબંધ", "બુકિંગ",
-    # Hinglish / Hindi / English
+    # Hinglish / Hindi / Romanized Gujarati / English
     "price", "pp", "rate", "bhav", "wholesale", "order", "sample", "catalog", "catalogue", "moq",
     "discount", "buy", "dealer", "dealership", "delivery", "cost", "quote", "interested",
     "contact", "call me", "whatsapp", "phone", "details", "how much", "rate please", "dm",
+    "ketla", "malse", "su che", "bhejo", "moklo", "kitne", "chahiye", "parcel", "cod", "saree",
+    "bridal", "festive", "s to 6xl", "m to 6xl",
     "3xl", "4xl", "5xl", "6xl", "suit", "kurti", "tejal", "galaxy", "kavya", "anupama",
     "shree", "glory", "gulzaar", "2876", "1002", "1042", "5620", "5795", "5601"
 ]
+
+POACH_RISK_PATTERNS = (
+    re.compile(r"\b(check (?:my|our) page|dm me for (?:low|cheap|factory) (?:price|rate)|half rate|direct mill rate|cheaper here)\b", re.IGNORECASE),
+    re.compile(r"(?:https?://)?(?:wa\.me|chat\.whatsapp\.com|t\.me)/\S+", re.IGNORECASE),
+)
+
+SPACED_PHONE_RE = re.compile(r"(?:\+?\d[\d\s.\-]{8,16}\d)")
 
 SHRUHI_CATALOG = [
     {"keys": ["tejal"], "name": "TEJAL — 3-Piece Heavy Designer Suit (4K)", "price": "₹2,850", "sizes": "M to 6XL"},
@@ -171,6 +180,23 @@ class FacebookAgentEngine:
             "sizes": "S to 6XL"
         }
 
+    @staticmethod
+    def extract_phone_digits(text: str) -> Optional[str]:
+        for cand in SPACED_PHONE_RE.findall(text or ""):
+            digits = re.sub(r"\D", "", cand)
+            if 10 <= len(digits) <= 13:
+                return digits
+        return None
+
+    @staticmethod
+    def detect_poaching_risk(text: str) -> List[str]:
+        hits: List[str] = []
+        for pat in POACH_RISK_PATTERNS:
+            m = pat.search(text or "")
+            if m:
+                hits.append(m.group(0))
+        return hits
+
     def classify_lead_intent(self, text: str) -> Tuple[float, str, str]:
         if not text:
             return 20.0, "cold", "No text provided"
@@ -179,9 +205,9 @@ class FacebookAgentEngine:
         matched_keywords = [kw for kw in HOT_INTENT_KEYWORDS if kw in clean_text]
         score = 25.0 + (len(matched_keywords) * 15.0)
 
-        # Phone number detection (+91 or 10 digits)
-        phone_match = re.search(r'(?:\+?91[\s-]?)?[6789]\d{9}', clean_text)
-        if phone_match:
+        # Phone number detection (handles spaced/hyphenated numbers e.g. +91 98250-44118)
+        phone_digits = self.extract_phone_digits(clean_text)
+        if phone_digits:
             score += 35.0
 
         score = min(score, 99.0)

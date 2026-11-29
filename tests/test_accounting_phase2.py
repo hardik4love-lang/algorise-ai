@@ -288,3 +288,28 @@ def test_ca_super_console_portfolio_batch_merkle_and_prod_auth(tmp_path, monkeyp
     finally:
         os.environ.clear()
         os.environ.update(previous)
+
+
+def test_gstin_mod36_checksum_tds_and_eway_gate():
+    from engine.accounting import compute_gst_breakdown, validate_gstin_checksum
+
+    # Official valid Mod-36 GSTIN example (27AAPFU0939F1ZT) & bogus digit check
+    bad = validate_gstin_checksum("24AABCA1234F1Z5")
+    assert bad["format_valid"] is True
+    assert bad["checksum_valid"] is False
+    valid_gstin = "24AABCA1234F1Z" + bad["expected_check_digit"]
+    ok = validate_gstin_checksum(valid_gstin)
+    assert ok["checksum_valid"] is True
+    assert ok["state_name"] == "Gujarat"
+
+    calc = compute_gst_breakdown(
+        taxable_amount=60000,
+        gst_rate_pct=18,
+        company_state_code="24",
+        party_gstin=f"27{valid_gstin[2:]}",
+        tds_section="194J",
+    )
+    assert calc["supply_type"] == "INTER_STATE"
+    assert calc["eway_bill_required"] is True
+    assert calc["tds_amount"] == "6000.00"
+    assert calc["net_payable_after_tds"] == "64800.00"
