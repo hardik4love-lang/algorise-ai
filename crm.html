@@ -3,321 +3,545 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Algorise FieldCRM — Live Employee GPS Attendance, OpenStreetMap &amp; Deal Pipeline</title>
-  <meta name="description" content="Real browser GPS check-in attendance with Haversine distance calculation, interactive OpenStreetMap territory plotting, and B2B deal pipeline persistence." />
+  <title>FieldCRM Live GPS — Rep Route Polylines, Attendance Pings &amp; B2B Kanban Pipeline | Algorise</title>
+  <meta name="description" content="Track field sales executives on OpenStreetMap with live travel route polylines, browser GPS attendance check-ins, and interactive B2B pipeline Kanban boards." />
   <link rel="canonical" href="https://algorise-ai.com/crm.html" />
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
-  <link rel="stylesheet" href="/app.css?v=3.3.0" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/app.css?v=3.4.0" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <style>
     body { background: #F8FAFC !important; color: #0F172A !important; font-family: 'Inter', system-ui, sans-serif; }
     .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
-    .card-exec { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+    .hero-mesh { background: radial-gradient(circle at 20% 20%, rgba(37, 99, 235, 0.24), transparent 45%), radial-gradient(circle at 80% 15%, rgba(16, 185, 129, 0.16), transparent 40%), linear-gradient(180deg, #0B1120 0%, #0F172A 100%); }
+    .card-panel { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
     .table-wrap { overflow: auto; max-inline-size: 100%; border: 1px solid #E2E8F0; border-radius: 0.75rem; background: #FFF; }
     table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
-    thead th { position: sticky; top: 0; background: #F8FAFC; color: #475569; font-weight: 600; text-align: left; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; }
+    thead th { position: sticky; top: 0; background: #F8FAFC; color: #475569; font-weight: 600; text-align: left; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; white-space: nowrap; }
     tbody td { padding: 10px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
-    #fieldMap { height: 320px; width: 100%; border-radius: 0.75rem; border: 1px solid #E2E8F0; z-index: 1; }
+    dialog.exec-dialog { margin: auto; max-width: min(520px, calc(100dvw - 24px)); width: 100%; border-radius: 1rem; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; padding: 0; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28); }
+    dialog.exec-dialog:modal { overscroll-behavior: contain; }
+    dialog.exec-dialog::backdrop { background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
+    #fieldMap { width: 100%; height: 340px; border-radius: 0.85rem; border: 1px solid #CBD5E1; z-index: 1; }
   </style>
 </head>
 <body class="antialiased">
   <div id="algoriseShellHeader"></div>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-    <div class="card-exec p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-      <div>
-        <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold mb-2">
-          FieldCRM · Live Browser GPS · Pipeline Persistence
+  <main>
+    <!-- DARK HERO HEADER -->
+    <section class="hero-mesh text-white border-b border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-2 max-w-2xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>FieldCRM · Live GPS Route Polylines + Haversine Travel + B2B Pipeline</span>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Field Force Location, Client Visits &amp; Pipeline Velocity</h1>
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Monitor active territory reps on OpenStreetMap with connected travel route polylines, verify client visit check-ins via browser geolocation, and move deals cleanly from NEW to WON.
+          </p>
         </div>
-        <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">FieldCRM Live Location &amp; Pipeline</h1>
-        <p class="text-sm text-slate-600 mt-0.5">Browser Geolocation check-ins plotted on OpenStreetMap alongside Haversine km calculation and persistent sales deals.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2.5">
-        <label for="crmWsInput" class="text-xs font-semibold text-slate-600">Workspace:</label>
-        <input id="crmWsInput" type="text" value="demo_field_team" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs num w-44" />
-        <button type="button" onclick="refreshFieldOverview()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Refresh</button>
-      </div>
-    </div>
 
-    <!-- KPI Grid -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="card-exec p-4">
-        <div class="text-xs text-slate-500 font-medium">On-Duty Field Reps</div>
-        <div id="crmKpiDuty" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
-      </div>
-      <div class="card-exec p-4">
-        <div class="text-xs text-slate-500 font-medium">Distance Tracked</div>
-        <div id="crmKpiKm" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
-      </div>
-      <div class="card-exec p-4">
-        <div class="text-xs text-slate-500 font-medium">Active Open Pipeline</div>
-        <div id="crmKpiPipe" class="text-2xl font-bold text-blue-700 num mt-1">—</div>
-      </div>
-      <div class="card-exec p-4">
-        <div class="text-xs text-slate-500 font-medium">Closed Won Value</div>
-        <div id="crmKpiWon" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <label for="crmWsInput" class="text-xs font-medium text-slate-300">Workspace:</label>
+          <input id="crmWsInput" type="text" value="demo_field_team" class="rounded-lg border border-slate-700 bg-slate-800 text-white px-3 py-2 text-xs num w-40" />
+          <button type="button" onclick="loadFieldOverview()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Sync Workspace</button>
+        </div>
       </div>
     </section>
 
-    <!-- Map & Live Check-in Controls -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-5 card-exec p-5 space-y-4">
-        <h2 class="text-base font-bold text-slate-900">Record GPS Attendance / Site Visit</h2>
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <!-- KPI STRIP -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">On-Duty Field Reps</div>
+          <div id="kpiCrmReps" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+        </div>
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">Distance Tracked Today</div>
+          <div id="kpiCrmKm" class="text-2xl font-bold text-blue-700 num mt-1">—</div>
+        </div>
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">Active Open Pipeline</div>
+          <div id="kpiCrmPipe" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+        </div>
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">Closed WON Revenue</div>
+          <div id="kpiCrmWon" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+        </div>
+      </section>
+
+      <!-- LIVE MAP + GPS CHECK-IN FORM -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 card-panel p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Live Territory Map &amp; Rep Route Polylines</h2>
+              <p class="text-xs text-slate-500">Dashed route lines connect chronological coordinate pings per rep.</p>
+            </div>
+            <button type="button" onclick="document.getElementById('repModal').showModal()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">+ Add Field Representative</button>
+          </div>
+          <div id="fieldMap"></div>
+        </div>
+
+        <div class="lg:col-span-5 card-panel p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Log GPS Attendance / Client Visit</h2>
+              <p class="text-xs text-slate-500">Computes Haversine travel distance cleanly on save.</p>
+            </div>
+            <button type="button" onclick="captureBrowserGps()" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold">Use Browser GPS</button>
+          </div>
+
+          <form onsubmit="submitFieldPing(event)" class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="pingRepCode" class="block text-xs font-medium text-slate-600 mb-1">Field Rep</label>
+                <select id="pingRepCode" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+              </div>
+              <div>
+                <label for="pingEventType" class="block text-xs font-medium text-slate-600 mb-1">Check-In Type</label>
+                <select id="pingEventType" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+                  <option value="CLIENT_VISIT">Client Visit</option>
+                  <option value="PUNCH_IN">Morning Punch IN</option>
+                  <option value="GPS_PING">Transit GPS Ping</option>
+                  <option value="PUNCH_OUT">Evening Punch OUT</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="pingLat" class="block text-xs font-medium text-slate-600 mb-1">Latitude</label>
+                <input id="pingLat" type="number" step="0.0001" value="21.1702" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+              </div>
+              <div>
+                <label for="pingLng" class="block text-xs font-medium text-slate-600 mb-1">Longitude</label>
+                <input id="pingLng" type="number" step="0.0001" value="72.8311" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+              </div>
+            </div>
+
+            <div>
+              <label for="pingLocationLabel" class="block text-xs font-medium text-slate-600 mb-1">Market / Landmark</label>
+              <input id="pingLocationLabel" type="text" value="Ring Road Textile Market, Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label for="pingNotes" class="block text-xs font-medium text-slate-600 mb-1">Visit Outcome Notes</label>
+              <input id="pingNotes" type="text" value="Catalog presentation completed with buyer" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Log Coordinate Ping</button>
+          </form>
+
+          <div id="pingStatusMsg" class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 font-medium">
+            Ready to capture GPS coordinate &amp; distance delta.
+          </div>
+        </div>
+      </section>
+
+      <!-- SALES PIPELINE: KANBAN BOARD <-> TABLE VIEW -->
+      <section class="card-panel p-5 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">B2B Field Sales Pipeline</h2>
+            <p class="text-xs text-slate-500">Visual stage-by-stage deal Kanban board paired with structured pipeline ledger.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="viewBtnKanban" onclick="setPipelineView('kanban')" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Kanban Board</button>
+            <button type="button" id="viewBtnTable" onclick="setPipelineView('table')" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">Table View</button>
+            <button type="button" onclick="document.getElementById('leadModal').showModal()" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">+ New B2B Lead</button>
+          </div>
+        </div>
+
+        <!-- Kanban Grid -->
+        <div id="crmKanbanBoard" class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4"></div>
+
+        <!-- Structured Ledger Table (Always populated cleanly; toggleable visibility) -->
+        <div id="crmTableWrap" hidden class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Account / Buyer</th><th>City &amp; Sector</th><th>Assigned Rep</th>
+                <th class="text-right">Deal Value</th><th>Stage</th><th>Next Action</th><th>Move Stage</th>
+              </tr>
+            </thead>
+            <tbody id="leadsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- REPS DIRECTORY & RECENT GPS PINGS -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 card-panel p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Field Representatives Status</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Rep</th><th>Territory</th><th>Status</th><th>Last Landmark</th></tr></thead>
+              <tbody id="repsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="lg:col-span-6 card-panel p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Recent GPS Telemetry Audit</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Rep</th><th>Event</th><th>Landmark</th><th class="text-right">Distance</th></tr></thead>
+              <tbody id="pingsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- MODAL: ADD FIELD REP -->
+  <dialog id="repModal" closedby="any" class="exec-dialog">
+    <div class="p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900">Register Field Sales Representative</h3>
+        <button type="button" onclick="document.getElementById('repModal').close()" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+      <form onsubmit="submitNewRep(event)" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="pingRepCode" class="block text-xs font-semibold text-slate-700 mb-1">Field Executive</label>
-            <select id="pingRepCode" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+            <label for="repCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Rep Code</label>
+            <input id="repCodeIn" type="text" required placeholder="REP-05" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
           <div>
-            <label for="pingEventType" class="block text-xs font-semibold text-slate-700 mb-1">Check-In Type</label>
-            <select id="pingEventType" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
-              <option value="PUNCH_IN">Morning Punch IN</option>
-              <option value="CLIENT_VISIT">Client Site Visit</option>
-              <option value="GPS_PING">Route Coordinate Ping</option>
-              <option value="PUNCH_OUT">Evening Punch OUT</option>
-            </select>
+            <label for="repNameIn" class="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
+            <input id="repNameIn" type="text" required placeholder="Nilesh Mehta" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="pingLat" class="block text-xs font-semibold text-slate-700 mb-1">Latitude</label>
-            <input id="pingLat" type="number" step="0.0001" value="21.1580" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <label for="repRoleIn" class="block text-xs font-medium text-slate-600 mb-1">Role Title</label>
+            <input id="repRoleIn" type="text" required value="Field Territory Executive" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
           <div>
-            <label for="pingLng" class="block text-xs font-semibold text-slate-700 mb-1">Longitude</label>
-            <input id="pingLng" type="number" step="0.0001" value="72.7755" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <label for="repTerrIn" class="block text-xs font-medium text-slate-600 mb-1">Assigned Territory</label>
+            <input id="repTerrIn" type="text" required placeholder="Vadodara &amp; Bharuch Belt" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">Create Field Representative</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: NEW B2B LEAD -->
+  <dialog id="leadModal" closedby="any" class="exec-dialog">
+    <div class="p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900">Create B2B Pipeline Opportunity</h3>
+        <button type="button" onclick="document.getElementById('leadModal').close()" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+      <form onsubmit="submitNewLead(event)" class="space-y-3">
+        <div>
+          <label for="leadNameIn" class="block text-xs font-medium text-slate-600 mb-1">Company / Account Name</label>
+          <input id="leadNameIn" type="text" required placeholder="Ambika Dyeing &amp; Weaving Pvt Ltd" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="leadSectorIn" class="block text-xs font-medium text-slate-600 mb-1">Sector</label>
+            <input id="leadSectorIn" type="text" required value="Textile Wholesale" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="leadCityIn" class="block text-xs font-medium text-slate-600 mb-1">City</label>
+            <input id="leadCityIn" type="text" required value="Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="leadValIn" class="block text-xs font-medium text-slate-600 mb-1">Est. Value (₹)</label>
+            <input id="leadValIn" type="number" min="1000" required value="125000" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="leadRepIn" class="block text-xs font-medium text-slate-600 mb-1">Assign Rep</label>
+            <select id="leadRepIn" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
           </div>
         </div>
         <div>
-          <label for="pingLabel" class="block text-xs font-semibold text-slate-700 mb-1">Location / Client Note</label>
-          <input id="pingLabel" type="text" value="Piplod Commercial Complex, Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          <label for="leadNextIn" class="block text-xs font-medium text-slate-600 mb-1">Next Action</label>
+          <input id="leadNextIn" type="text" required value="Schedule on-site factory demo" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="captureBrowserGpsAndPing()" class="flex-1 py-2.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Use Live Browser GPS</button>
-          <button type="button" onclick="submitFieldPing()" class="flex-1 py-2.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Log Coordinate Ping</button>
-        </div>
-        <div id="pingStatusMsg" class="hidden rounded-lg p-2.5 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900"></div>
-      </div>
-
-      <div class="lg:col-span-7 card-exec p-5 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-base font-bold text-slate-900">Live Territory Plot (OpenStreetMap)</h2>
-          <span class="text-[11px] font-mono text-slate-500">No external commercial map keys exposed</span>
-        </div>
-        <div id="fieldMap"></div>
-      </div>
-    </section>
-
-    <!-- Reps + Attendance History -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-5 card-exec p-5 space-y-3">
-        <h2 class="text-base font-bold text-slate-900">Field Representatives</h2>
-        <div tabindex="0" role="region" aria-label="Field reps table" class="table-wrap max-h-72">
-          <table>
-            <thead><tr><th>Rep</th><th>Territory</th><th>Status</th><th>Last Location</th></tr></thead>
-            <tbody id="repsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="lg:col-span-7 card-exec p-5 space-y-3">
-        <h2 class="text-base font-bold text-slate-900">Attendance &amp; Route Log</h2>
-        <div tabindex="0" role="region" aria-label="GPS pings table" class="table-wrap max-h-72">
-          <table>
-            <thead><tr><th>Time (UTC)</th><th>Rep</th><th>Event</th><th>Coordinates</th><th>Delta</th></tr></thead>
-            <tbody id="pingsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- B2B Deal Pipeline -->
-    <section class="card-exec p-5 space-y-4">
-      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <h2 class="text-base font-bold text-slate-900">B2B Sales &amp; Site Visit Pipeline</h2>
-        <form onsubmit="submitNewFieldLead(event)" class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
-          <input id="leadCompany" type="text" required placeholder="Account / Client *" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
-          <input id="leadCity" type="text" value="Surat" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
-          <input id="leadVal" type="number" min="0" value="125000" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs num" />
-          <select id="leadRepSel" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"></select>
-          <button type="submit" class="py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Add Deal</button>
-        </form>
-      </div>
-      <div tabindex="0" role="region" aria-label="Field leads table" class="table-wrap">
-        <table>
-          <thead><tr><th>ID</th><th>Account</th><th>Sector &amp; City</th><th>Owner</th><th>Value</th><th>Stage</th></tr></thead>
-          <tbody id="leadsTableBody"></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">Add to Kanban Pipeline</button>
+      </form>
+    </div>
+  </dialog>
 
   <div id="algoriseShellFooter"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/config.js"></script>
   <script src="/assets/algorise-shell.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
-    const { apiFetch, esc, fmtINR, renderHeader, renderFooter } = window.AlgoriseShell;
-    let map = null;
-    let markersLayer = null;
+    const KANBAN_STAGES = ["NEW", "QUALIFIED", "VISIT_SCHEDULED", "PROPOSAL_SENT", "WON"];
+    const STAGE_LABELS = {
+      NEW: "New Inquiries",
+      QUALIFIED: "Qualified",
+      VISIT_SCHEDULED: "Visit Scheduled",
+      PROPOSAL_SENT: "Proposal Sent",
+      WON: "Closed Won",
+    };
+    const ROUTE_COLORS = ["#2563EB", "#059669", "#D97706", "#7C3AED", "#DC2626"];
 
-    function crmWs() {
+    let _map = null;
+    let _mapLayerGroup = null;
+
+    function wsId() {
       return (document.getElementById("crmWsInput").value || "demo_field_team").trim();
     }
 
-    function ensureMap() {
-      if (map || typeof window.L === "undefined") return;
-      map = window.L.map("fieldMap").setView([21.1702, 72.8311], 6);
-      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: "© OpenStreetMap contributors",
-        maxZoom: 19,
-      }).addTo(map);
-      markersLayer = window.L.layerGroup().addTo(map);
+    function setPipelineView(mode) {
+      const isKanban = mode === "kanban";
+      document.getElementById("crmKanbanBoard").hidden = !isKanban;
+      document.getElementById("crmTableWrap").hidden = isKanban;
+      document.getElementById("viewBtnKanban").className = isKanban
+        ? "px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+        : "px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
+      document.getElementById("viewBtnTable").className = !isKanban
+        ? "px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+        : "px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
     }
 
-    function captureBrowserGpsAndPing() {
+    function initMapIfNeeded() {
+      if (_map || typeof window.L === "undefined") return;
+      _map = window.L.map("fieldMap").setView([21.1702, 72.8311], 11);
+      window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(_map);
+      _mapLayerGroup = window.L.layerGroup().addTo(_map);
+    }
+
+    function renderMapTelemetry(reps, pings) {
+      initMapIfNeeded();
+      if (!_map || !_mapLayerGroup) return;
+      _mapLayerGroup.clearLayers();
+      const bounds = [];
+
+      // Group chronological coordinates per rep to draw live route polylines
+      const byRep = {};
+      pings.slice().reverse().forEach((p) => {
+        if (typeof p.lat === "number" && typeof p.lng === "number") {
+          byRep[p.rep_code] = byRep[p.rep_code] || [];
+          byRep[p.rep_code].push([p.lat, p.lng]);
+        }
+      });
+
+      Object.keys(byRep).forEach((repCode, idx) => {
+        const coords = byRep[repCode];
+        if (coords.length >= 2) {
+          window.L.polyline(coords, {
+            color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
+            weight: 3.5,
+            opacity: 0.85,
+            dashArray: "6, 6",
+          }).bindTooltip(`${repCode} travel trail (${coords.length} pings)`).addTo(_mapLayerGroup);
+        }
+      });
+
+      reps.forEach((r) => {
+        if (typeof r.last_lat === "number" && typeof r.last_lng === "number") {
+          bounds.push([r.last_lat, r.last_lng]);
+          window.L.marker([r.last_lat, r.last_lng])
+            .bindPopup(`<strong>${AlgoriseShell.esc(r.full_name)}</strong> (${AlgoriseShell.esc(r.rep_code)})<br>${AlgoriseShell.esc(r.duty_status)}<br>${AlgoriseShell.esc(r.last_label || r.territory)}`)
+            .addTo(_mapLayerGroup);
+        }
+      });
+
+      if (bounds.length) {
+        _map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
+      }
+    }
+
+    function captureBrowserGps() {
       const box = document.getElementById("pingStatusMsg");
       if (!navigator.geolocation) {
-        box.classList.remove("hidden");
-        box.textContent = "Browser geolocation unavailable; using entered coordinates.";
-        submitFieldPing();
+        box.textContent = "Geolocation API unavailable in this browser; enter coordinates manually.";
         return;
       }
-      box.classList.remove("hidden");
-      box.textContent = "Requesting device GPS coordinates...";
+      box.textContent = "Requesting device GPS lock...";
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           document.getElementById("pingLat").value = pos.coords.latitude.toFixed(5);
           document.getElementById("pingLng").value = pos.coords.longitude.toFixed(5);
-          submitFieldPing(pos.coords.accuracy);
+          box.textContent = `Device GPS captured (±${Math.round(pos.coords.accuracy)}m). Click Log Coordinate Ping to save.`;
         },
-        () => {
-          box.textContent = "Device location denied or unavailable — submitting manual field coordinates.";
-          submitFieldPing(15);
+        (err) => {
+          box.textContent = `Location fallback (${err.message}). Using default coordinates.`;
         },
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 8000 }
       );
     }
 
-    async function submitFieldPing(acc) {
+    function nextStageOf(stage) {
+      const i = KANBAN_STAGES.indexOf(stage);
+      if (i >= 0 && i < KANBAN_STAGES.length - 1) return KANBAN_STAGES[i + 1];
+      return null;
+    }
+
+    async function advanceLeadStage(leadId, newStage) {
+      await AlgoriseShell.apiFetch(`/field/leads/${encodeURIComponent(leadId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: wsId(), stage: newStage }),
+      });
+      loadFieldOverview();
+    }
+
+    async function loadFieldOverview() {
+      try {
+        const data = await AlgoriseShell.apiFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
+        const k = data.kpis || {};
+        document.getElementById("kpiCrmReps").textContent = `${k.on_duty_reps ?? 0} / ${k.total_reps ?? 0}`;
+        document.getElementById("kpiCrmKm").textContent = `${Number(k.total_tracked_km ?? 0).toFixed(1)} km`;
+        document.getElementById("kpiCrmPipe").textContent = AlgoriseShell.fmtINR(k.pipeline_value_inr ?? 0);
+        document.getElementById("kpiCrmWon").textContent = AlgoriseShell.fmtINR(k.won_value_inr ?? 0);
+
+        const reps = data.reps || [];
+        const repOpts = reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+        document.getElementById("pingRepCode").innerHTML = repOpts;
+        document.getElementById("leadRepIn").innerHTML = repOpts;
+
+        document.getElementById("repsTableBody").innerHTML = reps.map((r) => `
+          <tr>
+            <td class="font-medium text-slate-900">${AlgoriseShell.esc(r.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(r.rep_code)})</span></td>
+            <td class="text-slate-600">${AlgoriseShell.esc(r.territory)}</td>
+            <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</span></td>
+            <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(r.last_label || "—")}</td>
+          </tr>`).join("");
+
+        const pings = data.recent_pings || [];
+        document.getElementById("pingsTableBody").innerHTML = pings.slice(0, 12).map((p) => `
+          <tr>
+            <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(p.rep_code)}</td>
+            <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${AlgoriseShell.esc(p.event_type)}</span></td>
+            <td class="text-slate-600">${AlgoriseShell.esc(p.location_label || "Coordinates Logged")}</td>
+            <td class="text-right num text-slate-700">${Number(p.distance_from_prev_km || 0).toFixed(2)} km</td>
+          </tr>`).join("");
+
+        const leads = data.leads || [];
+        // Render Kanban Columns
+        document.getElementById("crmKanbanBoard").innerHTML = KANBAN_STAGES.map((stg) => {
+          const cards = leads.filter((l) => l.stage === stg);
+          const colSum = cards.reduce((acc, item) => acc + Number(item.estimated_value_inr || 0), 0);
+          const cardsHtml = cards.length
+            ? cards.map((l) => {
+                const nxt = nextStageOf(l.stage);
+                return `
+                  <div class="rounded-xl bg-white border border-slate-200 p-3 shadow-sm space-y-2">
+                    <div class="font-bold text-xs text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</div>
+                    <div class="text-[11px] text-slate-500">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</div>
+                    <div class="flex items-center justify-between text-xs pt-1">
+                      <span class="num font-bold text-slate-900">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</span>
+                      <span class="num text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(l.next_action || "Follow up")}</div>
+                    ${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="w-full py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold">Move to ${nxt} &rarr;</button>` : `<div class="text-[10px] font-bold text-emerald-700">Deal Closed Won</div>`}
+                  </div>`;
+              }).join("")
+            : `<div class="text-[11px] text-slate-400 italic py-4 text-center">No deals in stage</div>`;
+          return `
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                <div>
+                  <div class="text-xs font-bold text-slate-900">${STAGE_LABELS[stg]}</div>
+                  <div class="text-[10px] text-slate-500 num">${cards.length} deals · ${AlgoriseShell.fmtINR(colSum)}</div>
+                </div>
+              </div>
+              <div class="space-y-2.5">${cardsHtml}</div>
+            </div>`;
+        }).join("");
+
+        // Always populate Table Body for quick audit & E2E checks
+        document.getElementById("leadsTableBody").innerHTML = leads.map((l) => {
+          const nxt = nextStageOf(l.stage);
+          return `
+            <tr>
+              <td class="font-semibold text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</td>
+              <td class="text-slate-600">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</td>
+              <td class="num text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</td>
+              <td class="text-right num font-bold">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</td>
+              <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${l.stage === "WON" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}">${AlgoriseShell.esc(l.stage)}</span></td>
+              <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(l.next_action)}</td>
+              <td>${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold">Advance &rarr; ${nxt}</button>` : "—"}</td>
+            </tr>`;
+        }).join("");
+
+        renderMapTelemetry(reps, pings);
+      } catch (err) {
+        document.getElementById("pingStatusMsg").textContent = `Sync error: ${err.message}`;
+      }
+    }
+
+    async function submitFieldPing(e) {
+      e.preventDefault();
       const box = document.getElementById("pingStatusMsg");
       try {
-        const res = await apiFetch("/field/attendance/ping", {
+        const res = await AlgoriseShell.apiFetch("/field/attendance/ping", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            workspace_id: crmWs(),
+            workspace_id: wsId(),
             rep_code: document.getElementById("pingRepCode").value,
             event_type: document.getElementById("pingEventType").value,
             lat: Number(document.getElementById("pingLat").value),
             lng: Number(document.getElementById("pingLng").value),
-            accuracy_m: Number(acc || 12),
-            location_label: document.getElementById("pingLabel").value.trim(),
+            accuracy_m: 10.0,
+            location_label: document.getElementById("pingLocationLabel").value.trim(),
+            notes: document.getElementById("pingNotes").value.trim(),
           }),
         });
-        box.classList.remove("hidden");
-        box.textContent = `Saved ${res.ping.event_type} for ${res.ping.rep_name} (${res.ping.distance_from_prev_km} km from prior checkpoint)`;
-        refreshFieldOverview();
+        box.textContent = `Saved ${res.ping.event_type} for ${res.ping.rep_code} (+${res.ping.distance_from_prev_km} km tracked)`;
+        loadFieldOverview();
       } catch (err) {
-        box.classList.remove("hidden");
-        box.textContent = `Ping failed: ${err.message}`;
+        box.textContent = err.message;
       }
     }
 
-    async function submitNewFieldLead(e) {
+    async function submitNewRep(e) {
       e.preventDefault();
-      await apiFetch("/field/leads", {
+      await AlgoriseShell.apiFetch("/field/reps", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspace_id: crmWs(),
-          company_or_name: document.getElementById("leadCompany").value.trim(),
-          city: document.getElementById("leadCity").value.trim(),
-          estimated_value_inr: Number(document.getElementById("leadVal").value || 0),
-          assigned_rep_code: document.getElementById("leadRepSel").value,
+          workspace_id: wsId(),
+          rep_code: document.getElementById("repCodeIn").value.trim(),
+          full_name: document.getElementById("repNameIn").value.trim(),
+          role_title: document.getElementById("repRoleIn").value.trim(),
+          territory: document.getElementById("repTerrIn").value.trim(),
         }),
       });
-      document.getElementById("leadCompany").value = "";
-      refreshFieldOverview();
+      document.getElementById("repModal").close();
+      loadFieldOverview();
     }
 
-    async function updateLeadStage(leadId, stage) {
-      await apiFetch(`/field/leads/${encodeURIComponent(leadId)}`, {
-        method: "PATCH",
+    async function submitNewLead(e) {
+      e.preventDefault();
+      await AlgoriseShell.apiFetch("/field/leads", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_id: crmWs(), stage }),
+        body: JSON.stringify({
+          workspace_id: wsId(),
+          company_or_name: document.getElementById("leadNameIn").value.trim(),
+          sector: document.getElementById("leadSectorIn").value.trim(),
+          city: document.getElementById("leadCityIn").value.trim(),
+          estimated_value_inr: Number(document.getElementById("leadValIn").value),
+          assigned_rep_code: document.getElementById("leadRepIn").value,
+          next_action: document.getElementById("leadNextIn").value.trim(),
+        }),
       });
-      refreshFieldOverview();
+      document.getElementById("leadModal").close();
+      loadFieldOverview();
     }
 
-    async function refreshFieldOverview() {
-      const data = await apiFetch(`/field/overview?workspace_id=${encodeURIComponent(crmWs())}`);
-      document.getElementById("crmKpiDuty").textContent = `${data.kpis.on_duty_reps} / ${data.kpis.total_reps}`;
-      document.getElementById("crmKpiKm").textContent = `${data.kpis.total_tracked_km} km`;
-      document.getElementById("crmKpiPipe").textContent = fmtINR(data.kpis.pipeline_value_inr);
-      document.getElementById("crmKpiWon").textContent = fmtINR(data.kpis.won_value_inr);
-
-      const repOpts = (data.reps || []).map((r) => `<option value="${esc(r.rep_code)}">${esc(r.rep_code)} — ${esc(r.full_name)}</option>`).join("");
-      document.getElementById("pingRepCode").innerHTML = repOpts;
-      document.getElementById("leadRepSel").innerHTML = repOpts;
-
-      document.getElementById("repsTableBody").innerHTML = (data.reps || []).map((r) => `
-        <tr>
-          <td class="font-medium text-slate-900">${esc(r.full_name)} <span class="num text-slate-500">(${esc(r.rep_code)})</span></td>
-          <td>${esc(r.territory)}</td>
-          <td><span class="px-2 py-0.5 rounded text-[11px] font-semibold ${r.duty_status === "ON_DUTY" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"}">${esc(r.duty_status)}</span></td>
-          <td class="text-slate-600">${esc(r.last_label || "—")}</td>
-        </tr>`).join("");
-
-      document.getElementById("pingsTableBody").innerHTML = (data.recent_pings || []).map((p) => `
-        <tr>
-          <td class="num text-slate-500">${esc(p.created_at.slice(0, 19).replace("T", " "))}</td>
-          <td class="font-medium text-slate-900">${esc(p.rep_name)}</td>
-          <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold">${esc(p.event_type)}</span></td>
-          <td class="num text-slate-600">${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}</td>
-          <td class="num font-semibold">${p.distance_from_prev_km} km</td>
-        </tr>`).join("");
-
-      const stages = ["NEW", "QUALIFIED", "VISIT_SCHEDULED", "PROPOSAL_SENT", "WON", "LOST"];
-      document.getElementById("leadsTableBody").innerHTML = (data.leads || []).map((l) => `
-        <tr>
-          <td class="num font-semibold">${esc(l.lead_id)}</td>
-          <td class="font-medium text-slate-900">${esc(l.company_or_name)}</td>
-          <td>${esc(l.sector)} · ${esc(l.city)}</td>
-          <td>${esc(l.assigned_rep_name)}</td>
-          <td class="num font-semibold">${fmtINR(l.estimated_value_inr)}</td>
-          <td>
-            <select aria-label="Stage for ${esc(l.company_or_name)}" onchange="updateLeadStage('${esc(l.lead_id)}', this.value)" class="rounded border border-slate-300 px-2 py-1 text-xs bg-white">
-              ${stages.map((s) => `<option value="${s}" ${s === l.stage ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-          </td>
-        </tr>`).join("");
-
-      ensureMap();
-      if (markersLayer && window.L) {
-        markersLayer.clearLayers();
-        const coords = [];
-        (data.reps || []).forEach((r) => {
-          if (r.last_lat != null && r.last_lng != null) {
-            coords.push([r.last_lat, r.last_lng]);
-            window.L.marker([r.last_lat, r.last_lng])
-              .bindPopup(`<strong>${esc(r.full_name)}</strong><br/>${esc(r.duty_status)} · ${esc(r.last_label || "")}`)
-              .addTo(markersLayer);
-          }
-        });
-        if (coords.length > 0 && map) {
-          map.fitBounds(coords, { padding: [36, 36], maxZoom: 12 });
-        }
-      }
-    }
-
-    window.addEventListener("DOMContentLoaded", () => {
-      renderHeader("algoriseShellHeader");
-      renderFooter("algoriseShellFooter");
-      refreshFieldOverview();
+    document.addEventListener("DOMContentLoaded", () => {
+      AlgoriseShell.renderHeader("algoriseShellHeader", { dark: true });
+      AlgoriseShell.renderFooter("algoriseShellFooter");
+      loadFieldOverview();
     });
   </script>
 </body>

@@ -3,306 +3,188 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Algorise AI — Enterprise Operating Suite for Marketing, BooksOS, HRMS, FieldCRM &amp; Security</title>
-  <meta name="description" content="Algorise AI builds live, API-backed software modules for businesses: AI Marketer & Meta LeadShield, Guardian Angel Security, BooksOS GST Accounting, PeopleOS HRMS with CCTV Attendance & Stock, and FieldCRM with Live GPS Tracking." />
+  <title>Algorise AI — Autonomous Business OS: Aria AI, Marketer, BooksOS, PeopleOS, FieldCRM &amp; Guardian</title>
+  <meta name="description" content="Complete commercial AI platform: Aria Executive Assistant & AI Influencer Studio, Meta LeadShield AI Marketer, BooksOS GST Accounting, PeopleOS HRMS with CCTV Attendance & Stock, FieldCRM Live GPS, and Guardian Angel Security." />
   <link rel="canonical" href="https://algorise-ai.com/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://algorise-ai.com/" />
-  <meta property="og:title" content="Algorise AI — Multi-Product Business Automation Suite" />
-  <meta property="og:description" content="Five working software systems sharing one cloud API: Meta/WhatsApp AI Marketer, Guardian Angel Threat Shield, BooksOS GST, PeopleOS HRMS + CCTV + Stock, and FieldCRM GPS." />
+  <meta property="og:title" content="Algorise AI — Six Production AI Systems Under One Roof" />
+  <meta property="og:description" content="Deploy Aria AI Assistant & Influencer, Meta LeadShield, BooksOS GST ERP, PeopleOS CCTV HRMS + Stock, FieldCRM GPS, and Guardian Angel." />
   <meta property="og:image" content="https://algorise-ai.com/assets/logo.jpg" />
 
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
-  <link rel="stylesheet" href="/app.css?v=3.3.0" />
+  <link rel="stylesheet" href="/app.css?v=3.4.0" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
 
   <style>
-    body { background-color: #F8FAFC !important; color: #0F172A !important; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5; }
+    body { background-color: #FFFFFF !important; color: #0F172A !important; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5; }
     .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
-    .card-exec { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
-    .card-exec:hover { border-color: #CBD5E1; box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.08); }
-    dialog.exec-dialog { margin: auto; max-width: min(520px, calc(100dvw - 24px)); width: 100%; border-radius: 1rem; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; padding: 0; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22); }
+    .hero-mesh { background: radial-gradient(circle at 18% 20%, rgba(37, 99, 235, 0.24), transparent 45%), radial-gradient(circle at 82% 15%, rgba(16, 185, 129, 0.16), transparent 40%), linear-gradient(180deg, #0B1120 0%, #0F172A 100%); }
+    .card-saas { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+    .card-saas:hover { border-color: #94A3B8; box-shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.12); transform: translateY(-2px); }
+    dialog.exec-dialog { margin: auto; max-width: min(520px, calc(100dvw - 24px)); width: 100%; border-radius: 1rem; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; padding: 0; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28); }
     dialog.exec-dialog:modal { overscroll-behavior: contain; }
-    dialog.exec-dialog::backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
+    dialog.exec-dialog::backdrop { background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
+    details.faq-item { border: 1px solid #E2E8F0; border-radius: 0.75rem; background: #FFFFFF; padding: 14px 18px; }
+    details.faq-item summary { cursor: pointer; font-weight: 600; color: #0F172A; font-size: 14px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
   </style>
 </head>
 <body class="antialiased">
   <div id="algoriseShellHeader"></div>
 
   <main>
-    <!-- HERO SECTION -->
-    <section class="border-b border-slate-200 bg-white">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+    <!-- EXECUTIVE DARK HERO -->
+    <section class="hero-mesh text-white border-b border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
         <div class="lg:col-span-7 space-y-6">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
-            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>5 Production Modules · Unified Cloud API &amp; Persistent Storage</span>
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>Six Live Autonomous Platforms · Unified Cloud Backend</span>
           </div>
-          <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.1]">
-            Operational Software Built for Real Businesses, Not Static Mockups.
+          <h1 class="text-3xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight leading-[1.08] text-white">
+            Run Marketing, Aria AI Influencer, BooksOS, HRMS, FieldCRM &amp; Security in One Stack.
           </h1>
-          <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-            Every suite inside Algorise runs against persisted FastAPI endpoints: from the <strong>AI Marketer &amp; Meta Comment Shield</strong> deployed with Shruhi Collections, to <strong>BooksOS GST Accounting</strong>, <strong>PeopleOS HRMS (CCTV + Stock)</strong>, <strong>FieldCRM Live GPS</strong>, and <strong>Guardian Angel Security</strong>.
+          <p class="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
+            Stop stitching disconnected tools and manual spreadsheets. Algorise unites <strong>Aria Executive AI &amp; Influencer</strong>, <strong>Meta Comment LeadShield</strong> (proven with Shruhi Collections), <strong>BooksOS GST &amp; Tally Sync</strong>, <strong>PeopleOS CCTV HRMS + Stock</strong>, <strong>FieldCRM GPS</strong>, and <strong>Guardian Angel Shield</strong>.
           </p>
-          <div class="flex flex-wrap items-center gap-3 pt-1">
-            <a href="#live-sandbox" class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm shadow-sm transition-colors">
-              Test All 5 Live APIs Below
+          <div class="flex flex-wrap items-center gap-3.5 pt-2">
+            <a href="#product-tour" class="px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-lg shadow-blue-600/25 transition-colors">
+              Interactive Product Tour
             </a>
-            <button type="button" onclick="openOnboardingDialog()" class="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-colors">
-              Provision Business Workspace
+            <a href="/aria.html" class="px-5 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors">
+              Launch Aria AI &amp; Studio
+            </a>
+            <button type="button" onclick="openOnboardingDialog()" class="px-5 py-3.5 rounded-xl border border-slate-600 hover:border-slate-400 text-slate-100 font-semibold text-sm transition-colors">
+              Provision Workspace
             </button>
-            <a href="/dashboard.html" class="px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-colors">
-              Client Portal Sign In &rarr;
+          </div>
+          <div class="pt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-400">
+            <span>Persistent SQLite WAL &amp; PostgreSQL</span>
+            <span>HMAC-SHA256 Signed Webhooks</span>
+            <span>Multi-Tenant Workspace Isolation</span>
+          </div>
+        </div>
+
+        <!-- Executive System Snapshot Card -->
+        <div class="lg:col-span-5 rounded-2xl bg-slate-900/90 border border-slate-700/80 p-6 shadow-2xl space-y-5">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3.5">
+            <div>
+              <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Live Suite Overview</div>
+              <div class="text-sm font-bold text-white mt-0.5">Active Tenant Operational Pulse</div>
+            </div>
+            <span id="apiHealthBadge" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 text-[11px] font-mono font-semibold">Connecting</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3.5">
+            <a href="/aria.html" class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-emerald-500/40 transition-colors">
+              <div class="text-[11px] font-medium text-slate-400">Aria AI Studio</div>
+              <div id="heroKpiAria" class="text-2xl font-bold text-white num mt-1">—</div>
+              <div class="text-[11px] text-emerald-400 mt-0.5 font-medium">Reels &amp; Briefs Queued</div>
+            </a>
+            <a href="/hrms.html" class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-blue-500/40 transition-colors">
+              <div class="text-[11px] font-medium text-slate-400">PeopleOS HRMS</div>
+              <div id="heroKpiHrms" class="text-2xl font-bold text-white num mt-1">—</div>
+              <div class="text-[11px] text-blue-400 mt-0.5 font-medium">Staff on Biometric Kiosk</div>
+            </a>
+            <a href="/crm.html" class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-amber-500/40 transition-colors">
+              <div class="text-[11px] font-medium text-slate-400">FieldCRM Pipeline</div>
+              <div id="heroKpiPipeline" class="text-xl font-bold text-white num mt-1">—</div>
+              <div class="text-[11px] text-amber-300 mt-0.5 font-medium"><span id="heroKpiField">—</span> Reps On Duty</div>
+            </a>
+            <a href="/guardian.html" class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-cyan-500/40 transition-colors">
+              <div class="text-[11px] font-medium text-slate-400">Guardian Shield</div>
+              <div id="heroKpiGuardian" class="text-2xl font-bold text-white num mt-1">—</div>
+              <div class="text-[11px] text-slate-300 mt-0.5 font-medium">Threats Triaged</div>
             </a>
           </div>
-        </div>
 
-        <!-- Live System Health & Active Stack Card -->
-        <div class="lg:col-span-5 card-exec p-6 space-y-4">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Live Platform Telemetry</div>
-              <div class="text-sm font-bold text-slate-900 mt-0.5">Real-Time Backend Verification</div>
-            </div>
-            <span id="apiHealthBadge" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-mono font-semibold">Checking API...</span>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3 text-left">
-            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div class="text-[11px] font-medium text-slate-500">HRMS Active Staff</div>
-              <div id="heroKpiHrms" class="text-2xl font-bold text-slate-900 num mt-0.5">—</div>
-              <div class="text-[11px] text-emerald-700 mt-0.5 font-medium">CCTV &amp; Stock Synced</div>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div class="text-[11px] font-medium text-slate-500">FieldCRM On-Duty Reps</div>
-              <div id="heroKpiField" class="text-2xl font-bold text-slate-900 num mt-0.5">—</div>
-              <div class="text-[11px] text-blue-700 mt-0.5 font-medium">Live Browser GPS</div>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div class="text-[11px] font-medium text-slate-500">Guardian Scans Logged</div>
-              <div id="heroKpiGuardian" class="text-2xl font-bold text-slate-900 num mt-0.5">—</div>
-              <div class="text-[11px] text-slate-600 mt-0.5 font-medium">SQLite Persisted</div>
-            </div>
-            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div class="text-[11px] font-medium text-slate-500">Field Pipeline Active</div>
-              <div id="heroKpiPipeline" class="text-xl font-bold text-slate-900 num mt-0.5">—</div>
-              <div class="text-[11px] text-slate-600 mt-0.5 font-medium">Open B2B Deals</div>
-            </div>
-          </div>
-
-          <div class="text-[11px] text-slate-500 pt-1 flex items-center justify-between">
-            <span>Gateway: <code id="heroApiHostLabel" class="font-mono text-slate-700">/api/v1</code></span>
-            <a href="/api-docs.html" class="font-semibold text-blue-600 hover:underline">API Reference &rarr;</a>
+          <div class="flex items-center justify-between pt-1 text-xs text-slate-400">
+            <span>All 6 workspaces persisted in real time</span>
+            <a href="/marketer.html" class="text-blue-400 hover:text-blue-300 font-semibold">Shruhi Meta Case &rarr;</a>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 5 PRODUCTION PRODUCTS SUITE -->
-    <section id="products" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-8">
-      <div class="max-w-2xl space-y-2">
-        <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Five Integrated Product Suites</div>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Choose a Suite or Run All Five Together</h2>
-        <p class="text-sm text-slate-600">Each module solves a specific operational bottleneck and writes directly to durable server storage.</p>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <!-- 1. AI Marketer -->
-        <article class="card-exec p-6 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">Live Client Stack</span>
-              <span class="text-xs font-mono text-slate-500">₹29,999/mo Pro</span>
-            </div>
-            <h3 class="text-lg font-bold text-slate-900">1. AI Marketer &amp; Meta LeadShield</h3>
-            <p class="text-sm text-slate-600 leading-relaxed">
-              Multi-tenant Meta Graph v21 comment auto-hiding, Gujarati/Hindi/English buyer intent scoring, WhatsApp catalog routing, and Shruhi Collections boutique automation.
-            </p>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-              <li>HMAC-SHA256 Meta webhook verification</li>
-              <li>Phone PII masking &amp; comment-to-DM funnel</li>
-              <li>100-Group reach &amp; client PIN dashboard</li>
-            </ul>
+    <!-- VISUAL INTERACTIVE 6-PRODUCT TOUR (NO RAW JSON DUMPS) -->
+    <section id="product-tour" class="bg-slate-50 border-b border-slate-200 py-16">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div class="max-w-2xl">
+            <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Interactive Product Walkthrough</div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Test Every Suite Directly Inside Formatted Business Views</h2>
+            <p class="text-sm text-slate-600 mt-1">Select any product tab to interact with real cloud endpoints rendered as clean business workflows.</p>
           </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <a href="/marketer.html" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Explore AI Marketer</a>
-            <a href="/dashboard.html" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Client Portal</a>
-            <a href="/shruhi.html" class="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Shruhi Case</a>
-          </div>
-        </article>
-
-        <!-- 2. BooksOS -->
-        <article class="card-exec p-6 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold">GST &amp; Tally Bridge</span>
-              <span class="text-xs font-mono text-slate-500">From ₹2,499/yr</span>
-            </div>
-            <h3 class="text-lg font-bold text-slate-900">2. Algorise BooksOS Accounting</h3>
-            <p class="text-sm text-slate-600 leading-relaxed">
-              Deterministic Decimal double-entry ERP with GST invoicing, Stock/HSN, Tally Port 9000 XML bridge, Fuzzy GSTR-2B reconciliation, Section 43B(h) MSME radar, and Rule 11(g) Merkle log.
-            </p>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-              <li>Printable A4 Tax Invoice PDF + UPI QR</li>
-              <li>Tally, Zoho, Busy, Vyapar &amp; QuickBooks IIF import</li>
-              <li>CA Super-Console &amp; Schedule III reports</li>
-            </ul>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <a href="/algorise-accounting/" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Launch BooksOS ERP</a>
-            <a href="/algorise-accounting/ca-console.html" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold">CA Super-Console</a>
-          </div>
-        </article>
-
-        <!-- 3. PeopleOS HRMS -->
-        <article class="card-exec p-6 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold">Factory &amp; Office Stack</span>
-              <span class="text-xs font-mono text-slate-500">₹4,999/mo / Plant</span>
-            </div>
-            <h3 class="text-lg font-bold text-slate-900">3. PeopleOS HRMS, CCTV &amp; Stock</h3>
-            <p class="text-sm text-slate-600 leading-relaxed">
-              Live browser webcam &amp; CCTV biometric attendance kiosk, RTSP camera zone heartbeats, atomic Inward GRN / Outward Gatepass stock control, and EPF/ESIC/PT statutory payroll.
-            </p>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-              <li>Live camera capture with SHA-256 frame proof</li>
-              <li>Overdraw-safe godown inventory ledger</li>
-              <li>Attendance-linked EPF (12%), ESIC &amp; PT payslips</li>
-            </ul>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <a href="/hrms.html" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open PeopleOS HRMS</a>
-          </div>
-        </article>
-
-        <!-- 4. FieldCRM -->
-        <article class="card-exec p-6 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">Field Sales &amp; GPS</span>
-              <span class="text-xs font-mono text-slate-500">₹3,999/mo / Team</span>
-            </div>
-            <h3 class="text-lg font-bold text-slate-900">4. FieldCRM Location &amp; Pipeline</h3>
-            <p class="text-sm text-slate-600 leading-relaxed">
-              Real browser GPS employee punch-in &amp; client-visit logging, OpenStreetMap territory plotting, automated Haversine distance tracking, and B2B deal stage management.
-            </p>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-              <li>Uses native browser Geolocation API</li>
-              <li>Interactive Leaflet map (zero exposed API keys)</li>
-              <li>Persisted deal pipeline with INR forecasts</li>
-            </ul>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <a href="/crm.html" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open FieldCRM Console</a>
-          </div>
-        </article>
-
-        <!-- 5. Guardian Angel -->
-        <article class="card-exec p-6 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold">Consumer Cyber Shield</span>
-              <span class="text-xs font-mono text-slate-500">From $9.99/mo</span>
-            </div>
-            <h3 class="text-lg font-bold text-slate-900">5. Guardian Angel™ Scam Shield</h3>
-            <p class="text-sm text-slate-600 leading-relaxed">
-              Sub-second phishing URL/SMS triage, on-device Tesseract screenshot OCR, Web Speech live call fraud monitor, gated Chrome MV3 extension, and Mobile PWA.
-            </p>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-              <li>Lookalike domain &amp; extortion pattern engine</li>
-              <li>Paid Individual ($9.99), Family ($19.99) &amp; Annual tiers</li>
-              <li>Stripe &amp; UPI checkout with license activation</li>
-            </ul>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
-            <a href="/guardian.html" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open Guardian Angel</a>
-            <a href="/guardian_mobile.html" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Mobile PWA</a>
-          </div>
-        </article>
-
-        <!-- Custom Onboarding Card -->
-        <article class="card-exec p-6 bg-slate-900 text-white border-slate-900 flex flex-col justify-between gap-5">
-          <div class="space-y-3">
-            <span class="px-2.5 py-1 rounded-md bg-blue-500/20 border border-blue-400/30 text-blue-200 text-[11px] font-semibold inline-block">Dedicated Deployment</span>
-            <h3 class="text-lg font-bold text-white">Deploy Multi-Product Stack</h3>
-            <p class="text-sm text-slate-300 leading-relaxed">
-              Connect Meta Graph pages, Tally XML books, factory CCTV zones, and field sales territories under one isolated tenant API key.
-            </p>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-3 border-t border-slate-800">
-            <button type="button" onclick="openOnboardingDialog()" class="px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Start Client Provisioning</button>
-            <a href="/algorise-accounting/billing-admin.html" class="px-4 py-2.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-200 text-xs font-semibold">Billing Desk</a>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- LIVE 5-PRODUCT INTERACTIVE API SANDBOX -->
-    <section id="live-sandbox" class="border-y border-slate-200 bg-white py-16">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Verifiable Execution</div>
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Interactive 5-Product Live API Workbench</h2>
-            <p class="text-sm text-slate-600 mt-1">Every tab dispatches a real request to the backend FastAPI server and renders the exact server payload.</p>
-          </div>
-          <div role="tablist" aria-label="Product Sandbox Tabs" class="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
-            <button type="button" role="tab" aria-selected="true" onclick="switchSandboxTab('marketer')" id="sbTabBtn-marketer" class="sb-tab px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm text-xs font-semibold">AI Marketer</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchSandboxTab('guardian')" id="sbTabBtn-guardian" class="sb-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">Guardian Angel</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchSandboxTab('books')" id="sbTabBtn-books" class="sb-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">BooksOS GST</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchSandboxTab('hrms')" id="sbTabBtn-hrms" class="sb-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">PeopleOS HRMS</button>
-            <button type="button" role="tab" aria-selected="false" onclick="switchSandboxTab('crm')" id="sbTabBtn-crm" class="sb-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">FieldCRM GPS</button>
+          <div role="tablist" aria-label="Interactive Product Tabs" class="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
+            <button type="button" role="tab" aria-selected="true" onclick="switchTourTab('aria')" id="sbTabBtn-aria" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Aria AI</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchTourTab('marketer')" id="sbTabBtn-marketer" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">AI Marketer</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchTourTab('books')" id="sbTabBtn-books" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">BooksOS GST</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchTourTab('hrms')" id="sbTabBtn-hrms" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">PeopleOS HRMS</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchTourTab('crm')" id="sbTabBtn-crm" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">FieldCRM GPS</button>
+            <button type="button" role="tab" aria-selected="false" onclick="switchTourTab('guardian')" id="sbTabBtn-guardian" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold">Guardian Shield</button>
           </div>
         </div>
 
-        <div class="card-exec p-6 bg-slate-50/70">
-          <!-- Tab 1: AI Marketer -->
-          <div id="sbPanel-marketer" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-6 space-y-3">
-              <div class="text-xs font-mono text-slate-500">POST /api/v1/meta/webhook/sandbox-verify</div>
-              <label for="sbMarketerInput" class="block text-sm font-semibold text-slate-800">Test Buyer Ad Comment (Gujarati / Hindi / English)</label>
-              <textarea id="sbMarketerInput" rows="3" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none">Rate su che? Need 150 pcs Banarasi suit in Mumbai, call 9820011223</textarea>
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+          <!-- TAB 1: ARIA AI -->
+          <div id="sbPanel-aria" class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold inline-block">Executive Assistant &amp; Influencer</span>
+              <h3 class="text-xl font-bold text-slate-900">Ask Aria for Briefs, Tasks &amp; Reel Scripts</h3>
+              <p class="text-sm text-slate-600">Aria monitors your workforce, pipeline, stock alerts, and creator publishing calendar across every suite.</p>
+              <label for="sbAriaInput" class="block text-xs font-semibold text-slate-700">Executive Prompt</label>
+              <input id="sbAriaInput" type="text" value="Give me my morning business brief" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="runMarketerSandbox()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Evaluate Webhook Payload</button>
-                <a href="/marketer.html" class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Open AI Marketer Suite &rarr;</a>
+                <button type="button" onclick="runAriaTour()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Ask Aria Live</button>
+                <a href="/aria.html" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold">Open 9:16 Video Studio &rarr;</a>
               </div>
             </div>
-            <div class="lg:col-span-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs overflow-x-auto min-h-[168px]">
-              <pre id="sbMarketerOut" class="whitespace-pre-wrap leading-relaxed">Click "Evaluate Webhook Payload" to run real HMAC verification &amp; buyer intent extraction.</pre>
+            <div class="lg:col-span-7 rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                <span class="text-xs font-bold text-slate-900">Aria Executive Response</span>
+                <span id="sbAriaIntent" class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">READY</span>
+              </div>
+              <div id="sbAriaOut" class="text-sm text-slate-700 whitespace-pre-line leading-relaxed min-h-[120px]">Loading live executive response...</div>
             </div>
           </div>
 
-          <!-- Tab 2: Guardian Angel -->
-          <div id="sbPanel-guardian" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-6 space-y-3">
-              <div class="text-xs font-mono text-slate-500">POST /api/v1/guardian/triage</div>
-              <label for="sbGuardianInput" class="block text-sm font-semibold text-slate-800">Test Suspicious URL, SMS, or Invoice Prompt</label>
-              <textarea id="sbGuardianInput" rows="3" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none">USPS: Parcel held at warehouse. Confirm delivery fee within 12h at https://track-usps-alert.top</textarea>
+          <!-- TAB 2: AI MARKETER -->
+          <div id="sbPanel-marketer" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold inline-block">Meta LeadShield &amp; WhatsApp Routing</span>
+              <h3 class="text-xl font-bold text-slate-900">Block Competitor Scraping Under Your Ad Posts</h3>
+              <p class="text-sm text-slate-600">When a buyer posts a phone number or wholesale inquiry in Gujarati, Hindi, or English, LeadShield hides the comment publicly and sends a private WhatsApp catalog link.</p>
+              <label for="sbMarketerInput" class="block text-xs font-semibold text-slate-700">Customer Ad Comment</label>
+              <textarea id="sbMarketerInput" rows="3" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">Rate su che? Need 150 pcs Banarasi suit in Mumbai, call 9820011223</textarea>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="runGuardianSandbox()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Run Phishing Triage</button>
-                <a href="/guardian.html" class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Open Full OCR &amp; Call Monitor &rarr;</a>
+                <button type="button" onclick="runMarketerSandbox()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Simulate LeadShield</button>
+                <a href="/marketer.html" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold">Explore AI Marketer &rarr;</a>
               </div>
             </div>
-            <div class="lg:col-span-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs overflow-x-auto min-h-[168px]">
-              <pre id="sbGuardianOut" class="whitespace-pre-wrap leading-relaxed">Click "Run Phishing Triage" to inspect URLs &amp; fraud coercion signatures server-side.</pre>
+            <div class="lg:col-span-7 rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                <span class="text-xs font-bold text-slate-900">Facebook / Instagram Moderation &amp; Handoff</span>
+                <span id="sbMarketerBadge" class="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">Awaiting Check</span>
+              </div>
+              <div id="sbMarketerOut" class="space-y-3 text-sm text-slate-700">Click "Simulate LeadShield" to inspect live phone protection and DM funnel output.</div>
             </div>
           </div>
 
-          <!-- Tab 3: BooksOS GST -->
-          <div id="sbPanel-books" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-6 space-y-3">
-              <div class="text-xs font-mono text-slate-500">POST /api/v1/accounting/gst/calculate</div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <!-- TAB 3: BOOKS OS -->
+          <div id="sbPanel-books" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold inline-block">GST Billing &amp; Rule 11(g) Merkle Ledger</span>
+              <h3 class="text-xl font-bold text-slate-900">Instant Deterministic GST Invoice Breakdown</h3>
+              <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label for="sbGstTaxable" class="block text-xs font-semibold text-slate-700 mb-1">Taxable (₹)</label>
-                  <input id="sbGstTaxable" type="number" value="25000" min="1" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs num" />
+                  <label for="sbGstTaxable" class="block text-xs font-semibold text-slate-700 mb-1">Taxable Value (₹)</label>
+                  <input id="sbGstTaxable" type="number" value="25000" min="1" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
                 </div>
                 <div>
-                  <label for="sbGstRate" class="block text-xs font-semibold text-slate-700 mb-1">GST Rate %</label>
-                  <select id="sbGstRate" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs num">
+                  <label for="sbGstRate" class="block text-xs font-semibold text-slate-700 mb-1">GST Rate</label>
+                  <select id="sbGstRate" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num bg-white">
                     <option value="5">5%</option>
                     <option value="12">12%</option>
                     <option value="18" selected>18%</option>
@@ -310,96 +192,204 @@
                   </select>
                 </div>
                 <div>
-                  <label for="sbCompState" class="block text-xs font-semibold text-slate-700 mb-1">Seller State</label>
-                  <input id="sbCompState" type="text" value="24" maxlength="2" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs num" />
+                  <label for="sbCompState" class="block text-xs font-semibold text-slate-700 mb-1">Seller State Code</label>
+                  <input id="sbCompState" type="text" value="24" maxlength="2" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
                 </div>
                 <div>
-                  <label for="sbPartyState" class="block text-xs font-semibold text-slate-700 mb-1">Buyer State</label>
-                  <input id="sbPartyState" type="text" value="27" maxlength="2" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs num" />
+                  <label for="sbPartyState" class="block text-xs font-semibold text-slate-700 mb-1">Buyer State Code</label>
+                  <input id="sbPartyState" type="text" value="27" maxlength="2" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
                 </div>
               </div>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="runBooksSandbox()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Calculate Exact Decimal GST</button>
-                <a href="/algorise-accounting/" class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Launch BooksOS ERP &rarr;</a>
+                <button type="button" onclick="runBooksSandbox()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Compute GST Invoice</button>
+                <a href="/algorise-accounting/" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold">Open Full BooksOS ERP &rarr;</a>
               </div>
             </div>
-            <div class="lg:col-span-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs overflow-x-auto min-h-[168px]">
-              <pre id="sbBooksOut" class="whitespace-pre-wrap leading-relaxed">Click "Calculate Exact Decimal GST" for deterministic CGST/SGST vs IGST breakdown.</pre>
+            <div class="lg:col-span-7 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm">
+              <div id="sbBooksOut" class="text-sm text-slate-700">Click "Compute GST Invoice" to generate live CGST/SGST vs IGST lines.</div>
             </div>
           </div>
 
-          <!-- Tab 4: PeopleOS HRMS -->
-          <div id="sbPanel-hrms" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-6 space-y-3">
-              <div class="text-xs font-mono text-slate-500">GET /api/v1/hrms/summary?workspace_id=demo_process_house</div>
-              <p class="text-sm text-slate-700">Live snapshot from persisted SQLite WAL storage: active shift employees, CCTV kiosk camera nodes, godown stock valuation, and payroll run history.</p>
+          <!-- TAB 4: PEOPLEOS HRMS -->
+          <div id="sbPanel-hrms" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold inline-block">Webcam Kiosk · Stock · Payroll</span>
+              <h3 class="text-xl font-bold text-slate-900">Biometric Attendance, Stock &amp; EPF/ESIC</h3>
+              <p class="text-sm text-slate-600">Track gate punches with SHA-256 snapshot verification, post Inward GRNs/Outward Gatepasses, manage leave approvals, and run payroll in one workspace.</p>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="runHrmsSandbox()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Refresh HRMS &amp; Stock Telemetry</button>
-                <a href="/hrms.html" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Open Webcam Kiosk &amp; Payroll &rarr;</a>
+                <button type="button" onclick="runHrmsSandbox()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Refresh Plant Status</button>
+                <a href="/hrms.html" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Launch PeopleOS Console &rarr;</a>
               </div>
             </div>
-            <div class="lg:col-span-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs overflow-x-auto min-h-[168px]">
-              <pre id="sbHrmsOut" class="whitespace-pre-wrap leading-relaxed">Loading live HRMS snapshot...</pre>
-            </div>
+            <div id="sbHrmsOut" class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
           </div>
 
-          <!-- Tab 5: FieldCRM GPS -->
-          <div id="sbPanel-crm" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div class="lg:col-span-6 space-y-3">
-              <div class="text-xs font-mono text-slate-500">GET /api/v1/field/overview?workspace_id=demo_field_team</div>
-              <p class="text-sm text-slate-700">Live snapshot of on-duty field executives, browser GPS check-ins with Haversine km computation, and active B2B deals pipeline.</p>
+          <!-- TAB 5: FIELDCRM -->
+          <div id="sbPanel-crm" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold inline-block">Live GPS · OpenStreetMap · Kanban</span>
+              <h3 class="text-xl font-bold text-slate-900">Verify Field Reps &amp; Deal Movement</h3>
+              <p class="text-sm text-slate-600">Browser Geolocation punch-ins trace travel distance automatically via Haversine math alongside your sales Kanban pipeline.</p>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="runFieldSandbox()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Refresh Field GPS Snapshot</button>
-                <a href="/crm.html" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Open Live Map &amp; Deal Pipeline &rarr;</a>
+                <button type="button" onclick="runFieldSandbox()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Refresh Team Locations</button>
+                <a href="/crm.html" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Open Live Map &amp; Kanban &rarr;</a>
               </div>
             </div>
-            <div class="lg:col-span-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs overflow-x-auto min-h-[168px]">
-              <pre id="sbFieldOut" class="whitespace-pre-wrap leading-relaxed">Loading live FieldCRM snapshot...</pre>
+            <div id="sbFieldOut" class="lg:col-span-7 space-y-3"></div>
+          </div>
+
+          <!-- TAB 6: GUARDIAN ANGEL -->
+          <div id="sbPanel-guardian" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 space-y-4">
+              <span class="px-2.5 py-1 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold inline-block">Phishing URL, OCR &amp; Call Defense</span>
+              <h3 class="text-xl font-bold text-slate-900">Inspect Suspicious Links &amp; Scams</h3>
+              <textarea id="sbGuardianInput" rows="3" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm">USPS: Parcel held at warehouse. Confirm delivery fee within 12h at https://track-usps-alert.top</textarea>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="runGuardianSandbox()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Analyze Threat Now</button>
+                <a href="/guardian.html" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold">Full OCR &amp; Extension Suite &rarr;</a>
+              </div>
+            </div>
+            <div id="sbGuardianOut" class="lg:col-span-7 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700">
+              Click "Analyze Threat Now" to inspect lookalike domains and scam coercion patterns.
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- MODULAR COMMERCIAL PRICING -->
-    <section id="pricing" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-8">
-      <div class="max-w-2xl space-y-2">
-        <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Transparent Licensing</div>
-        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Commercial Plans Built for Unit Economics</h2>
-        <p class="text-sm text-slate-600">Self-serve annual/monthly plans with automated UPI, Stripe Checkout, or invoice provisioning.</p>
+    <!-- SIX SUITE ARCHITECTURE DIRECTORY -->
+    <section id="products" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-10">
+      <div class="max-w-2xl">
+        <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Complete Business Catalog</div>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Six Specialized Suites Engineered to Work Together</h2>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="card-exec p-6 space-y-4">
-          <div class="text-xs font-bold text-slate-500 uppercase tracking-wider">BooksOS / Guardian Entry</div>
-          <div class="text-3xl font-extrabold text-slate-900 num">₹2,499<span class="text-sm font-normal text-slate-500">/yr</span> <span class="text-slate-400 text-base font-normal">· or $9.99/mo</span></div>
-          <p class="text-xs text-slate-600">Ideal for single-GSTIN businesses on BooksOS Starter or personal phishing protection via Guardian Angel Individual.</p>
-          <div class="pt-2 flex gap-2">
-            <a href="/algorise-accounting/" class="flex-1 text-center py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">BooksOS Plans</a>
-            <a href="/guardian.html#pricing" class="flex-1 text-center py-2.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Guardian Plans</a>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">Flagship AI Studio</span><span class="num text-slate-500">Included / Enterprise</span></div>
+            <h3 class="text-lg font-bold text-slate-900">1. Aria Executive AI &amp; Influencer</h3>
+            <p class="text-sm text-slate-600">Conversational executive copilot with voice control, daily cross-suite briefings, brand-safe viral Reel/Shorts scripts, and 9:16 video studio.</p>
+          </div>
+          <a href="/aria.html" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open Aria AI &amp; Studio &rarr;</a>
+        </article>
+
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">Meta &amp; WhatsApp</span><span class="num text-slate-500">₹29,999/mo Pro</span></div>
+            <h3 class="text-lg font-bold text-slate-900">2. AI Marketer &amp; LeadShield</h3>
+            <p class="text-sm text-slate-600">Blocks broker lead theft under Meta/Instagram ads, replies in Gujarati/Hindi/English, and hands buyers off to WhatsApp catalogs (deployed with Shruhi).</p>
+          </div>
+          <a href="/marketer.html" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Open AI Marketer &rarr;</a>
+        </article>
+
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">GST &amp; CA Console</span><span class="num text-slate-500">From ₹2,499/yr</span></div>
+            <h3 class="text-lg font-bold text-slate-900">3. Algorise BooksOS Accounting</h3>
+            <p class="text-sm text-slate-600">Exact Decimal double-entry GST billing, Tally Port 9000 XML sync, GSTR-2B reconciliation, Sec 43B(h) MSME radar, and Rule 11(g) audit chain.</p>
+          </div>
+          <a href="/algorise-accounting/" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Launch BooksOS ERP &rarr;</a>
+        </article>
+
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">Biometrics &amp; Inventory</span><span class="num text-slate-500">₹4,999/mo / Plant</span></div>
+            <h3 class="text-lg font-bold text-slate-900">4. PeopleOS HRMS, CCTV &amp; Stock</h3>
+            <p class="text-sm text-slate-600">Webcam/CCTV attendance punches with SHA-256 frame proof, leave approvals, atomic Inward GRN/Outward Gatepass ledger, and EPF/ESIC/PT payroll.</p>
+          </div>
+          <a href="/hrms.html" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open PeopleOS HRMS &rarr;</a>
+        </article>
+
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">GPS Field Force</span><span class="num text-slate-500">₹3,999/mo / Team</span></div>
+            <h3 class="text-lg font-bold text-slate-900">5. FieldCRM GPS &amp; Pipeline</h3>
+            <p class="text-sm text-slate-600">Browser GPS shift punches, OpenStreetMap route plotting with Haversine distance calculation, site visit logs, and Kanban deal tracking.</p>
+          </div>
+          <a href="/crm.html" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open FieldCRM Console &rarr;</a>
+        </article>
+
+        <article class="card-saas p-6 flex flex-col justify-between gap-5">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold">Family Cyber Shield</span><span class="num text-slate-500">From $9.99/mo</span></div>
+            <h3 class="text-lg font-bold text-slate-900">6. Guardian Angel™ Security</h3>
+            <p class="text-sm text-slate-600">Phishing link triage, on-device Tesseract screenshot OCR, Web Speech speakerphone scam monitor, Chrome MV3 Shield, and Mobile PWA.</p>
+          </div>
+          <a href="/guardian.html" class="inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Open Guardian Angel &rarr;</a>
+        </article>
+      </div>
+    </section>
+
+    <!-- COMMERCIAL PRICING WITH BILLING TOGGLE -->
+    <section id="pricing" class="bg-slate-50 border-y border-slate-200 py-16">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Transparent Pricing</div>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Commercial Licensing for Every Growth Stage</h2>
+          </div>
+          <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200 text-xs font-semibold">
+            <button type="button" id="billMonthlyBtn" onclick="setBillingMode('monthly')" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white">Monthly</button>
+            <button type="button" id="billAnnualBtn" onclick="setBillingMode('annual')" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900">Annual (Save 20%)</button>
           </div>
         </div>
 
-        <div class="card-exec p-6 border-2 border-blue-600 space-y-4">
-          <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Operations Stack (HRMS + FieldCRM)</div>
-          <div class="text-3xl font-extrabold text-slate-900 num">₹8,999<span class="text-sm font-normal text-slate-500">/mo</span></div>
-          <p class="text-xs text-slate-600">Combined PeopleOS (Webcam/CCTV Kiosk, Stock GRN, EPF/ESIC Payroll) and FieldCRM (GPS Attendance + Deal Pipeline) with PostgreSQL/WAL backup.</p>
-          <button type="button" onclick="openOnboardingDialog('SURAT_PRO')" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Provision Operations Workspace</button>
-        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="card-saas p-6 space-y-4">
+            <div class="text-xs font-bold text-slate-500 uppercase tracking-wider">Single-Module Entry</div>
+            <div id="priceEntryTag" class="text-3xl font-extrabold text-slate-900 num">₹2,499<span class="text-sm font-normal text-slate-500">/yr BooksOS · $9.99/mo Guardian</span></div>
+            <p class="text-xs text-slate-600">Self-serve annual BooksOS GST Starter or Guardian Angel Individual protection with Stripe/UPI billing.</p>
+            <div class="flex gap-2 pt-2">
+              <a href="/algorise-accounting/" class="flex-1 text-center py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">BooksOS ERP</a>
+              <a href="/guardian.html#pricing" class="flex-1 text-center py-2.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold">Guardian Plans</a>
+            </div>
+          </div>
 
-        <div class="card-exec p-6 space-y-4">
-          <div class="text-xs font-bold text-emerald-700 uppercase tracking-wider">Full AI Marketer (Shruhi Pro Stack)</div>
-          <div class="text-3xl font-extrabold text-slate-900 num">₹29,999<span class="text-sm font-normal text-slate-500">/mo</span></div>
-          <p class="text-xs text-slate-600">Multi-page Meta Graph v21 LeadShield, comment anti-poaching auto-hide, Gujarati/Hindi/EN catalog routing, and WhatsApp Business integration.</p>
-          <button type="button" onclick="openOnboardingDialog('SURAT_PRO')" class="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Onboard Meta &amp; WhatsApp Agent</button>
+          <div class="card-saas p-6 border-2 border-blue-600 space-y-4 shadow-md">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-blue-600 uppercase tracking-wider">Operations Bundle</span>
+              <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">MOST POPULAR</span>
+            </div>
+            <div id="priceOpsTag" class="text-3xl font-extrabold text-slate-900 num">₹8,999<span class="text-sm font-normal text-slate-500">/mo</span></div>
+            <p class="text-xs text-slate-600">Includes PeopleOS HRMS (CCTV + Stock + Payroll), FieldCRM GPS + Kanban, and Aria Executive Assistant Workspace.</p>
+            <button type="button" onclick="openOnboardingDialog('STARTER')" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Provision Operations Stack</button>
+          </div>
+
+          <div class="card-saas p-6 space-y-4">
+            <div class="text-xs font-bold text-emerald-700 uppercase tracking-wider">Full AI Revenue + Aria Studio</div>
+            <div id="priceProTag" class="text-3xl font-extrabold text-slate-900 num">₹29,999<span class="text-sm font-normal text-slate-500">/mo</span></div>
+            <p class="text-xs text-slate-600">Full 6-suite stack: Meta LeadShield, WhatsApp Catalog Routing, Aria AI Influencer Studio, BooksOS Growth, HRMS &amp; FieldCRM.</p>
+            <button type="button" onclick="openOnboardingDialog('SURAT_PRO')" class="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Launch Enterprise Stack</button>
+          </div>
         </div>
       </div>
+    </section>
+
+    <!-- EXECUTIVE FAQ -->
+    <section id="faq" class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-4">
+      <div class="text-center mb-6">
+        <div class="text-xs font-bold text-blue-600 uppercase tracking-wider">Enterprise Evaluation FAQ</div>
+        <h2 class="text-2xl font-extrabold text-slate-900 mt-1">Common Architecture &amp; Deployment Questions</h2>
+      </div>
+      <details class="faq-item" open>
+        <summary>How does Aria AI connect across HRMS, FieldCRM, and Meta Marketer?</summary>
+        <p class="text-xs text-slate-600 mt-2.5 leading-relaxed">Aria reads real persisted SQLite/PostgreSQL counts across active workspaces to answer operational questions, queues tasks, compiles executive briefings, and generates safety-cleared YouTube/Instagram reel packages ready for scheduling.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How are tenant Meta tokens, PINs, and audit logs protected?</summary>
+        <p class="text-xs text-slate-600 mt-2.5 leading-relaxed">Meta Page tokens stay encrypted server-side behind <code class="font-mono">/api/v1/meta/*</code> proxies, workspace PINs use PBKDF2-SHA256 / SHA-256 hashing, webhooks validate <code class="font-mono">X-Hub-Signature-256</code> and <code class="font-mono">Stripe-Signature</code> HMACs, and production HRMS/FieldCRM/BooksOS workspaces enforce <code class="font-mono">X-Algorise-Key</code>.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Can factories use PeopleOS Attendance and FieldCRM without custom hardware?</summary>
+        <p class="text-xs text-slate-600 mt-2.5 leading-relaxed">Yes. PeopleOS supports standard browser webcam capture alongside RTSP CCTV camera zones with SHA-256 frame hashing, while FieldCRM uses standard browser Geolocation + OpenStreetMap plotting with zero external Maps API keys.</p>
+      </details>
     </section>
   </main>
 
   <div id="algoriseShellFooter"></div>
 
-  <!-- CLIENT WORKSPACE PROVISIONING DIALOG -->
+  <!-- WORKSPACE PROVISIONING DIALOG -->
   <dialog id="onboardingDialog" class="exec-dialog" closedby="any" aria-labelledby="onboardTitle">
     <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
       <h1 id="onboardTitle" class="text-base font-bold text-slate-900">Provision Business Workspace</h1>
@@ -435,8 +425,8 @@
         <label for="obPlan" class="block text-xs font-semibold text-slate-700 mb-1">Suite Tier</label>
         <select id="obPlan" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
           <option value="TRIAL">7-Day Evaluation Sandbox</option>
-          <option value="STARTER">Starter Business (₹9,999/mo)</option>
-          <option value="SURAT_PRO" selected>Pro Operations &amp; Meta Agent (₹29,999/mo)</option>
+          <option value="STARTER">Operations Bundle (₹8,999/mo)</option>
+          <option value="SURAT_PRO" selected>Enterprise Full Stack + Aria Studio (₹29,999/mo)</option>
         </select>
       </div>
       <div id="obResultBox" class="hidden rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900"></div>
@@ -447,66 +437,75 @@
   <script src="/config.js"></script>
   <script src="/assets/algorise-shell.js"></script>
   <script>
-    const { apiFetch, resolveApiBase, fmtINR, renderHeader, renderFooter } = window.AlgoriseShell;
+    const { apiFetch, esc, fmtINR, renderHeader, renderFooter } = window.AlgoriseShell;
 
-    function switchSandboxTab(tab) {
-      ["marketer", "guardian", "books", "hrms", "crm"].forEach((t) => {
+    function switchTourTab(tab) {
+      ["aria", "marketer", "books", "hrms", "crm", "guardian"].forEach((t) => {
         document.getElementById(`sbPanel-${t}`).classList.toggle("hidden", t !== tab);
         const b = document.getElementById(`sbTabBtn-${t}`);
         b.setAttribute("aria-selected", String(t === tab));
         b.className = t === tab
-          ? "sb-tab px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm text-xs font-semibold"
-          : "sb-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold";
+          ? "px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+          : "px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-semibold";
       });
+      if (tab === "marketer") runMarketerSandbox();
+      if (tab === "books") runBooksSandbox();
       if (tab === "hrms") runHrmsSandbox();
       if (tab === "crm") runFieldSandbox();
+      if (tab === "guardian") runGuardianSandbox();
+    }
+
+    async function runAriaTour() {
+      const out = document.getElementById("sbAriaOut");
+      const intentEl = document.getElementById("sbAriaIntent");
+      const msg = document.getElementById("sbAriaInput").value.trim();
+      if (!msg) return;
+      out.textContent = "Aria is analyzing live database state...";
+      try {
+        const res = await apiFetch("/aria/assistant/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace_id: "demo_aria_brand", message: msg }),
+        });
+        intentEl.textContent = (res.intent || "LIVE").toUpperCase();
+        out.textContent = res.reply;
+      } catch (e) {
+        out.textContent = `Could not reach Aria API: ${e.message}`;
+      }
     }
 
     async function runMarketerSandbox() {
       const out = document.getElementById("sbMarketerOut");
+      const badge = document.getElementById("sbMarketerBadge");
       const comment = document.getElementById("sbMarketerInput").value.trim();
       if (!comment) return;
-      out.textContent = "Dispatching to POST /api/v1/meta/webhook/sandbox-verify...";
       try {
         const res = await apiFetch("/meta/webhook/sandbox-verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ payload: comment, secret: "demo_hmac_algorise_eval" }),
         });
-        out.textContent = JSON.stringify(res, null, 2);
+        const shieldOn = res.action === "HIDE_AND_ROUTE";
+        badge.textContent = shieldOn ? `PHONE SHIELDED · ${res.server_eval_ms} ms` : "PUBLIC PASS";
+        badge.className = shieldOn
+          ? "px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold"
+          : "px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold";
+        out.innerHTML = `
+          <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-1">
+            <div class="text-[11px] font-semibold text-slate-500">COMMENT INSPECTION RESULT</div>
+            <div class="font-medium text-slate-900">${esc(res.comment_preview)}</div>
+            <div class="text-xs text-slate-600">Action: <strong>${esc(res.action)}</strong> · Phone PII Detected: <strong>${res.phone_detected ? "YES (Auto-Hidden)" : "No"}</strong> · Matched: ${esc((res.matched_signals || []).join(", ") || "none")}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+            HMAC-SHA256 verified (${esc((res.signature || "").slice(0, 22))}...) — Private WhatsApp catalog message queued for prospect.
+          </div>`;
       } catch (e) {
-        out.textContent = `Request failed: ${e.message}`;
-      }
-    }
-
-    async function runGuardianSandbox() {
-      const out = document.getElementById("sbGuardianOut");
-      const content = document.getElementById("sbGuardianInput").value.trim();
-      if (!content) return;
-      out.textContent = "Dispatching to POST /api/v1/guardian/triage...";
-      try {
-        const res = await apiFetch("/guardian/triage", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ channel: "TEXT", content, region: "US" }),
-        });
-        out.textContent = JSON.stringify({
-          scan_id: res.scan_id,
-          verdict: res.verdict,
-          threat_score: res.threat_score,
-          category: res.category,
-          senior_headline: res.senior_headline,
-          extracted_urls: res.extracted_urls,
-          latency_ms: res.latency_ms,
-        }, null, 2);
-      } catch (e) {
-        out.textContent = `Request failed: ${e.message}`;
+        out.textContent = `Error: ${e.message}`;
       }
     }
 
     async function runBooksSandbox() {
       const out = document.getElementById("sbBooksOut");
-      out.textContent = "Calculating via POST /api/v1/accounting/gst/calculate...";
       try {
         const res = await apiFetch("/accounting/gst/calculate", {
           method: "POST",
@@ -518,9 +517,34 @@
             party_state_code: document.getElementById("sbPartyState").value.trim() || "27",
           }),
         });
-        out.textContent = JSON.stringify(res, null, 2);
+        out.innerHTML = `
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+            <div>
+              <div class="text-xs font-bold text-slate-900">Draft Tax Invoice Computation</div>
+              <div class="text-[11px] text-slate-500">Supply Classification: <strong>${esc(res.supply_type)}</strong></div>
+            </div>
+            <span class="px-2.5 py-1 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold">GST @ ${esc(res.gst_rate_pct)}%</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div class="p-3 rounded-lg bg-slate-50">
+              <div class="text-slate-500">Taxable Base</div>
+              <div class="font-bold text-slate-900 num mt-0.5">${fmtINR(res.taxable_amount)}</div>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50">
+              <div class="text-slate-500">CGST + SGST</div>
+              <div class="font-bold text-slate-900 num mt-0.5">${fmtINR(res.cgst)} + ${fmtINR(res.sgst)}</div>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50">
+              <div class="text-slate-500">IGST</div>
+              <div class="font-bold text-slate-900 num mt-0.5">${fmtINR(res.igst)}</div>
+            </div>
+            <div class="p-3 rounded-lg bg-blue-50 border border-blue-200">
+              <div class="text-blue-700 font-semibold">Invoice Gross</div>
+              <div class="font-bold text-blue-900 num mt-0.5">${fmtINR(res.gross_total)}</div>
+            </div>
+          </div>`;
       } catch (e) {
-        out.textContent = `Request failed: ${e.message}`;
+        out.textContent = `GST error: ${e.message}`;
       }
     }
 
@@ -528,9 +552,15 @@
       const out = document.getElementById("sbHrmsOut");
       try {
         const res = await apiFetch("/hrms/summary?workspace_id=demo_process_house");
-        out.textContent = JSON.stringify(res, null, 2);
+        const k = res.kpis || {};
+        out.innerHTML = `
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-xs text-slate-500">Active Staff</div><div class="text-2xl font-bold text-slate-900 num mt-1">${esc(k.active_employees)}</div></div>
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-xs text-slate-500">Punched Today</div><div class="text-2xl font-bold text-emerald-700 num mt-1">${esc(k.punched_today)}</div></div>
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-xs text-slate-500">CCTV Online</div><div class="text-2xl font-bold text-blue-700 num mt-1">${esc(k.cameras_online)}</div></div>
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-xs text-slate-500">Tracked SKUs</div><div class="text-2xl font-bold text-slate-900 num mt-1">${esc(k.stock_skus)}</div></div>
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 col-span-2"><div class="text-xs text-slate-500">Godown Inventory Value</div><div class="text-2xl font-bold text-slate-900 num mt-1">${fmtINR(k.stock_valuation_inr || 0)}</div></div>`;
       } catch (e) {
-        out.textContent = `Request failed: ${e.message}`;
+        out.innerHTML = `<div class="col-span-3 text-xs text-rose-700">${esc(e.message)}</div>`;
       }
     }
 
@@ -538,10 +568,54 @@
       const out = document.getElementById("sbFieldOut");
       try {
         const res = await apiFetch("/field/overview?workspace_id=demo_field_team");
-        out.textContent = JSON.stringify({ workspace_id: res.workspace_id, kpis: res.kpis, reps_count: (res.reps || []).length }, null, 2);
+        out.innerHTML = (res.reps || []).slice(0, 4).map((r) => `
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-bold text-slate-900">${esc(r.full_name)} <span class="text-xs font-normal text-slate-500">· ${esc(r.territory)}</span></div>
+              <div class="text-xs text-slate-600 mt-0.5">Last Location: ${esc(r.last_label || "—")}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${r.duty_status === "ON_DUTY" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-200 text-slate-700"}">${esc(r.duty_status)}</span>
+          </div>`).join("");
       } catch (e) {
-        out.textContent = `Request failed: ${e.message}`;
+        out.textContent = e.message;
       }
+    }
+
+    async function runGuardianSandbox() {
+      const out = document.getElementById("sbGuardianOut");
+      const content = document.getElementById("sbGuardianInput").value.trim();
+      if (!content) return;
+      try {
+        const res = await apiFetch("/guardian/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel: "TEXT", content, region: "US" }),
+        });
+        const bad = res.threat_score >= 70;
+        out.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 rounded-full text-xs font-bold ${bad ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"}">${esc(res.category)} · Score ${esc(res.threat_score)}/100</span>
+              <span class="text-xs num text-slate-500">${esc(res.latency_ms)} ms</span>
+            </div>
+            <div class="text-base font-bold text-slate-900">${esc(res.senior_headline)}</div>
+            <p class="text-xs text-slate-600">${esc(res.safe_next_step)}</p>
+          </div>`;
+      } catch (e) {
+        out.textContent = `Error: ${e.message}`;
+      }
+    }
+
+    function setBillingMode(mode) {
+      const annual = mode === "annual";
+      document.getElementById("billMonthlyBtn").className = annual ? "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900" : "px-3.5 py-1.5 rounded-lg bg-slate-900 text-white";
+      document.getElementById("billAnnualBtn").className = annual ? "px-3.5 py-1.5 rounded-lg bg-slate-900 text-white" : "px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900";
+      document.getElementById("priceOpsTag").innerHTML = annual
+        ? '₹7,199<span class="text-sm font-normal text-slate-500">/mo (billed yearly)</span>'
+        : '₹8,999<span class="text-sm font-normal text-slate-500">/mo</span>';
+      document.getElementById("priceProTag").innerHTML = annual
+        ? '₹23,999<span class="text-sm font-normal text-slate-500">/mo (billed yearly)</span>'
+        : '₹29,999<span class="text-sm font-normal text-slate-500">/mo</span>';
     }
 
     function openOnboardingDialog(plan) {
@@ -569,7 +643,7 @@
           }),
         });
         box.classList.remove("hidden");
-        box.innerHTML = `Workspace provisioned: <strong>${AlgoriseShell.esc(res.client_id || "Created")}</strong>. PIN issued cleanly — <a href="/dashboard.html" class="underline font-bold">Open Client Portal &rarr;</a>`;
+        box.innerHTML = `Workspace provisioned: <strong>${esc(res.client_id || "Created")}</strong>. <a href="/dashboard.html" class="underline font-bold">Open Client Portal &rarr;</a>`;
       } catch (err) {
         box.classList.remove("hidden");
         box.textContent = `Provisioning notice: ${err.message}`;
@@ -580,37 +654,34 @@
     }
 
     async function loadLivePlatformSummary() {
-      const hostEl = document.getElementById("heroApiHostLabel");
-      if (hostEl) hostEl.textContent = resolveApiBase();
       const badge = document.getElementById("apiHealthBadge");
       try {
-        const [health, hrms, field, guard] = await Promise.all([
+        const [health, hrms, field, guard, aria] = await Promise.all([
           apiFetch("/health"),
           apiFetch("/hrms/summary?workspace_id=demo_process_house"),
           apiFetch("/field/overview?workspace_id=demo_field_team"),
           apiFetch("/guardian/stats"),
+          apiFetch("/aria/overview?workspace_id=demo_aria_brand"),
         ]);
         if (badge) {
-          badge.textContent = (health.status || "healthy").toUpperCase();
-          badge.className = "px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-mono font-semibold";
+          badge.textContent = (health.status || "ONLINE").toUpperCase();
+          badge.className = "px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-mono font-semibold";
         }
+        document.getElementById("heroKpiAria").textContent = String((aria.calendar || []).length);
         document.getElementById("heroKpiHrms").textContent = String(hrms.kpis?.active_employees ?? "—");
         document.getElementById("heroKpiField").textContent = String(field.kpis?.on_duty_reps ?? "—");
         document.getElementById("heroKpiGuardian").textContent = String(guard.scans_processed ?? "0");
         document.getElementById("heroKpiPipeline").textContent = fmtINR(field.kpis?.pipeline_value_inr || 0);
       } catch (_) {
-        if (badge) {
-          badge.textContent = "WAKE / STANDBY";
-          badge.className = "px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-mono font-semibold";
-        }
+        if (badge) badge.textContent = "WAKEUP";
       }
     }
 
     window.addEventListener("DOMContentLoaded", () => {
-      renderHeader("algoriseShellHeader");
+      renderHeader("algoriseShellHeader", { dark: true });
       renderFooter("algoriseShellFooter");
       loadLivePlatformSummary();
-      runMarketerSandbox();
+      runAriaTour();
     });
   </script>
 </body>

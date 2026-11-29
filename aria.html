@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aria AI — Executive Personal Assistant &amp; Autonomous AI Influencer Studio | Algorise</title>
+  <meta name="description" content="Command Aria AI: live cross-suite executive copilot across HRMS, FieldCRM, BooksOS & Meta ads, plus full 9:16 AI Influencer Video Studio and multi-platform scheduling calendar." />
+  <link rel="canonical" href="https://algorise-ai.com/aria.html" />
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
+  <link rel="stylesheet" href="/app.css?v=3.4.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { background: #F8FAFC !important; color: #0F172A !important; font-family: 'Inter', system-ui, sans-serif; }
+    .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
+    .card-exec { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+    .table-wrap { overflow: auto; max-inline-size: 100%; border: 1px solid #E2E8F0; border-radius: 0.75rem; background: #FFF; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+    thead th { position: sticky; top: 0; background: #F8FAFC; color: #475569; font-weight: 600; text-align: left; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; }
+    tbody td { padding: 10px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
+  </style>
+</head>
+<body class="antialiased">
+  <div id="algoriseShellHeader"></div>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <!-- Top Identity & Live Operational Banner -->
+    <section class="rounded-2xl bg-slate-900 text-white p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div class="space-y-2 max-w-2xl">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Aria Executive Copilot &amp; Autonomous AI Influencer</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Command Aria Across Operations &amp; Creator Distribution</h1>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          Dual-role flagship intelligence: executes daily cross-suite founder briefings and tasks across PeopleOS, FieldCRM, Guardian &amp; Meta leads, while producing safety-cleared YouTube Shorts and Instagram Reels.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <label for="ariaWsInput" class="text-xs font-medium text-slate-300">Workspace:</label>
+        <input id="ariaWsInput" type="text" value="demo_aria_brand" class="rounded-lg border border-slate-700 bg-slate-800 text-white px-3 py-2 text-xs num w-44" />
+        <button type="button" onclick="refreshAriaOverview()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Sync Workspace</button>
+      </div>
+    </section>
+
+    <!-- Cross-Suite KPI Strip -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">HRMS Active Staff Watched</div>
+        <div id="ariaKpiStaff" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Field Pipeline Tracked</div>
+        <div id="ariaKpiPipe" class="text-2xl font-bold text-blue-700 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Influencer Reels Queued</div>
+        <div id="ariaKpiReels" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Open Executive Tasks</div>
+        <div id="ariaKpiTasks" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+      </div>
+    </section>
+
+    <!-- Tabs -->
+    <div role="tablist" aria-label="Aria Capabilities" class="flex flex-wrap gap-2">
+      <button type="button" role="tab" aria-selected="true" id="ariaTabBtn-chat" onclick="switchAriaTab('chat')" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">1. Executive Assistant &amp; Voice Copilot</button>
+      <button type="button" role="tab" aria-selected="false" id="ariaTabBtn-studio" onclick="switchAriaTab('studio')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">2. AI Influencer Reel Studio (9:16)</button>
+      <button type="button" role="tab" aria-selected="false" id="ariaTabBtn-calendar" onclick="switchAriaTab('calendar')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">3. Publishing Calendar &amp; Subagents</button>
+      <button type="button" role="tab" aria-selected="false" id="ariaTabBtn-briefs" onclick="switchAriaTab('briefs')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">4. Daily Founder Briefings</button>
+    </div>
+
+    <!-- TAB 1: EXECUTIVE ASSISTANT + VOICE + TASKS -->
+    <section id="ariaPanel-chat" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 card-exec p-5 flex flex-col justify-between gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Conversational Operations Copilot</h2>
+            <p class="text-xs text-slate-500">Reads live database telemetry and executes persisted tasks.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleVoiceInput()" id="ariaMicBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700">Voice Input</button>
+            <button type="button" onclick="speakLastAriaReply()" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold">Speak Last Reply</button>
+          </div>
+        </div>
+
+        <div id="ariaChatFeed" class="space-y-3 max-h-80 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-sm"></div>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="quickAriaPrompt('Give me my morning business brief')" class="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">Morning Brief</button>
+          <button type="button" onclick="quickAriaPrompt('Add task: Review festive reorder stock today')" class="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">Add Stock Task</button>
+          <button type="button" onclick="quickAriaPrompt('Draft a WhatsApp follow-up for a wholesale buyer')" class="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">Draft WhatsApp Reply</button>
+        </div>
+
+        <form onsubmit="submitAriaChat(event)" class="flex gap-2">
+          <input id="ariaChatInput" type="text" required placeholder="Ask Aria for metrics, tasks, or campaign ideas..." class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none" />
+          <button type="submit" id="ariaChatSendBtn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Ask Aria</button>
+        </form>
+      </div>
+
+      <div class="lg:col-span-5 card-exec p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 class="text-base font-bold text-slate-900">Executive Action Queue</h2>
+        </div>
+        <form onsubmit="submitAriaTask(event)" class="flex gap-2">
+          <input id="newAriaTaskTitle" type="text" required placeholder="New priority task..." class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          <button type="submit" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Add Task</button>
+        </form>
+        <div id="ariaTaskList" class="space-y-2 max-h-80 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: AI INFLUENCER REEL STUDIO -->
+    <section id="ariaPanel-studio" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 space-y-6">
+        <div class="card-exec p-6 space-y-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Produce Brand-Safe Viral Reel / YouTube Short</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Generates multi-scene script, hooks, hashtags, controversy safety clearance, and live 9:16 kinetic preview.</p>
+          </div>
+          <form onsubmit="generateAriaReel(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="stBrand" class="block text-xs font-semibold text-slate-700 mb-1">Brand / Client Name</label>
+              <input id="stBrand" type="text" required value="Shruhi Collections" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label for="stTopic" class="block text-xs font-semibold text-slate-700 mb-1">Topic / Product Hook *</label>
+              <input id="stTopic" type="text" required value="Banarasi Festive Pre-Book S to 6XL + Zero Lead Leakage" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <div>
+              <label for="stPlatform" class="block text-xs font-semibold text-slate-700 mb-1">Target Platform</label>
+              <select id="stPlatform" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+                <option value="INSTAGRAM_REELS">Instagram Reels (9:16)</option>
+                <option value="YOUTUBE_SHORTS">YouTube Shorts (9:16)</option>
+                <option value="FACEBOOK_REELS">Facebook Page Reels</option>
+              </select>
+            </div>
+            <div>
+              <label for="stLanguage" class="block text-xs font-semibold text-slate-700 mb-1">Voice / Script Style</label>
+              <select id="stLanguage" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+                <option value="English">English Executive</option>
+                <option value="Hinglish">Hinglish (India D2C)</option>
+                <option value="Gujarati">Gujarati Trade</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2 flex flex-wrap gap-2 pt-1">
+              <button type="submit" id="stGenBtn" class="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Generate &amp; Safety-Approve Reel Package</button>
+              <button type="button" onclick="speakGeneratedScript()" class="px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Preview Spoken Voiceover</button>
+            </div>
+          </form>
+          <div id="stOutputCard" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs"></div>
+        </div>
+
+        <div class="card-exec p-6 space-y-3">
+          <h3 class="text-sm font-bold text-slate-900">Hosted Flagship Studio Productions (Ready MP4s)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="rounded-xl border border-slate-200 p-3 space-y-2">
+              <div class="text-xs font-semibold text-slate-900">Kailasa Temple Top-Down Marvel</div>
+              <video controls preload="metadata" class="w-full rounded-lg bg-black max-h-56">
+                <source src="/assets/kailasa_viral_reel_aria.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="rounded-xl border border-slate-200 p-3 space-y-2">
+              <div class="text-xs font-semibold text-slate-900">Shruhi Festive Flagship Reel</div>
+              <video controls preload="metadata" poster="/assets/shruhi-viral-sales-reel-poster.jpg" class="w-full rounded-lg bg-black max-h-56">
+                <source src="/assets/shruhi-viral-sales-reel-2026.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right 9:16 Live Kinetic Canvas Previewer -->
+      <div class="lg:col-span-5 card-exec p-6 flex flex-col items-center space-y-3">
+        <div class="w-full flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">9:16 Kinetic Storyboard Renderer</h3>
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Live Canvas</span>
+        </div>
+        <canvas id="ariaReelCanvas" width="320" height="540" class="rounded-2xl border border-slate-300 shadow-lg bg-slate-950 max-w-full"></canvas>
+        <button type="button" onclick="animateCanvasReel()" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Replay Kinetic Preview</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: PUBLISHING CALENDAR & SUBAGENTS -->
+    <section id="ariaPanel-calendar" class="hidden space-y-6">
+      <div class="card-exec p-5 space-y-3">
+        <h2 class="text-base font-bold text-slate-900">Scheduled Multi-Platform Content Pipeline</h2>
+        <div tabindex="0" role="region" aria-label="Aria content calendar" class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Title</th><th>Platform</th><th>Language</th><th>Schedule</th><th>Safety</th><th>Status</th></tr></thead>
+            <tbody id="ariaCalendarBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-exec p-5 space-y-3">
+        <h2 class="text-base font-bold text-slate-900">Client Subagents Managed by Aria</h2>
+        <div id="ariaSubagentsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: EXECUTIVE MORNING BRIEFINGS -->
+    <section id="ariaPanel-briefs" class="hidden space-y-6">
+      <div class="card-exec p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Cross-Suite Executive Morning Briefing</h2>
+          <p class="text-xs text-slate-600">Aggregates live SQLite numbers from PeopleOS, FieldCRM, Guardian Angel &amp; Content Studio into one digest.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+            <input id="pushTgCheck" type="checkbox" class="rounded border-slate-300" />
+            <span>Push to Telegram Bot</span>
+          </label>
+          <button type="button" onclick="generateDailyBriefing()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Compile Fresh Briefing</button>
+        </div>
+      </div>
+      <div id="ariaBriefsList" class="space-y-4"></div>
+    </section>
+  </main>
+
+  <div id="algoriseShellFooter"></div>
+
+  <script src="/config.js"></script>
+  <script src="/assets/algorise-shell.js"></script>
+  <script>
+    const { apiFetch, esc, fmtINR, renderHeader, renderFooter } = window.AlgoriseShell;
+    let lastAriaReplyText = "Hello! I am Aria.";
+    let lastGeneratedScript = "";
+    let activeHook = "Stop losing half your ad buyers to comment scrapers.";
+    let activeBrand = "Shruhi Collections";
+    let animFrameId = null;
+
+    function ariaWs() {
+      return (document.getElementById("ariaWsInput").value || "demo_aria_brand").trim();
+    }
+
+    function switchAriaTab(tab) {
+      ["chat", "studio", "calendar", "briefs"].forEach((t) => {
+        document.getElementById(`ariaPanel-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`ariaTabBtn-${t}`);
+        btn.setAttribute("aria-selected", String(t === tab));
+        btn.className = t === tab
+          ? "px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+          : "px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
+      });
+      if (tab === "studio") animateCanvasReel();
+    }
+
+    function quickAriaPrompt(text) {
+      document.getElementById("ariaChatInput").value = text;
+      submitAriaChat({ preventDefault: () => {} });
+    }
+
+    async function submitAriaChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("ariaChatInput");
+      const msg = input.value.trim();
+      if (!msg) return;
+      input.value = "";
+      const btn = document.getElementById("ariaChatSendBtn");
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/aria/assistant/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace_id: ariaWs(), message: msg }),
+        });
+        lastAriaReplyText = res.reply;
+        await refreshAriaOverview();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function speakText(txt) {
+      if (!("speechSynthesis" in window) || !txt) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(txt);
+      u.rate = 1.0;
+      window.speechSynthesis.speak(u);
+    }
+
+    function speakLastAriaReply() {
+      speakText(lastAriaReplyText);
+    }
+
+    function speakGeneratedScript() {
+      speakText(lastGeneratedScript || activeHook);
+    }
+
+    function toggleVoiceInput() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById("ariaMicBtn");
+      if (!SR) {
+        alert("SpeechRecognition is supported in Chrome/Edge desktop or mobile.");
+        return;
+      }
+      const rec = new SR();
+      rec.lang = "en-US";
+      btn.textContent = "Listening...";
+      rec.onresult = (ev) => {
+        const spoken = ev.results?.[0]?.[0]?.transcript || "";
+        if (spoken) {
+          document.getElementById("ariaChatInput").value = spoken;
+          submitAriaChat({ preventDefault: () => {} });
+        }
+      };
+      rec.onend = () => { btn.textContent = "Voice Input"; };
+      rec.start();
+    }
+
+    async function submitAriaTask(e) {
+      e.preventDefault();
+      const title = document.getElementById("newAriaTaskTitle").value.trim();
+      if (!title) return;
+      await apiFetch("/aria/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: ariaWs(), title }),
+      });
+      document.getElementById("newAriaTaskTitle").value = "";
+      refreshAriaOverview();
+    }
+
+    async function setAriaTaskStatus(taskId, status) {
+      await apiFetch(`/aria/tasks/${encodeURIComponent(taskId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: ariaWs(), status }),
+      });
+      refreshAriaOverview();
+    }
+
+    async function generateAriaReel(e) {
+      e.preventDefault();
+      const btn = document.getElementById("stGenBtn");
+      const box = document.getElementById("stOutputCard");
+      btn.disabled = true;
+      try {
+        const brand = document.getElementById("stBrand").value.trim();
+        const res = await apiFetch("/aria/influencer/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace_id: ariaWs(),
+            brand_name: brand,
+            topic: document.getElementById("stTopic").value.trim(),
+            platform: document.getElementById("stPlatform").value,
+            language: document.getElementById("stLanguage").value,
+          }),
+        });
+        const c = res.content;
+        activeBrand = brand;
+        activeHook = c.hook;
+        lastGeneratedScript = c.script;
+        box.classList.remove("hidden");
+        box.innerHTML = `
+          <div class="flex items-center justify-between">
+            <strong class="text-slate-900">${esc(c.title)}</strong>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">Brand Safety ${Math.round(res.safety_score * 100)}%</span>
+          </div>
+          <p class="text-slate-700 leading-relaxed">${esc(c.script)}</p>
+          <div class="text-blue-700 font-medium">Pinned CTA: ${esc(c.pinned_cta)}</div>`;
+        animateCanvasReel();
+        refreshAriaOverview();
+      } catch (err) {
+        box.className = "rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800";
+        box.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function updateCalStatus(cid, stg) {
+      await apiFetch(`/aria/calendar/${encodeURIComponent(cid)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: ariaWs(), status: stg }),
+      });
+      refreshAriaOverview();
+    }
+
+    async function generateDailyBriefing() {
+      await apiFetch("/aria/briefings/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace_id: ariaWs(),
+          push_telegram: Boolean(document.getElementById("pushTgCheck").checked),
+        }),
+      });
+      refreshAriaOverview();
+    }
+
+    function animateCanvasReel() {
+      const canvas = document.getElementById("ariaReelCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      let tick = 0;
+
+      function wrapLines(text, maxW) {
+        const words = String(text || "").split(/\s+/);
+        const lines = [];
+        let cur = "";
+        words.forEach((w) => {
+          const test = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(test).width > maxW && cur) {
+            lines.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        });
+        if (cur) lines.push(cur);
+        return lines;
+      }
+
+      function frame() {
+        tick++;
+        const w = canvas.width, h = canvas.height;
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, "#0F172A");
+        grad.addColorStop(0.55, "#1E293B");
+        grad.addColorStop(1, "#0B1120");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Progress bar at top
+        const prog = ((tick % 240) / 240);
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+        ctx.fillRect(20, 22, w - 40, 4);
+        ctx.fillStyle = "#38BDF8";
+        ctx.fillRect(20, 22, (w - 40) * prog, 4);
+
+        // Brand pill
+        ctx.fillStyle = "rgba(16,185,129,0.18)";
+        ctx.fillRect(20, 44, 180, 26);
+        ctx.fillStyle = "#34D399";
+        ctx.font = "bold 11px Inter, sans-serif";
+        ctx.fillText(`ARIA CREATOR STUDIO · 9:16`, 30, 61);
+
+        // Brand title
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "800 20px Inter, sans-serif";
+        ctx.fillText(activeBrand.slice(0, 24), 20, 112);
+
+        // Kinetic hook text
+        ctx.fillStyle = "#E2E8F0";
+        ctx.font = "600 17px Inter, sans-serif";
+        const lines = wrapLines(activeHook, w - 40);
+        lines.slice(0, 6).forEach((ln, idx) => {
+          ctx.fillText(ln, 20, 165 + idx * 26);
+        });
+
+        // Simulated kinetic waveform bars
+        for (let i = 0; i < 16; i++) {
+          const bh = 12 + Math.abs(Math.sin((tick * 0.08) + i * 0.5)) * 34;
+          ctx.fillStyle = i % 2 === 0 ? "#38BDF8" : "#10B981";
+          ctx.fillRect(20 + i * 17, 430 - bh, 10, bh);
+        }
+
+        // Bottom CTA card
+        ctx.fillStyle = "#2563EB";
+        ctx.fillRect(20, 462, w - 40, 44);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "bold 13px Inter, sans-serif";
+        ctx.fillText("Automated Safety Cleared · algorise-ai.com", 32, 489);
+
+        animFrameId = requestAnimationFrame(frame);
+      }
+      frame();
+    }
+
+    async function refreshAriaOverview() {
+      const data = await apiFetch(`/aria/overview?workspace_id=${encodeURIComponent(ariaWs())}`);
+      const m = data.live_metrics || {};
+      document.getElementById("ariaKpiStaff").textContent = String(m.hrms_employees ?? "0");
+      document.getElementById("ariaKpiPipe").textContent = fmtINR(m.field_pipeline_inr || 0);
+      document.getElementById("ariaKpiReels").textContent = String((data.calendar || []).length);
+      document.getElementById("ariaKpiTasks").textContent = String((data.tasks || []).filter((t) => t.status !== "DONE").length);
+
+      const feed = document.getElementById("ariaChatFeed");
+      feed.innerHTML = (data.messages || []).map((msg) => {
+        const isUser = msg.role === "user";
+        if (!isUser) lastAriaReplyText = msg.content;
+        return `<div class="${isUser ? "ml-8 bg-blue-600 text-white" : "mr-8 bg-white border border-slate-200 text-slate-800"} rounded-xl px-4 py-2.5 whitespace-pre-line leading-relaxed">${esc(msg.content)}</div>`;
+      }).join("");
+      feed.scrollTop = feed.scrollHeight;
+
+      document.getElementById("ariaTaskList").innerHTML = (data.tasks || []).map((t) => `
+        <div class="p-3 rounded-xl border border-slate-200 flex items-start justify-between gap-3 ${t.status === "DONE" ? "bg-slate-50 opacity-70" : "bg-white"}">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-slate-900 ${t.status === "DONE" ? "line-through" : ""}">${esc(t.title)}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${esc(t.category)} · ${esc(t.priority)} · ${esc(t.due_hint)}</div>
+          </div>
+          ${t.status === "DONE"
+            ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">DONE</span>'
+            : `<button type="button" onclick="setAriaTaskStatus('${esc(t.task_id)}', 'DONE')" class="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold shrink-0">Complete</button>`}
+        </div>`).join("");
+
+      const statuses = ["DRAFT", "SAFETY_APPROVED", "SCHEDULED", "PUBLISHED"];
+      document.getElementById("ariaCalendarBody").innerHTML = (data.calendar || []).map((c) => `
+        <tr>
+          <td class="num font-semibold">${esc(c.content_id)}</td>
+          <td class="font-medium text-slate-900">${esc(c.title)}</td>
+          <td>${esc(c.platform)}</td>
+          <td>${esc(c.language)}</td>
+          <td class="num">${esc(c.scheduled_for)}</td>
+          <td><span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-semibold">${Math.round((c.safety_score || 0.99) * 100)}% SAFE</span></td>
+          <td>
+            <select aria-label="Publish status for ${esc(c.title)}" onchange="updateCalStatus('${esc(c.content_id)}', this.value)" class="rounded border border-slate-300 px-2 py-1 text-xs bg-white">
+              ${statuses.map((s) => `<option value="${s}" ${s === c.status ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+        </tr>`).join("");
+
+      const subs = (data.subagents && data.subagents.subagents) || [];
+      document.getElementById("ariaSubagentsGrid").innerHTML = subs.length
+        ? subs.map((s) => `
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+              <div class="text-xs font-bold text-slate-900">${esc(s.business_name)}</div>
+              <div class="text-[11px] font-mono text-slate-500">${esc(s.client_id)} · ${esc(s.tier)}</div>
+              <div class="text-[11px] text-emerald-700 font-semibold">${esc(s.status)} (${(s.catalog_skus || []).length} SKUs)</div>
+            </div>`).join("")
+        : '<div class="text-xs text-slate-500">Subagents automatically mount here as brands subscribe.</div>';
+
+      document.getElementById("ariaBriefsList").innerHTML = (data.briefings || []).length
+        ? data.briefings.map((b) => `
+            <div class="card-exec p-5 space-y-2">
+              <div class="flex items-center justify-between">
+                <strong class="text-sm text-slate-900">${esc(b.headline)}</strong>
+                <span class="text-[11px] num text-slate-500">${esc(b.created_at.slice(0, 19).replace("T", " "))}</span>
+              </div>
+              <p class="text-sm text-slate-700 leading-relaxed">${esc(b.summary_text)}</p>
+            </div>`).join("")
+        : '<div class="card-exec p-5 text-xs text-slate-500">Click "Compile Fresh Briefing" above to generate your first live executive briefing.</div>';
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      renderHeader("algoriseShellHeader");
+      renderFooter("algoriseShellFooter");
+      refreshAriaOverview();
+    });
+  </script>
+</body>
+</html>

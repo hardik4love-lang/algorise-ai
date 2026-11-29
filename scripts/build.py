@@ -31,6 +31,7 @@ DIST = ROOT / "dist"
 # Copied verbatim from source.
 SURFACES = [
     "index.html",
+    "aria.html",
     "marketer.html",
     "guardian.html",
     "guardian_mobile.html",
@@ -196,6 +197,7 @@ GENERATED = {
     "cocopeat/index.html": "cocopeat.html",
     "guardian/index.html": "guardian.html",
     "mobile/index.html": "guardian_mobile.html",
+    "aria/index.html": "aria.html",
     "marketer/index.html": "marketer.html",
     "hrms/index.html": "hrms.html",
     "crm/index.html": "crm.html",

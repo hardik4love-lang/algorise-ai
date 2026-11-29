@@ -149,6 +149,20 @@ def _init_hrms_db() -> None:
                 payslips_json TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS hrms_leaves (
+                leave_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                emp_code TEXT NOT NULL,
+                emp_name TEXT NOT NULL,
+                leave_type TEXT NOT NULL DEFAULT 'CASUAL',
+                from_date TEXT NOT NULL,
+                to_date TEXT NOT NULL,
+                days_count REAL NOT NULL DEFAULT 1.0,
+                reason TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                created_at TEXT NOT NULL
+            );
             """
         )
 
@@ -770,3 +784,85 @@ async def compute_and_save_payroll(
         },
         "payslips": payslips,
     }
+
+
+class LeaveCreateRequest(BaseModel):
+    workspace_id: str = Field("demo_process_house", min_length=2, max_length=64)
+    emp_code: str = Field(..., min_length=2, max_length=24)
+    leave_type: str = Field("CASUAL", max_length=24)
+    from_date: str = Field(..., min_length=8, max_length=20)
+    to_date: str = Field(..., min_length=8, max_length=20)
+    days_count: float = Field(1.0, gt=0.0, le=31.0)
+    reason: str = Field("", max_length=240)
+
+
+class LeaveDecisionRequest(BaseModel):
+    workspace_id: str = Field("demo_process_house", min_length=2, max_length=64)
+    status: str = Field(..., max_length=20)
+
+
+@router.get("/leaves")
+async def list_leaves(
+    workspace_id: str = Query("demo_process_house", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(workspace_id, x_algorise_key)
+    with _connect() as conn:
+        _ensure_workspace(conn, workspace_id)
+        rows = conn.execute(
+            "SELECT * FROM hrms_leaves WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 50",
+            (workspace_id,),
+        ).fetchall()
+    return {"workspace_id": workspace_id, "leaves": [dict(r) for r in rows]}
+
+
+@router.post("/leaves")
+async def create_leave_request(
+    req: LeaveCreateRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(req.workspace_id, x_algorise_key)
+    code = req.emp_code.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    lid = f"LV-{uuid.uuid4().hex[:8].upper()}"
+    with _connect() as conn:
+        _ensure_workspace(conn, req.workspace_id)
+        emp = conn.execute(
+            "SELECT full_name FROM hrms_employees WHERE workspace_id = ? AND emp_code = ?",
+            (req.workspace_id, code),
+        ).fetchone()
+        if not emp:
+            raise HTTPException(status_code=404, detail=f"Employee {code} not found")
+        conn.execute(
+            """
+            INSERT INTO hrms_leaves
+            (leave_id, workspace_id, emp_code, emp_name, leave_type, from_date, to_date, days_count, reason, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+            """,
+            (lid, req.workspace_id, code, emp["full_name"], req.leave_type.strip().upper(), req.from_date.strip(), req.to_date.strip(), req.days_count, req.reason.strip(), now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM hrms_leaves WHERE leave_id = ?", (lid,)).fetchone()
+    return {"created": True, "leave": dict(row)}
+
+
+@router.patch("/leaves/{leave_id}")
+async def update_leave_status(
+    leave_id: str,
+    req: LeaveDecisionRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(req.workspace_id, x_algorise_key)
+    stg = req.status.strip().upper()
+    if stg not in ("PENDING", "APPROVED", "REJECTED"):
+        raise HTTPException(status_code=400, detail="status must be PENDING, APPROVED, or REJECTED")
+    with _connect() as conn:
+        cur = conn.execute(
+            "UPDATE hrms_leaves SET status = ? WHERE leave_id = ? AND workspace_id = ?",
+            (stg, leave_id.strip().upper(), req.workspace_id),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Leave request not found")
+        row = conn.execute("SELECT * FROM hrms_leaves WHERE leave_id = ?", (leave_id.strip().upper(),)).fetchone()
+    return {"updated": True, "leave": dict(row)}

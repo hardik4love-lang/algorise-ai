@@ -121,3 +121,25 @@ def test_hrms_biometric_punch_stock_and_payroll(hrms_client):
     # Verify non-demo production workspace requires API key
     unauth = hrms_client.get("/api/v1/hrms/summary?workspace_id=prod_acme")
     assert unauth.status_code == 401
+
+    # Leave request lifecycle
+    lv = hrms_client.post(
+        "/api/v1/hrms/leaves",
+        json={
+            "workspace_id": "demo_unit_2",
+            "emp_code": "EMP-102",
+            "leave_type": "CASUAL",
+            "from_date": "2026-12-01",
+            "to_date": "2026-12-02",
+            "days_count": 2.0,
+            "reason": "Family event",
+        },
+    )
+    assert lv.status_code == 200
+    lid = lv.json()["leave"]["leave_id"]
+    dec = hrms_client.patch(
+        f"/api/v1/hrms/leaves/{lid}",
+        json={"workspace_id": "demo_unit_2", "status": "APPROVED"},
+    )
+    assert dec.status_code == 200
+    assert dec.json()["leave"]["status"] == "APPROVED"

@@ -37,7 +37,7 @@ RELEASES = ROOT / ".release-state.json"
 MOBILE = ROOT / "mobile"
 
 SURFACES = [
-    "index.html", "marketer.html", "guardian.html", "guardian_mobile.html",
+    "index.html", "aria.html", "marketer.html", "guardian.html", "guardian_mobile.html",
     "guardian_angel_app.html", "dashboard.html", "creator_studio.html",
     "realtor_sales_console.html", "admin.html", "cocopeat.html",
     "field_pitch.html", "hrms.html", "crm.html", "security.html", "api-docs.html",

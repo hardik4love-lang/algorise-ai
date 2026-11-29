@@ -36,9 +36,9 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "aria_production.db")
 CONFIG_PATH = os.path.join(BASE_DIR, "config", "aria_assistant_config.json")
 
-# Load Telegram Credentials safely
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "8585331609:AAFa_foTU82ToL7EFBiZ3EIrSbCDCfW0cPA")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "8737013099")
+# Load Telegram Credentials safely from environment or local private config (never hardcoded in source)
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 if os.path.exists(CONFIG_PATH):
     try:
