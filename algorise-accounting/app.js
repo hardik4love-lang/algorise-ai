@@ -1,14 +1,13 @@
 /**
- * Algorise BooksOS — Local-First Double-Entry Accounting Engine & Tally-Parity Keyboard Runtime
- * Uses integer paise arithmetic (1 INR = 100 paise) for exact financial math,
- * Web Crypto SHA-256 Merkle Audit Chaining (MCA Rule 11(g)), and optional API sync via window.ALGORISE_CONFIG.
+ * Algorise BooksOS — Commercial GST Billing, Stock/HSN, Multi-GSTIN SaaS & Zero-Knowledge Vault
  */
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "algorise_books_os_v1";
-  const COMPANY_ID = "demo_booksos_01";
+  const SESSION_KEY = "algorise_books_session_v2";
   const GENESIS_HASH = "0".repeat(64);
+  const ALGBK_MAGIC = new TextEncoder().encode("ALGBK01");
+  const PBKDF2_ITERATIONS = 600000;
 
   const GROUP_NATURE = {
     "Capital Account": "LIABILITY",
@@ -30,17 +29,86 @@
     "Indirect Expenses": "EXPENSE",
   };
 
+  const VIEW_TITLES = {
+    dashboard: "Dashboard",
+    voucher: "Invoices & Billing",
+    stock: "Items & Stock",
+    parties: "Parties & Khata",
+    compliance: "GST & Compliance",
+    reports: "Financial Reports",
+    whatsapp: "WhatsApp Reminders",
+    "backup-import": "Import & Backups",
+    "settings-billing": "Settings & Plan",
+  };
+
+  const BEGINNER_HINTS = {
+    SALES: "Sales (F8): Pick Stock Items for automatic HSN & Tax Invoice PDF with UPI QR, or switch to Accounting mode for manual Dr/Cr.",
+    PURCHASE: "Purchase (F9): Enter supplier bills to track Input Tax Credit (ITC) & Sec 43B(h) MSME payment due dates.",
+    PAYMENT: "Payment (F5): Supplier or Expense on Debit (Dr); Cash or Bank on Credit (Cr).",
+    RECEIPT: "Receipt (F6): Cash or Bank on Debit (Dr); Customer paying you on Credit (Cr).",
+    CONTRA: "Contra (F4): Cash <-> Bank transfers only (deposits & withdrawals).",
+    JOURNAL: "Journal (F7): Non-cash adjustments, depreciation, brokerage, or year-end provisions.",
+  };
+
+  const DEFAULT_PLANS = {
+    STARTER: { name: "Starter Business", annual_fee_inr: "2499.00", badge: "₹2,499/yr per GSTIN", features: ["1 GSTIN · Unlimited Invoices", "Stock & HSN + A4 Tax Invoice PDF", "Encrypted Cloud Sync", "Own Gmail & Drive Backup"] },
+    GROWTH: { name: "Growth Multi-GSTIN", annual_fee_inr: "5999.00", badge: "Most Popular", features: ["Up to 3 GSTIN Companies", "Tally Port 9000 Live Sync", "GSTR-2B Match & 43B(h) Radar", "WhatsApp Khata + Gmail Vault"] },
+    ENTERPRISE: { name: "CA Partner & Enterprise", annual_fee_inr: "14999.00", badge: "25% CA Rev-Share", features: ["Up to 25 GSTIN Companies", "CA Super-Console & Schedule III", "Batch Rule 11(g) Verification", "25% Lifetime Partner Share"] },
+  };
+
+  const THEMES = [
+    { cls: "theme-light", label: "Light" },
+    { cls: "theme-dark", label: "Dark" },
+    { cls: "theme-tally", label: "Tally" },
+  ];
+  let themeIdx = 0;
+
+  let session = loadSession();
+  let state = createEmptyState();
+  let plansCatalog = DEFAULT_PLANS;
+  let currentVoucherType = "SALES";
+  let billingEntryMode = "item";
+  let currentView = "dashboard";
+  let voucherLineDrafts = [];
+  let itemInvoiceDrafts = [];
+  let uploadedXlsxBase64 = null;
+  let uploadedFileName = "import.csv";
+  let activeCheckoutOrder = null;
+  let lastPartyStatement = null;
+
+  function resolveApiBase() {
+    const loc = window.location;
+    if (loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost" || (loc.protocol === "http:" && loc.port === "8000"))) {
+      return `${loc.origin}/api/v1`;
+    }
+    const raw = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || "/api/v1").replace(/\/+$/, "");
+    return raw.endsWith("/api/v1") ? raw : `${raw}/api/v1`;
+  }
+
+  async function apiFetch(path, options = {}) {
+    const base = resolveApiBase();
+    const headers = { ...(options.headers || {}) };
+    if (session && session.apiKey && !headers["X-Algorise-Key"]) headers["X-Algorise-Key"] = session.apiKey;
+    if (options.body && !(options.body instanceof FormData) && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+    const resp = await fetch(`${base}${path}`, { ...options, headers });
+    const text = await resp.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch (_e) { data = { detail: text }; }
+    if (resp.status === 402) {
+      window.openPlansTab();
+      showElMsg("billingFeedback", data.detail || "Upgrade required to unlock this feature.", true);
+    }
+    if (!resp.ok) throw new Error(data.detail || `Request failed (${resp.status})`);
+    return data;
+  }
+
   function toPaise(val) {
     const num = Number(String(val ?? "0").replace(/,/g, "").trim());
-    if (!Number.isFinite(num)) return 0;
-    return Math.round(num * 100);
+    return Number.isFinite(num) ? Math.round(num * 100) : 0;
   }
 
   function formatINR(paise) {
-    const absVal = (Math.abs(paise) / 100).toLocaleString("en-IN", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+    const absVal = (Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (paise < 0 ? "-₹" : "₹") + absVal;
   }
 
@@ -53,56 +121,134 @@
       .replace(/'/g, "&#39;");
   }
 
-  async function sha256Hex(text) {
-    if (window.crypto && window.crypto.subtle) {
-      const buf = new TextEncoder().encode(text);
-      const digest = await window.crypto.subtle.digest("SHA-256", buf);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-    }
-    // Fallback deterministic hash for non-HTTPS contexts
-    let h1 = 0xdeadbeef;
-    let h2 = 0x41c6ce57;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (
-      (h2 >>> 0).toString(16).padStart(8, "0") +
-      (h1 >>> 0).toString(16).padStart(8, "0")
-    ).padEnd(64, "a");
-  }
-
-  function isoToday() {
-    return new Date().toISOString().slice(0, 10);
-  }
-
+  function isoToday() { return new Date().toISOString().slice(0, 10); }
   function daysAgoIso(days) {
     const d = new Date();
     d.setDate(d.getDate() - days);
     return d.toISOString().slice(0, 10);
   }
 
-  function buildInitialDataset() {
+  function showElMsg(id, msg, isError) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove("hidden");
+    el.className = isError ? "notice notice-danger" : "notice notice-success";
+    el.textContent = msg;
+  }
+
+  async function sha256Hex(text) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return ("00000000" + (h >>> 0).toString(16)).repeat(8).slice(0, 64);
+  }
+
+  // Zero-Knowledge ALGBK01 Cryptography
+  async function gzipIfSupported(rawBytes) {
+    if (typeof CompressionStream === "undefined") return { flag: 0x00, data: rawBytes };
+    const cs = new CompressionStream("gzip");
+    const w = cs.writable.getWriter(); w.write(rawBytes); w.close();
+    return { flag: 0x01, data: new Uint8Array(await new Response(cs.readable).arrayBuffer()) };
+  }
+  async function gunzipIfFlag(flag, payloadBytes) {
+    if (flag === 0x00) return payloadBytes;
+    if (typeof DecompressionStream === "undefined") throw new Error("Browser lacks gzip decompression.");
+    const ds = new DecompressionStream("gzip");
+    const w = ds.writable.getWriter(); w.write(payloadBytes); w.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+  async function deriveKey(passphrase, saltBytes, iterations) {
+    const baseKey = await window.crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+    return window.crypto.subtle.deriveKey({ name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" }, baseKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function sealAlgobkBrowser(payloadObject, passphrase) {
+    if (!passphrase || passphrase.length < 6) throw new Error("Backup passphrase must be at least 6 characters.");
+    const { flag, data } = await gzipIfSupported(new TextEncoder().encode(JSON.stringify(payloadObject)));
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const nonce = window.crypto.getRandomValues(new Uint8Array(12));
+    const header = new Uint8Array(40);
+    header.set(ALGBK_MAGIC, 0); header[7] = flag; header.set(salt, 8);
+    new DataView(header.buffer).setUint32(24, PBKDF2_ITERATIONS, false); header.set(nonce, 28);
+    const aesKey = await deriveKey(passphrase, salt, PBKDF2_ITERATIONS);
+    const cipherBytes = new Uint8Array(await window.crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: header }, aesKey, data));
+    const full = new Uint8Array(40 + cipherBytes.length); full.set(header, 0); full.set(cipherBytes, 40);
+    return full;
+  }
+  async function unsealAlgobkBrowser(envelopeBytes, passphrase) {
+    if (!envelopeBytes || envelopeBytes.length < 56) throw new Error("Corrupted backup file.");
+    const header = envelopeBytes.slice(0, 40);
+    if (new TextDecoder().decode(header.slice(0, 7)) !== "ALGBK01") throw new Error("Invalid .algobook file header.");
+    const aesKey = await deriveKey(passphrase, header.slice(8, 24), new DataView(header.buffer, header.byteOffset, 40).getUint32(24, false));
+    const plain = new Uint8Array(await window.crypto.subtle.decrypt({ name: "AES-GCM", iv: header.slice(28, 40), additionalData: header }, aesKey, envelopeBytes.slice(40)));
+    return JSON.parse(new TextDecoder().decode(await gunzipIfFlag(header[7], plain)));
+  }
+  function uint8ToBase64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(bin);
+  }
+  function base64ToUint8(b64) {
+    const bin = atob(b64); const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function createEmptyState() {
+    return {
+      company: { id: "demo_booksos_01", name: "Select Business", stateCode: "24", gstin: "" },
+      license: { plan_tier: "TRIAL", license_status: "TRIAL_ACTIVE", valid_until: "", invoice_prefix: "INV/26-27/", upi_vpa: "", bank_details: {} },
+      ledgers: [], stockItems: [], vouchers: [], auditBlocks: [], einvoices: [],
+    };
+  }
+  function loadSession() {
+    try { const raw = localStorage.getItem(SESSION_KEY); return raw ? JSON.parse(raw) : null; } catch (_e) { return null; }
+  }
+  function saveSession() {
+    try { if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session)); else localStorage.removeItem(SESSION_KEY); } catch (_e) {}
+  }
+
+  function normalizeBootstrap(b) {
+    const comp = b.company || {};
+    const lic = b.license || {};
+    if (b.plans) plansCatalog = b.plans;
     return {
       company: {
-        id: COMPANY_ID,
-        name: "Apex Fabrics & Traders (FY 2026-27)",
-        stateCode: "24",
-        gstin: "24AABCA1234F1Z5",
+        id: comp.company_id || "demo_booksos_01",
+        name: lic.business_name || comp.name || "Business Workspace",
+        stateCode: comp.state_code || "24",
+        gstin: lic.gstin ?? comp.gstin ?? "",
       },
+      license: lic,
+      ledgers: (b.ledgers || []).map((l) => ({
+        name: l.name, parentGroup: l.parent_group, nature: l.nature || GROUP_NATURE[l.parent_group] || "ASSET",
+        gstin: l.gstin || "", msmeCategory: l.msme_category || "NONE", udyamNo: l.udyam_no || "",
+        openingPaise: toPaise(l.opening_balance), openingDrCr: l.opening_dr_cr || "DR",
+      })),
+      stockItems: b.stock_items || [],
+      vouchers: (b.vouchers || []).map((v) => ({
+        id: v.voucher_id, voucherType: v.voucher_type, voucherNo: v.voucher_no, date: v.voucher_date,
+        narration: v.narration || "", status: v.status || "POSTED", isPdc: Boolean(v.is_pdc),
+        pdcDate: v.pdc_date || "", hasWrittenAgreement: Boolean(v.has_written_agreement), agreedCreditDays: Number(v.agreed_credit_days || 15),
+        entries: (v.entries || []).map((e) => ({ ledgerName: e.ledger_name, drCr: e.dr_cr, amountPaise: toPaise(e.amount), billRef: e.bill_ref || "" })),
+      })),
+      auditBlocks: state.auditBlocks || [],
+      einvoices: b.einvoices || [],
+    };
+  }
+
+  function buildSampleCompanyData() {
+    return {
+      company: { id: "demo_booksos_01", name: "Apex Fabrics & Traders (Sample)", stateCode: "24", gstin: "24AABCA1234F1Z5" },
+      license: { plan_tier: "SAMPLE", license_status: "SAMPLE_ACTIVE", valid_until: "", invoice_prefix: "INV/26-27/", upi_vpa: "", bank_details: {} },
       ledgers: [
         { name: "Cash", parentGroup: "Cash-in-Hand", nature: "ASSET", gstin: "", msmeCategory: "NONE", openingPaise: 14500000, openingDrCr: "DR" },
         { name: "HDFC Bank Current A/c", parentGroup: "Bank Accounts", nature: "ASSET", gstin: "", msmeCategory: "NONE", openingPaise: 84250000, openingDrCr: "DR" },
         { name: "Capital Account", parentGroup: "Capital Account", nature: "LIABILITY", gstin: "", msmeCategory: "NONE", openingPaise: 98750000, openingDrCr: "CR" },
         { name: "Mahalaxmi Saree House (Surat)", parentGroup: "Sundry Debtors", nature: "ASSET", gstin: "24AABCM7721Q1Z9", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
-        { name: "Dadar Silk Emporium (Mumbai)", parentGroup: "Sundry Debtors", nature: "ASSET", gstin: "27AABCD8812M1Z1", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
         { name: "Navkar Dyeing Mills", parentGroup: "Sundry Creditors", nature: "LIABILITY", gstin: "24AABCN4411K1Z3", msmeCategory: "MICRO", udyamNo: "UDYAM-GJ-22-0041920", openingPaise: 0, openingDrCr: "CR" },
-        { name: "Shree Yarn Processors", parentGroup: "Sundry Creditors", nature: "LIABILITY", gstin: "24AABCS9123P1Z8", msmeCategory: "SMALL", udyamNo: "UDYAM-GJ-22-0083114", openingPaise: 0, openingDrCr: "CR" },
         { name: "Sales GST", parentGroup: "Sales Accounts", nature: "INCOME", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "CR" },
         { name: "Purchase GST", parentGroup: "Purchase Accounts", nature: "EXPENSE", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
         { name: "CGST Output", parentGroup: "Duties & Taxes", nature: "LIABILITY", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "CR" },
@@ -111,241 +257,166 @@
         { name: "CGST Input", parentGroup: "Duties & Taxes", nature: "ASSET", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
         { name: "SGST Input", parentGroup: "Duties & Taxes", nature: "ASSET", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
         { name: "IGST Input", parentGroup: "Duties & Taxes", nature: "ASSET", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
-        { name: "Brokerage & JobWork Exp", parentGroup: "Direct Expenses", nature: "EXPENSE", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" },
       ],
+      stockItems: [{ name: "60gm Dola Silk Grey Fabric", hsn_code: "5407", gst_rate: "5.00", base_unit: "Mtr", selling_rate: "450.00", purchase_rate: "360.00", opening_qty: "500.00", closing_qty: "400.00" }],
       vouchers: [
         {
-          id: "VCH-DEMO-001",
-          voucherType: "SALES",
-          voucherNo: "INV/26-27/101",
-          date: daysAgoIso(18),
-          narration: "60gm Dola Silk Grey Lot - 40 Takas",
-          status: "POSTED",
-          isPdc: false,
-          hasWrittenAgreement: false,
-          agreedCreditDays: 15,
-          entries: [
-            { ledgerName: "Mahalaxmi Saree House (Surat)", drCr: "DR", amountPaise: 26250000, billRef: "INV/26-27/101" },
-            { ledgerName: "Sales GST", drCr: "CR", amountPaise: 25000000, billRef: "" },
-            { ledgerName: "CGST Output", drCr: "CR", amountPaise: 625000, billRef: "" },
-            { ledgerName: "SGST Output", drCr: "CR", amountPaise: 625000, billRef: "" },
-          ],
+          id: "VCH-DEMO-001", voucherType: "SALES", voucherNo: "INV/26-27/101", date: daysAgoIso(12),
+          narration: "60gm Dola Silk Grey Lot - 100 Mtr", status: "POSTED", isPdc: false, hasWrittenAgreement: false, agreedCreditDays: 15,
+          entries: [{ ledgerName: "Mahalaxmi Saree House (Surat)", drCr: "DR", amountPaise: 4725000, billRef: "INV/26-27/101" }, { ledgerName: "Sales GST", drCr: "CR", amountPaise: 4500000, billRef: "" }, { ledgerName: "CGST Output", drCr: "CR", amountPaise: 112500, billRef: "" }, { ledgerName: "SGST Output", drCr: "CR", amountPaise: 112500, billRef: "" }],
         },
         {
-          id: "VCH-DEMO-002",
-          voucherType: "SALES",
-          voucherNo: "INV/26-27/102",
-          date: daysAgoIso(12),
-          narration: "Inter-state Viscose Jacquard Dispatch to Mumbai",
-          status: "POSTED",
-          isPdc: false,
-          hasWrittenAgreement: false,
-          agreedCreditDays: 15,
-          entries: [
-            { ledgerName: "Dadar Silk Emporium (Mumbai)", drCr: "DR", amountPaise: 18900000, billRef: "INV/26-27/102" },
-            { ledgerName: "Sales GST", drCr: "CR", amountPaise: 18000000, billRef: "" },
-            { ledgerName: "IGST Output", drCr: "CR", amountPaise: 900000, billRef: "" },
-          ],
-        },
-        {
-          id: "VCH-DEMO-003",
-          voucherType: "PURCHASE",
-          voucherNo: "NDM/045",
-          date: daysAgoIso(41),
-          narration: "Dyeing & Finishing Lot #88 (Micro MSME - Written Agreement 60d capped at 45d)",
-          status: "POSTED",
-          isPdc: false,
-          hasWrittenAgreement: true,
-          agreedCreditDays: 60,
-          entries: [
-            { ledgerName: "Purchase GST", drCr: "DR", amountPaise: 12000000, billRef: "" },
-            { ledgerName: "CGST Input", drCr: "DR", amountPaise: 300000, billRef: "" },
-            { ledgerName: "SGST Input", drCr: "DR", amountPaise: 300000, billRef: "" },
-            { ledgerName: "Navkar Dyeing Mills", drCr: "CR", amountPaise: 12600000, billRef: "NDM/045" },
-          ],
-        },
-        {
-          id: "VCH-DEMO-004",
-          voucherType: "PURCHASE",
-          voucherNo: "SYP/019",
-          date: daysAgoIso(17),
-          narration: "Textured Yarn Purchase (Small MSME - No written agreement -> 15d limit exceeded)",
-          status: "POSTED",
-          isPdc: false,
-          hasWrittenAgreement: false,
-          agreedCreditDays: 15,
-          entries: [
-            { ledgerName: "Purchase GST", drCr: "DR", amountPaise: 8500000, billRef: "" },
-            { ledgerName: "CGST Input", drCr: "DR", amountPaise: 212500, billRef: "" },
-            { ledgerName: "SGST Input", drCr: "DR", amountPaise: 212500, billRef: "" },
-            { ledgerName: "Shree Yarn Processors", drCr: "CR", amountPaise: 8925000, billRef: "SYP/019" },
-          ],
-        },
-        {
-          id: "VCH-DEMO-005",
-          voucherType: "RECEIPT",
-          voucherNo: "RCPT-014",
-          date: daysAgoIso(2),
-          narration: "PDC Cheque #441892 from Dadar Silk Emporium",
-          status: "POSTED",
-          isPdc: true,
-          pdcDate: daysAgoIso(-10),
-          entries: [
-            { ledgerName: "HDFC Bank Current A/c", drCr: "DR", amountPaise: 7500000, billRef: "" },
-            { ledgerName: "Dadar Silk Emporium (Mumbai)", drCr: "CR", amountPaise: 7500000, billRef: "INV/26-27/102" },
-          ],
+          id: "VCH-DEMO-002", voucherType: "PURCHASE", voucherNo: "NDM/045", date: daysAgoIso(17),
+          narration: "Dyeing Lot (Micro MSME > 15d limit)", status: "POSTED", isPdc: false, hasWrittenAgreement: false, agreedCreditDays: 15,
+          entries: [{ ledgerName: "Purchase GST", drCr: "DR", amountPaise: 12000000, billRef: "" }, { ledgerName: "CGST Input", drCr: "DR", amountPaise: 300000, billRef: "" }, { ledgerName: "SGST Input", drCr: "DR", amountPaise: 300000, billRef: "" }, { ledgerName: "Navkar Dyeing Mills", drCr: "CR", amountPaise: 12600000, billRef: "NDM/045" }],
         },
       ],
-      auditBlocks: [],
+      auditBlocks: [], einvoices: [],
     };
   }
 
-  let state = null;
-  let currentVoucherType = "SALES";
-  let currentView = "dashboard";
-  let voucherLineDrafts = [];
-
-  async function initAuditBlocksIfEmpty() {
-    if (state.auditBlocks.length > 0) return;
-    await appendAuditBlock("system", "INIT_COMPANY", "COMPANY", state.company.id, {}, state.company);
-    for (const v of state.vouchers) {
-      await appendAuditBlock("seed", "CREATE_VOUCHER", "VOUCHER", v.id, {}, v);
-    }
-    saveState();
-  }
-
-  async function appendAuditBlock(actor, action, entityType, entityId, beforeObj, afterObj) {
-    const prevHash = state.auditBlocks.length
-      ? state.auditBlocks[state.auditBlocks.length - 1].blockHash
-      : GENESIS_HASH;
-    const ts = new Date().toISOString();
-    const beforeJson = JSON.stringify(beforeObj);
-    const afterJson = JSON.stringify(afterObj);
-    const payload = [prevHash, ts, actor, state.company.id, action, entityType, entityId, beforeJson, afterJson].join("|");
-    const blockHash = await sha256Hex(payload);
-    const block = {
-      blockIndex: state.auditBlocks.length + 1,
-      timestampUtc: ts,
-      actor,
-      action,
-      entityType,
-      entityId,
-      beforeJson,
-      afterJson,
-      prevHash,
-      blockHash,
-    };
-    state.auditBlocks.push(block);
-    return blockHash;
-  }
-
-  async function verifyAuditChainLocal() {
-    let expectedPrev = GENESIS_HASH;
-    for (const b of state.auditBlocks) {
-      if (b.prevHash !== expectedPrev) {
-        return { valid: false, blocks: state.auditBlocks.length, brokenAt: b.blockIndex };
-      }
-      const payload = [
-        b.prevHash,
-        b.timestampUtc,
-        b.actor,
-        state.company.id,
-        b.action,
-        b.entityType,
-        b.entityId,
-        b.beforeJson,
-        b.afterJson,
-      ].join("|");
-      const recomputed = await sha256Hex(payload);
-      if (recomputed !== b.blockHash) {
-        return { valid: false, blocks: state.auditBlocks.length, brokenAt: b.blockIndex };
-      }
-      expectedPrev = b.blockHash;
-    }
-    return { valid: true, blocks: state.auditBlocks.length, merkleHead: expectedPrev };
-  }
-
-  function loadState() {
+  async function syncAuditTrailFromBackend() {
+    if (!session || !session.activeCompanyId) return;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.ledgers) && Array.isArray(parsed.vouchers)) {
-          return parsed;
-        }
-      }
-    } catch (_err) {
-      // ignore corrupt local state
-    }
-    return buildInitialDataset();
+      const res = await apiFetch(`/accounting/companies/${session.activeCompanyId}/audit-trail?limit=100`);
+      state.auditBlocks = (res.blocks || []).map((b) => ({
+        blockIndex: b.block_index, timestampUtc: b.timestamp_utc, actor: b.actor, action: b.action, entityId: b.entity_id, blockHash: b.block_hash,
+      }));
+    } catch (_e) {}
   }
 
-  function saveState() {
+  window.syncWithBackend = async function () {
+    const badge = document.getElementById("syncModeBadge");
+    if (!session || !session.activeCompanyId) { badge.textContent = "Not Signed In"; return; }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (_err) {
-      // ignore quota errors
+      const boot = await apiFetch(`/accounting/companies/${session.activeCompanyId}/bootstrap`);
+      state = normalizeBootstrap(boot);
+      await syncAuditTrailFromBackend();
+      badge.textContent = session.mode === "tenant" ? "Synced" : "Sample Mode";
+      renderAll();
+    } catch (err) {
+      badge.textContent = "Offline";
+      renderAll();
     }
-  }
+  };
 
+  // Auth & Branch Management
+  window.openAuthModal = function () {
+    const dlg = document.getElementById("authDialog");
+    if (!dlg.open) dlg.showModal();
+  };
+  window.toggleAuthTab = function (tab) {
+    const isReg = tab === "register";
+    document.getElementById("registerForm").classList.toggle("hidden", !isReg);
+    document.getElementById("loginForm").classList.toggle("hidden", isReg);
+    document.getElementById("tabRegBtn").className = isReg ? "btn btn-primary" : "btn";
+    document.getElementById("tabLoginBtn").className = !isReg ? "btn btn-primary" : "btn";
+  };
+  window.submitRegisterWorkspace = async function (event) {
+    event.preventDefault();
+    try {
+      const res = await apiFetch("/accounting/workspace/register", {
+        method: "POST",
+        body: JSON.stringify({
+          business_name: document.getElementById("regBizName").value.trim(),
+          owner_name: document.getElementById("regOwnerName").value.trim(),
+          email: document.getElementById("regEmail").value.trim(),
+          phone: document.getElementById("regPhone").value.trim(),
+          gstin: document.getElementById("regGstin").value.trim().toUpperCase(),
+          pin: document.getElementById("regPin").value.trim(),
+          ca_partner_id: document.getElementById("regCaCode").value.trim(),
+        }),
+      });
+      session = { mode: "tenant", apiKey: res.api_key, activeCompanyId: res.active_company.company_id, companies: res.companies || [res.active_company] };
+      saveSession();
+      document.getElementById("authDialog").close();
+      await window.syncWithBackend();
+    } catch (err) { showElMsg("authFeedback", String(err.message || err), true); }
+  };
+  window.submitLoginWorkspace = async function (event) {
+    event.preventDefault();
+    try {
+      const res = await apiFetch("/accounting/workspace/login", {
+        method: "POST",
+        body: JSON.stringify({ email: document.getElementById("loginEmail").value.trim(), pin: document.getElementById("loginPin").value.trim() }),
+      });
+      session = { mode: "tenant", apiKey: res.api_key, activeCompanyId: res.active_company.company_id, companies: res.companies || [res.active_company] };
+      saveSession();
+      document.getElementById("authDialog").close();
+      await window.syncWithBackend();
+    } catch (err) { showElMsg("authFeedback", String(err.message || err), true); }
+  };
+  window.enterSandboxMode = async function () {
+    session = { mode: "sandbox", apiKey: "", activeCompanyId: "demo_booksos_01", companies: [{ company_id: "demo_booksos_01", business_name: "Apex Fabrics & Traders (Sample)", gstin: "24AABCA1234F1Z5", plan_tier: "SAMPLE" }] };
+    saveSession();
+    state = buildSampleCompanyData();
+    document.getElementById("authDialog").close();
+    await window.syncWithBackend();
+  };
+  window.signOutWorkspace = function () {
+    session = null; saveSession(); state = createEmptyState(); renderAll(); window.openAuthModal();
+  };
+
+  window.openBranchModal = function () {
+    if (!session || session.mode !== "tenant") { window.openAuthModal(); return; }
+    const list = document.getElementById("brListBox");
+    list.innerHTML = (session.companies || []).map((c) => {
+      const active = c.company_id === session.activeCompanyId;
+      return `<button type="button" data-cid="${escapeHtml(c.company_id)}" class="branch-pick btn" style="width:100%;justify-content:space-between;padding:10px 12px;${active ? "border-color:var(--brand);background:var(--brand-soft);" : ""}">
+        <div style="text-align:left;"><div style="font-weight:700;">${escapeHtml(c.business_name)}</div><div class="num" style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(c.gstin || "No GSTIN")} · ${escapeHtml(c.plan_tier || "TRIAL")}</div></div>
+        <span class="badge ${active ? "badge-success" : "badge-neutral"}">${active ? "Active" : "Switch"}</span>
+      </button>`;
+    }).join("");
+    list.querySelectorAll(".branch-pick").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        session.activeCompanyId = btn.getAttribute("data-cid");
+        saveSession();
+        document.getElementById("branchDialog").close();
+        await window.syncWithBackend();
+      });
+    });
+    const dlg = document.getElementById("branchDialog");
+    if (!dlg.open) dlg.showModal();
+  };
+  window.submitNewBranch = async function (event) {
+    event.preventDefault();
+    try {
+      const created = await apiFetch("/accounting/workspace/companies", {
+        method: "POST",
+        body: JSON.stringify({ business_name: document.getElementById("brName").value.trim(), gstin: document.getElementById("brGstin").value.trim().toUpperCase() }),
+      });
+      session.companies.push(created); session.activeCompanyId = created.company_id; saveSession();
+      document.getElementById("brName").value = ""; document.getElementById("brGstin").value = "";
+      document.getElementById("branchDialog").close();
+      await window.syncWithBackend();
+    } catch (err) { showElMsg("branchFeedback", String(err.message || err), true); }
+  };
+
+  // Calculations & Rendering
   function computeTrialBalance() {
     const map = {};
     for (const l of state.ledgers) {
-      const dr = l.openingDrCr === "DR" ? l.openingPaise : 0;
-      const cr = l.openingDrCr === "CR" ? l.openingPaise : 0;
-      map[l.name] = {
-        ledgerName: l.name,
-        parentGroup: l.parentGroup,
-        nature: l.nature || GROUP_NATURE[l.parentGroup] || "ASSET",
-        dr,
-        cr,
-      };
+      map[l.name] = { ledgerName: l.name, parentGroup: l.parentGroup, nature: l.nature || GROUP_NATURE[l.parentGroup] || "ASSET", dr: l.openingDrCr === "DR" ? l.openingPaise : 0, cr: l.openingDrCr === "CR" ? l.openingPaise : 0 };
     }
     for (const v of state.vouchers) {
       if (v.status !== "POSTED" || v.isPdc) continue;
       for (const e of v.entries) {
-        if (!map[e.ledgerName]) {
-          map[e.ledgerName] = {
-            ledgerName: e.ledgerName,
-            parentGroup: "Indirect Expenses",
-            nature: "EXPENSE",
-            dr: 0,
-            cr: 0,
-          };
-        }
-        if (e.drCr === "DR") map[e.ledgerName].dr += e.amountPaise;
-        else map[e.ledgerName].cr += e.amountPaise;
+        if (!map[e.ledgerName]) map[e.ledgerName] = { ledgerName: e.ledgerName, parentGroup: "Indirect Expenses", nature: "EXPENSE", dr: 0, cr: 0 };
+        if (e.drCr === "DR") map[e.ledgerName].dr += e.amountPaise; else map[e.ledgerName].cr += e.amountPaise;
       }
     }
-
-    const rows = [];
-    let totalDr = 0;
-    let totalCr = 0;
+    const rows = []; let totalDr = 0; let totalCr = 0;
     for (const key of Object.keys(map).sort()) {
-      const b = map[key];
-      const net = b.dr - b.cr;
-      if (net === 0) continue;
-      const closeDr = net > 0 ? net : 0;
-      const closeCr = net < 0 ? Math.abs(net) : 0;
-      totalDr += closeDr;
-      totalCr += closeCr;
-      rows.push({
-        ledgerName: b.ledgerName,
-        parentGroup: b.parentGroup,
-        nature: b.nature,
-        closeDr,
-        closeCr,
-      });
+      const b = map[key]; const net = b.dr - b.cr; if (net === 0) continue;
+      const closeDr = net > 0 ? net : 0; const closeCr = net < 0 ? Math.abs(net) : 0;
+      totalDr += closeDr; totalCr += closeCr;
+      rows.push({ ledgerName: key, parentGroup: b.parentGroup, nature: b.nature, closeDr, closeCr });
     }
-    return { rows, totalDr, totalCr, variance: Math.abs(totalDr - totalCr), isBalanced: totalDr === totalCr };
+    return { rows, totalDr, totalCr, isBalanced: totalDr === totalCr, variance: Math.abs(totalDr - totalCr) };
   }
 
   function computeMsme43bh() {
-    const today = new Date(isoToday());
-    const alerts = [];
-    let exposedPaise = 0;
-    let criticalPaise = 0;
-
+    const today = new Date(isoToday()); const alerts = []; let exposedPaise = 0; let criticalPaise = 0;
     const ledgerMap = Object.fromEntries(state.ledgers.map((l) => [l.name, l]));
     for (const v of state.vouchers) {
       if (v.status !== "POSTED" || v.voucherType !== "PURCHASE") continue;
@@ -353,33 +424,14 @@
         if (e.drCr !== "CR") continue;
         const led = ledgerMap[e.ledgerName];
         if (!led || !["MICRO", "SMALL"].includes(led.msmeCategory)) continue;
-        const billDt = new Date(v.date);
         const capDays = v.hasWrittenAgreement ? Math.min(Math.max(Number(v.agreedCreditDays || 45), 1), 45) : 15;
-        const dueDt = new Date(billDt);
-        dueDt.setDate(dueDt.getDate() + capDays);
-        const daysLeft = Math.round((dueDt - today) / (1000 * 60 * 60 * 24));
+        const dueDt = new Date(v.date); dueDt.setDate(dueDt.getDate() + capDays);
+        const daysLeft = Math.round((dueDt - today) / 86400000);
         let status = "SAFE";
-        if (daysLeft < 0) {
-          status = "DISALLOWED_EXPOSURE";
-          exposedPaise += e.amountPaise;
-        } else if (daysLeft <= 5) {
-          status = "CRITICAL_43BH";
-          criticalPaise += e.amountPaise;
-        } else if (daysLeft <= 10) {
-          status = "DUE_SOON";
-        }
-        alerts.push({
-          supplierName: led.name,
-          category: led.msmeCategory,
-          udyamNo: led.udyamNo || "",
-          billRef: e.billRef || v.voucherNo,
-          billDate: v.date,
-          dueDate: dueDt.toISOString().slice(0, 10),
-          capDays,
-          daysLeft,
-          amountPaise: e.amountPaise,
-          status,
-        });
+        if (daysLeft < 0) { status = "DISALLOWED"; exposedPaise += e.amountPaise; }
+        else if (daysLeft <= 5) { status = "CRITICAL"; criticalPaise += e.amountPaise; }
+        else if (daysLeft <= 10) status = "DUE_SOON";
+        alerts.push({ supplierName: led.name, billRef: e.billRef || v.voucherNo, billDate: v.date, dueDate: dueDt.toISOString().slice(0, 10), daysLeft, amountPaise: e.amountPaise, status });
       }
     }
     alerts.sort((a, b) => a.daysLeft - b.daysLeft);
@@ -387,202 +439,260 @@
   }
 
   function renderAll() {
-    const tb = computeTrialBalance();
-    const msme = computeMsme43bh();
+    document.getElementById("activeCompanyLabel").textContent = state.company.name || "Select Workspace";
+    document.getElementById("activeCompanyGstin").textContent = `${state.company.gstin || "Unregistered"} · F3`;
+    const lic = state.license || {};
+    const planBtn = document.getElementById("activePlanBadge");
+    planBtn.textContent = lic.license_status === "PAID_ACTIVE" ? `${lic.plan_tier} Active` : `${lic.plan_tier || "TRIAL"} · Upgrade`;
+    planBtn.className = lic.license_status === "PAID_ACTIVE" ? "badge badge-success" : "badge badge-warning";
 
-    let liquidity = 0;
-    let income = 0;
-    let expense = 0;
-    let debtors = 0;
+    const tb = computeTrialBalance(); const msme = computeMsme43bh();
+    let liquidity = 0; let income = 0; let expense = 0; let debtors = 0;
     for (const r of tb.rows) {
-      if (["Cash-in-Hand", "Bank Accounts"].includes(r.parentGroup)) {
-        liquidity += r.closeDr - r.closeCr;
-      }
-      if (r.parentGroup === "Sundry Debtors") {
-        debtors += r.closeDr - r.closeCr;
-      }
+      if (["Cash-in-Hand", "Bank Accounts"].includes(r.parentGroup)) liquidity += r.closeDr - r.closeCr;
+      if (r.parentGroup === "Sundry Debtors") debtors += r.closeDr - r.closeCr;
       if (r.nature === "INCOME") income += r.closeCr - r.closeDr;
       if (r.nature === "EXPENSE") expense += r.closeDr - r.closeCr;
     }
-    const netProfit = income - expense;
 
-    // Header KPIs
     const tbEl = document.getElementById("hdrTbStatus");
-    tbEl.textContent = tb.isBalanced
-      ? `BALANCED (${formatINR(0)} variance)`
-      : `VARIANCE ${formatINR(tb.variance)}`;
-    tbEl.className = tb.isBalanced ? "text-emerald-400" : "text-rose-400";
+    tbEl.innerHTML = tb.isBalanced ? '<span class="dot"></span> Books Balanced' : `<span class="dot"></span> Variance ${formatINR(tb.variance)}`;
+    tbEl.className = tb.isBalanced ? "badge badge-success" : "badge badge-danger";
 
     const riskyCount = msme.alerts.filter((a) => a.status !== "SAFE").length;
-    document.getElementById("hdrMsmeAlerts").textContent = `${riskyCount} At Risk`;
-    document.getElementById("hdrAuditBlocks").textContent = `${state.auditBlocks.length} Verified`;
-
-    // Dashboard KPIs
     document.getElementById("kpiLiquidity").textContent = formatINR(liquidity);
-    document.getElementById("kpiNetProfit").textContent = formatINR(netProfit);
-    document.getElementById("kpiIncomeExpense").textContent = `Income ${formatINR(income)} · Expense ${formatINR(expense)}`;
+    document.getElementById("kpiNetProfit").textContent = formatINR(income - expense);
+    document.getElementById("kpiIncomeExpense").textContent = `Inc ${formatINR(income)} · Exp ${formatINR(expense)}`;
     document.getElementById("kpiDebtors").textContent = formatINR(debtors);
     document.getElementById("kpiMsmeRisk").textContent = formatINR(msme.exposedPaise + msme.criticalPaise);
-    document.getElementById("kpiMsmeCount").textContent = `${riskyCount} bills near / past 15-45d limit`;
+    document.getElementById("kpiMsmeCount").textContent = `${riskyCount} bills near 15/45d`;
 
-    // Recent Day Book table
     const recentBody = document.getElementById("recentVouchersBody");
-    recentBody.innerHTML = state.vouchers
-      .slice()
-      .reverse()
-      .slice(0, 8)
-      .map((v) => {
-        const totalPaise = v.entries
-          .filter((e) => e.drCr === "DR")
-          .reduce((acc, e) => acc + e.amountPaise, 0);
-        const party = v.entries[0] ? v.entries[0].ledgerName : "-";
-        const badge = v.isPdc
-          ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">PDC</span>'
-          : '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">POSTED</span>';
-        return `<tr>
-          <td class="py-2 pr-3">${escapeHtml(v.date)}</td>
-          <td class="py-2 pr-3 font-bold text-brand-cyan">${escapeHtml(v.voucherType)}</td>
-          <td class="py-2 pr-3">${escapeHtml(v.voucherNo)}</td>
-          <td class="py-2 pr-3 font-sans">${escapeHtml(party)}</td>
-          <td class="py-2 pr-3 text-right">${formatINR(totalPaise)}</td>
-          <td class="py-2 text-right">${badge}</td>
-        </tr>`;
-      })
-      .join("");
+    const vList = state.vouchers.slice(0, 12);
+    recentBody.innerHTML = vList.length
+      ? vList.map((v) => {
+          const totalPaise = v.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0);
+          const party = v.entries[0] ? v.entries[0].ledgerName : "-";
+          const bCls = v.status === "CANCELLED" ? "badge-danger" : v.isPdc ? "badge-warning" : "badge-success";
+          const bText = v.status === "CANCELLED" ? "Cancelled" : v.isPdc ? "PDC" : "Posted";
+          return `<tr>
+            <td class="num">${escapeHtml(v.date)}</td>
+            <td><span class="badge badge-info">${escapeHtml(v.voucherType)}</span></td>
+            <td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td>
+            <td>${escapeHtml(party)}</td>
+            <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}</td>
+            <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
+            <td class="text-right"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(v.id)}')" class="btn btn-sm">PDF / Print</button></td>
+          </tr>`;
+        }).join("")
+      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No transactions recorded yet. Click "+ New Invoice" or import Tally/Excel data.</td></tr>';
 
     populateLedgerSelects();
+    renderStockItemsTable();
     renderMsme43bhTable(msme);
     renderAuditTrailTable();
+    renderEinvoicesTable();
+    populateSettingsForm();
+    renderBillingView();
     previewWhatsAppReminder();
-    if (currentView === "reports") renderReports("tb");
+    if (currentView === "reports") window.renderReports("tb");
   }
 
   function populateLedgerSelects() {
-    const partySel = document.getElementById("vchPartyLedger");
-    const waSel = document.getElementById("waPartySelect");
-    const prevVal = partySel.value;
-    partySel.innerHTML = state.ledgers
-      .map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)} (${escapeHtml(l.parentGroup)})</option>`)
-      .join("");
-    if (prevVal && state.ledgers.some((l) => l.name === prevVal)) partySel.value = prevVal;
-
+    const opts = state.ledgers.map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)} (${escapeHtml(l.parentGroup)})</option>`).join("");
+    for (const id of ["vchPartyLedger", "ivPartyLedger", "stmtPartySelect"]) {
+      const sel = document.getElementById(id); if (!sel) continue;
+      const prev = sel.value; sel.innerHTML = opts;
+      if (prev && state.ledgers.some((l) => l.name === prev)) sel.value = prev;
+    }
     const debtors = state.ledgers.filter((l) => l.parentGroup === "Sundry Debtors");
-    waSel.innerHTML = (debtors.length ? debtors : state.ledgers)
-      .map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`)
-      .join("");
+    document.getElementById("waPartySelect").innerHTML = (debtors.length ? debtors : state.ledgers).map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`).join("");
   }
 
+  // Stock & Itemized Billing
+  window.submitStockItem = async function (event) {
+    event.preventDefault();
+    const payload = {
+      name: document.getElementById("stName").value.trim(),
+      hsn_code: document.getElementById("stHsn").value.trim(),
+      base_unit: document.getElementById("stUnit").value.trim() || "Nos",
+      gst_rate: Number(document.getElementById("stGst").value || 5),
+      selling_rate: Number(document.getElementById("stSellRate").value || 0),
+      purchase_rate: Number(document.getElementById("stBuyRate").value || 0),
+      opening_qty: Number(document.getElementById("stOpenQty").value || 0),
+      opening_value: Number(document.getElementById("stOpenQty").value || 0) * Number(document.getElementById("stBuyRate").value || 0),
+    };
+    try {
+      await apiFetch(`/accounting/companies/${state.company.id}/stock-items`, { method: "POST", body: JSON.stringify(payload) });
+      document.getElementById("stName").value = "";
+      showElMsg("stockFormFeedback", `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}).`, false);
+      await window.syncWithBackend();
+    } catch (err) { showElMsg("stockFormFeedback", String(err.message || err), true); }
+  };
+
+  function renderStockItemsTable() {
+    const tbody = document.getElementById("stockItemsBody"); if (!tbody) return;
+    tbody.innerHTML = (state.stockItems || []).length
+      ? state.stockItems.map((it) => `<tr>
+          <td style="font-weight:600;">${escapeHtml(it.name)}</td>
+          <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
+          <td class="num">${escapeHtml(it.gst_rate)}%</td>
+          <td class="num text-right">₹${Number(it.selling_rate || 0).toFixed(2)}</td>
+          <td class="num text-right">${escapeHtml(it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
+          <td class="num text-right" style="font-weight:700;color:var(--success);">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
+        </tr>`).join("")
+      : '<tr><td colspan="6" class="text-center" style="padding:20px;color:var(--text-muted);">No stock items added yet.</td></tr>';
+  }
+
+  window.setBillingEntryMode = function (mode) {
+    billingEntryMode = mode === "item" && ["SALES", "PURCHASE"].includes(currentVoucherType) ? "item" : "ledger";
+    const isItem = billingEntryMode === "item";
+    document.getElementById("itemInvoicePanel").classList.toggle("hidden", !isItem);
+    document.getElementById("voucherForm").classList.toggle("hidden", isItem);
+    document.getElementById("modeItemBtn").className = isItem ? "btn btn-sm btn-primary" : "btn btn-sm";
+    document.getElementById("modeLedgerBtn").className = !isItem ? "btn btn-sm btn-primary" : "btn btn-sm";
+  };
+
+  function resetItemInvoiceRows() {
+    const first = state.stockItems[0];
+    itemInvoiceDrafts = [{
+      item_name: first ? first.name : "Goods Supply",
+      hsn_code: first ? (first.hsn_code || "5407") : "5407",
+      qty: 10, unit: first ? (first.base_unit || "Mtr") : "Nos",
+      rate: first ? Number(first.selling_rate || 450) : 1000,
+      gst_rate: first ? Number(first.gst_rate || 5) : 5,
+    }];
+    renderItemInvoiceRows();
+  }
+
+  window.onItemPartyChanged = function () {
+    const led = state.ledgers.find((l) => l.name === document.getElementById("ivPartyLedger").value);
+    if (led) document.getElementById("ivPartyGstin").value = led.gstin || "";
+    updateItemInvoiceTotals();
+  };
+  window.addItemInvoiceRow = function () {
+    itemInvoiceDrafts.push({ item_name: "", hsn_code: "5407", qty: 1, unit: "Nos", rate: 0, gst_rate: 5 });
+    renderItemInvoiceRows();
+  };
+
+  function renderItemInvoiceRows() {
+    const tbody = document.getElementById("ivLinesBody");
+    const stockNames = (state.stockItems || []).map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join("");
+    tbody.innerHTML = itemInvoiceDrafts.map((row, idx) => `<tr>
+      <td><input list="stockItemsDatalist" type="text" value="${escapeHtml(row.item_name)}" onchange="window.__books.pickStockItem(${idx}, this.value)" placeholder="Item / Service Name" /></td>
+      <td><input type="text" value="${escapeHtml(row.hsn_code)}" oninput="window.__books.upItem(${idx}, 'hsn_code', this.value)" class="num" /></td>
+      <td><input type="number" step="0.01" min="0.01" value="${row.qty}" oninput="window.__books.upItem(${idx}, 'qty', Number(this.value))" class="num text-right" /></td>
+      <td><input type="text" value="${escapeHtml(row.unit)}" oninput="window.__books.upItem(${idx}, 'unit', this.value)" /></td>
+      <td><input type="number" step="0.01" min="0" value="${row.rate}" oninput="window.__books.upItem(${idx}, 'rate', Number(this.value))" class="num text-right" /></td>
+      <td><input type="number" step="0.01" min="0" max="28" value="${row.gst_rate}" oninput="window.__books.upItem(${idx}, 'gst_rate', Number(this.value))" class="num text-right" /></td>
+      <td class="num text-right" style="font-weight:700;" id="ivRowTot_${idx}">₹0.00</td>
+      <td class="text-center"><button type="button" onclick="window.__books.rmItem(${idx})" class="btn btn-ghost btn-sm" style="color:var(--danger);">✕</button></td>
+    </tr>`).join("");
+    let dl = document.getElementById("stockItemsDatalist");
+    if (!dl) { dl = document.createElement("datalist"); dl.id = "stockItemsDatalist"; document.body.appendChild(dl); }
+    dl.innerHTML = stockNames;
+    updateItemInvoiceTotals();
+  }
+
+  function updateItemInvoiceTotals() {
+    let taxableP = 0; let taxP = 0;
+    itemInvoiceDrafts.forEach((r, idx) => {
+      const sub = Math.round(Number(r.qty || 0) * Number(r.rate || 0) * 100);
+      const tx = Math.round((sub * Number(r.gst_rate || 0)) / 100);
+      taxableP += sub; taxP += tx;
+      const cell = document.getElementById(`ivRowTot_${idx}`);
+      if (cell) cell.textContent = formatINR(sub + tx);
+    });
+    document.getElementById("ivTaxSummary").textContent = `Taxable: ${formatINR(taxableP)} · GST: ${formatINR(taxP)} · Total: ${formatINR(taxableP + taxP)}`;
+  }
+
+  window.submitItemInvoiceForm = async function (event) {
+    event.preventDefault();
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/invoices/itemized`, {
+        method: "POST",
+        body: JSON.stringify({
+          voucher_type: currentVoucherType === "PURCHASE" ? "PURCHASE" : "SALES",
+          party_name: document.getElementById("ivPartyLedger").value,
+          voucher_no: document.getElementById("ivNo").value.trim(),
+          voucher_date: document.getElementById("ivDate").value || isoToday(),
+          party_gstin: document.getElementById("ivPartyGstin").value.trim().toUpperCase(),
+          narration: document.getElementById("ivNarration").value.trim(),
+          items: itemInvoiceDrafts,
+        }),
+      });
+      await window.syncWithBackend();
+      const fb = document.getElementById("ivFeedback");
+      fb.className = "notice notice-success";
+      fb.classList.remove("hidden");
+      fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>Saved invoice <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})</span><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">Open Tax Invoice PDF</button></div>`;
+      await window.openTaxInvoiceById(res.voucher_id);
+    } catch (err) { showElMsg("ivFeedback", String(err.message || err), true); }
+  };
+
+  // Standard Accounting Dr/Cr Vouchers
   function renderVoucherLines() {
-    const tbody = document.getElementById("voucherLinesBody");
-    const ledgerOpts = state.ledgers
-      .map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`)
-      .join("");
-    tbody.innerHTML = voucherLineDrafts
-      .map((line, idx) => {
-        const opts = state.ledgers
-          .map(
-            (l) =>
-              `<option value="${escapeHtml(l.name)}" ${l.name === line.ledgerName ? "selected" : ""}>${escapeHtml(l.name)}</option>`
-          )
-          .join("");
-        return `<tr>
-          <td class="p-2">
-            <select onchange="window.__books.updateLine(${idx}, 'drCr', this.value)" class="w-full rounded px-2 py-1 bg-slate-950 border border-slate-700 text-xs text-white mono-nums">
-              <option value="DR" ${line.drCr === "DR" ? "selected" : ""}>Dr</option>
-              <option value="CR" ${line.drCr === "CR" ? "selected" : ""}>Cr</option>
-            </select>
-          </td>
-          <td class="p-2">
-            <select onchange="window.__books.updateLine(${idx}, 'ledgerName', this.value)" class="w-full rounded px-2 py-1 bg-slate-950 border border-slate-700 text-xs text-white">
-              ${opts || ledgerOpts}
-            </select>
-          </td>
-          <td class="p-2">
-            <input type="text" value="${escapeHtml(line.billRef || "")}" oninput="window.__books.updateLine(${idx}, 'billRef', this.value)" placeholder="Ref #" class="w-full rounded px-2 py-1 bg-slate-950 border border-slate-700 text-xs mono-nums text-white" />
-          </td>
-          <td class="p-2">
-            <input type="number" step="0.01" min="0" value="${(line.amountPaise / 100).toFixed(2)}" oninput="window.__books.updateLineAmount(${idx}, this.value)" class="w-full text-right rounded px-2 py-1 bg-slate-950 border border-slate-700 text-xs mono-nums text-white" />
-          </td>
-          <td class="p-2 text-center">
-            <button type="button" onclick="window.__books.removeLine(${idx})" class="text-rose-400 hover:text-rose-300 cursor-pointer" title="Remove row"><i class="fa-solid fa-trash-can"></i></button>
-          </td>
-        </tr>`;
-      })
-      .join("");
+    document.getElementById("voucherLinesBody").innerHTML = voucherLineDrafts.map((line, idx) => {
+      const opts = state.ledgers.map((l) => `<option value="${escapeHtml(l.name)}" ${l.name === line.ledgerName ? "selected" : ""}>${escapeHtml(l.name)}</option>`).join("");
+      return `<tr>
+        <td><select onchange="window.__books.updateLine(${idx}, 'drCr', this.value)" class="num"><option value="DR" ${line.drCr === "DR" ? "selected" : ""}>Dr</option><option value="CR" ${line.drCr === "CR" ? "selected" : ""}>Cr</option></select></td>
+        <td><select onchange="window.__books.updateLine(${idx}, 'ledgerName', this.value)">${opts}</select></td>
+        <td><input type="text" value="${escapeHtml(line.billRef || "")}" oninput="window.__books.updateLine(${idx}, 'billRef', this.value)" placeholder="Ref #" class="num" /></td>
+        <td><input type="number" step="0.01" min="0" value="${(line.amountPaise / 100).toFixed(2)}" oninput="window.__books.updateLineAmount(${idx}, this.value)" class="num text-right" /></td>
+        <td class="text-center"><button type="button" onclick="window.__books.removeLine(${idx})" class="btn btn-ghost btn-sm" style="color:var(--danger);">✕</button></td>
+      </tr>`;
+    }).join("");
     updateVoucherTotals();
   }
 
   function updateVoucherTotals() {
-    let dr = 0;
-    let cr = 0;
-    for (const l of voucherLineDrafts) {
-      if (l.drCr === "DR") dr += l.amountPaise;
-      else cr += l.amountPaise;
-    }
+    let dr = 0; let cr = 0;
+    for (const l of voucherLineDrafts) { if (l.drCr === "DR") dr += l.amountPaise; else cr += l.amountPaise; }
     document.getElementById("sumDebitDisplay").textContent = formatINR(dr);
     document.getElementById("sumCreditDisplay").textContent = formatINR(cr);
     const badge = document.getElementById("balanceCheckBadge");
-    if (dr > 0 && dr === cr) {
-      badge.textContent = "BALANCED (READY Ctrl+A)";
-      badge.className = "px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold";
-    } else {
-      badge.textContent = `DIFF ${formatINR(Math.abs(dr - cr))}`;
-      badge.className = "px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 font-bold";
-    }
+    if (dr > 0 && dr === cr) { badge.textContent = "BALANCED"; badge.className = "badge badge-success"; }
+    else { badge.textContent = `DIFF ${formatINR(Math.abs(dr - cr))}`; badge.className = "badge badge-danger"; }
   }
 
   function setVoucherType(vtype) {
     currentVoucherType = vtype;
     document.querySelectorAll(".vtype-btn").forEach((btn) => {
-      const active = btn.getAttribute("data-vtype") === vtype;
-      btn.className = active
-        ? "vtype-btn px-2.5 py-1.5 rounded-lg text-xs font-extrabold border border-brand-cyan bg-brand-cyan/20 text-brand-cyan cursor-pointer"
-        : "vtype-btn px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-700 text-slate-300 hover:border-slate-500 cursor-pointer";
+      btn.className = btn.getAttribute("data-vtype") === vtype ? "vtype-btn btn btn-sm btn-primary" : "vtype-btn btn btn-sm";
     });
-    document.getElementById("vchNo").value = `${vtype.slice(0, 3)}/${String(state.vouchers.length + 101)}`;
-    const showGst = vtype === "SALES" || vtype === "PURCHASE";
-    document.getElementById("quickGstBox").style.display = showGst ? "grid" : "none";
+    document.getElementById("beginnerHintText").textContent = BEGINNER_HINTS[vtype] || BEGINNER_HINTS.JOURNAL;
+    const prefix = (state.license && state.license.invoice_prefix) || "INV/26-27/";
+    const nextNum = String(state.vouchers.length + 101);
+    document.getElementById("vchNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
+    document.getElementById("ivNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `PUR/${nextNum}`;
+    document.getElementById("ivDate").value = isoToday();
+    document.getElementById("quickGstBox").style.display = vtype === "SALES" || vtype === "PURCHASE" ? "grid" : "none";
+    document.getElementById("modeItemBtn").style.display = vtype === "SALES" || vtype === "PURCHASE" ? "inline-flex" : "none";
+
+    const firstLedger = (state.ledgers[0] && state.ledgers[0].name) || "Cash";
+    const bankLedger = (state.ledgers.find((l) => l.parentGroup === "Bank Accounts") || state.ledgers[0] || { name: "HDFC Bank Current A/c" }).name;
+    const debtor = (state.ledgers.find((l) => l.parentGroup === "Sundry Debtors") || { name: firstLedger }).name;
+    const creditor = (state.ledgers.find((l) => l.parentGroup === "Sundry Creditors") || { name: firstLedger }).name;
 
     if (vtype === "SALES") {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: "Mahalaxmi Saree House (Surat)", billRef: document.getElementById("vchNo").value, amountPaise: 1050000 },
-        { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: 1000000 },
-        { drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: 25000 },
-        { drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: 25000 },
-      ];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: debtor, billRef: document.getElementById("vchNo").value, amountPaise: 1050000 }, { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: 25000 }];
     } else if (vtype === "PURCHASE") {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: "Purchase GST", billRef: "", amountPaise: 1000000 },
-        { drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: 25000 },
-        { drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: 25000 },
-        { drCr: "CR", ledgerName: "Navkar Dyeing Mills", billRef: document.getElementById("vchNo").value, amountPaise: 1050000 },
-      ];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: "Purchase GST", billRef: "", amountPaise: 1000000 }, { drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: 25000 }, { drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: creditor, billRef: document.getElementById("vchNo").value, amountPaise: 1050000 }];
     } else if (vtype === "RECEIPT") {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: "HDFC Bank Current A/c", billRef: "", amountPaise: 5000000 },
-        { drCr: "CR", ledgerName: "Mahalaxmi Saree House (Surat)", billRef: "INV/26-27/101", amountPaise: 5000000 },
-      ];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: bankLedger, billRef: "", amountPaise: 2500000 }, { drCr: "CR", ledgerName: debtor, billRef: "", amountPaise: 2500000 }];
     } else if (vtype === "PAYMENT") {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: "Navkar Dyeing Mills", billRef: "NDM/045", amountPaise: 5000000 },
-        { drCr: "CR", ledgerName: "HDFC Bank Current A/c", billRef: "", amountPaise: 5000000 },
-      ];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: creditor, billRef: "", amountPaise: 2500000 }, { drCr: "CR", ledgerName: bankLedger, billRef: "", amountPaise: 2500000 }];
     } else {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: "HDFC Bank Current A/c", billRef: "", amountPaise: 1000000 },
-        { drCr: "CR", ledgerName: "Cash", billRef: "", amountPaise: 1000000 },
-      ];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: bankLedger, billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: firstLedger, billRef: "", amountPaise: 1000000 }];
     }
+    window.setBillingEntryMode(["SALES", "PURCHASE"].includes(vtype) ? billingEntryMode : "ledger");
     renderVoucherLines();
+    resetItemInvoiceRows();
   }
 
   window.onVoucherPartyChanged = function () {
-    const partyName = document.getElementById("vchPartyLedger").value;
-    const led = state.ledgers.find((l) => l.name === partyName);
-    if (led && led.gstin && led.gstin.length >= 2) {
-      document.getElementById("quickPartyState").value = led.gstin.slice(0, 2);
-      recalcQuickGst();
-    }
+    const led = state.ledgers.find((l) => l.name === document.getElementById("vchPartyLedger").value);
+    if (led && led.gstin && led.gstin.length >= 2) { document.getElementById("quickPartyState").value = led.gstin.slice(0, 2); window.recalcQuickGst(); }
   };
 
   window.recalcQuickGst = function () {
@@ -603,851 +713,542 @@
 
   window.applyQuickGstToLines = function () {
     const calc = window.recalcQuickGst();
-    const party = document.getElementById("vchPartyLedger").value || state.ledgers[0].name;
+    const party = document.getElementById("vchPartyLedger").value || "Cash";
     const vNo = document.getElementById("vchNo").value || "INV-NEW";
     if (currentVoucherType === "SALES") {
-      voucherLineDrafts = [
-        { drCr: "DR", ledgerName: party, billRef: vNo, amountPaise: calc.gross },
-        { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: calc.taxablePaise },
-      ];
-      if (calc.isInter && calc.igst > 0) {
-        voucherLineDrafts.push({ drCr: "CR", ledgerName: "IGST Output", billRef: "", amountPaise: calc.igst });
-      } else if (calc.cgst > 0 || calc.sgst > 0) {
-        voucherLineDrafts.push({ drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: calc.cgst });
-        voucherLineDrafts.push({ drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: calc.sgst });
-      }
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: party, billRef: vNo, amountPaise: calc.gross }, { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: calc.taxablePaise }];
+      if (calc.isInter && calc.igst > 0) voucherLineDrafts.push({ drCr: "CR", ledgerName: "IGST Output", billRef: "", amountPaise: calc.igst });
+      else if (calc.cgst > 0 || calc.sgst > 0) { voucherLineDrafts.push({ drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: calc.cgst }, { drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: calc.sgst }); }
     } else if (currentVoucherType === "PURCHASE") {
       voucherLineDrafts = [{ drCr: "DR", ledgerName: "Purchase GST", billRef: "", amountPaise: calc.taxablePaise }];
-      if (calc.isInter && calc.igst > 0) {
-        voucherLineDrafts.push({ drCr: "DR", ledgerName: "IGST Input", billRef: "", amountPaise: calc.igst });
-      } else if (calc.cgst > 0 || calc.sgst > 0) {
-        voucherLineDrafts.push({ drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: calc.cgst });
-        voucherLineDrafts.push({ drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: calc.sgst });
-      }
+      if (calc.isInter && calc.igst > 0) voucherLineDrafts.push({ drCr: "DR", ledgerName: "IGST Input", billRef: "", amountPaise: calc.igst });
+      else if (calc.cgst > 0 || calc.sgst > 0) { voucherLineDrafts.push({ drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: calc.cgst }, { drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: calc.sgst }); }
       voucherLineDrafts.push({ drCr: "CR", ledgerName: party, billRef: vNo, amountPaise: calc.gross });
     }
     renderVoucherLines();
   };
 
   window.addVoucherLine = function () {
-    voucherLineDrafts.push({
-      drCr: "DR",
-      ledgerName: state.ledgers[0].name,
-      billRef: "",
-      amountPaise: 0,
-    });
+    voucherLineDrafts.push({ drCr: "DR", ledgerName: (state.ledgers[0] && state.ledgers[0].name) || "Cash", billRef: "", amountPaise: 0 });
     renderVoucherLines();
   };
 
   window.submitVoucherForm = async function (event) {
     event.preventDefault();
-    const fb = document.getElementById("voucherFormFeedback");
-    fb.classList.remove("hidden");
-    let dr = 0;
-    let cr = 0;
+    let dr = 0; let cr = 0;
     for (const l of voucherLineDrafts) {
-      if (l.amountPaise <= 0) {
-        fb.className = "text-xs font-bold text-rose-400";
-        fb.textContent = "Every voucher line must have a positive amount.";
-        return;
-      }
-      if (l.drCr === "DR") dr += l.amountPaise;
-      else cr += l.amountPaise;
+      if (l.amountPaise <= 0) { showElMsg("voucherFormFeedback", "Every line needs a positive amount.", true); return; }
+      if (l.drCr === "DR") dr += l.amountPaise; else cr += l.amountPaise;
     }
-    if (dr === 0 || dr !== cr) {
-      fb.className = "text-xs font-bold text-rose-400";
-      fb.textContent = `Double-entry violation: Debit (${formatINR(dr)}) != Credit (${formatINR(cr)}).`;
-      return;
-    }
-    const newVoucher = {
-      id: "VCH-" + Math.random().toString(16).slice(2, 10).toUpperCase(),
-      voucherType: currentVoucherType,
-      voucherNo: document.getElementById("vchNo").value.trim() || "VCH-01",
-      date: document.getElementById("vchDate").value || isoToday(),
-      narration: document.getElementById("vchNarration").value.trim() || `${currentVoucherType} posted via BooksOS`,
-      status: "POSTED",
-      isPdc: document.getElementById("vchIsPdc").checked,
-      pdcDate: document.getElementById("vchIsPdc").checked ? daysAgoIso(-15) : "",
-      hasWrittenAgreement: false,
-      agreedCreditDays: 15,
-      entries: voucherLineDrafts.map((l) => ({ ...l })),
-    };
-    state.vouchers.push(newVoucher);
-    await appendAuditBlock("accountant", "CREATE_VOUCHER", "VOUCHER", newVoucher.id, {}, newVoucher);
-    saveState();
-    renderAll();
-
-    fb.className = "text-xs font-bold text-emerald-400";
-    fb.textContent = `Voucher ${newVoucher.voucherNo} (${formatINR(dr)}) posted & cryptographically sealed in Merkle Audit Log.`;
-    setVoucherType(currentVoucherType);
+    if (dr === 0 || dr !== cr) { showElMsg("voucherFormFeedback", `Double-entry mismatch: ${formatINR(dr)} != ${formatINR(cr)}`, true); return; }
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/vouchers`, {
+        method: "POST",
+        body: JSON.stringify({
+          voucher_type: currentVoucherType,
+          voucher_no: document.getElementById("vchNo").value.trim() || "VCH-01",
+          voucher_date: document.getElementById("vchDate").value || isoToday(),
+          narration: document.getElementById("vchNarration").value.trim() || `${currentVoucherType} entry`,
+          is_pdc: document.getElementById("vchIsPdc").checked,
+          entries: voucherLineDrafts.map((l) => ({ ledger_name: l.ledgerName, dr_cr: l.drCr, amount: Number((l.amountPaise / 100).toFixed(2)), bill_ref: l.billRef || "" })),
+        }),
+      });
+      await window.syncWithBackend();
+      const fb = document.getElementById("voucherFormFeedback");
+      fb.className = "notice notice-success";
+      fb.classList.remove("hidden");
+      fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>Posted ${escapeHtml(res.voucher_no)} (${formatINR(dr)}).</span><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">Print PDF</button></div>`;
+      setVoucherType(currentVoucherType);
+    } catch (err) { showElMsg("voucherFormFeedback", String(err.message || err), true); }
   };
 
-  window.openMasterModal = function () {
-    const dlg = document.getElementById("masterDialog");
-    if (!dlg.open) dlg.showModal();
-    document.getElementById("mName").focus();
-  };
+  // 1-Line Smart Draft
+  function syncQuickHelperFromDraft(draft) {
+    const entries = draft.entries || [];
+    const isTaxLedger = (name) => /\b(cgst|sgst|igst|output|input)\b/i.test(name || "");
+    const partyEntry = entries.find((e) => (draft.voucherType === "SALES" ? e.drCr === "DR" : e.drCr === "CR") && !isTaxLedger(e.ledgerName)) || entries.find((e) => !isTaxLedger(e.ledgerName));
+    if (partyEntry) {
+      const partyEl = document.getElementById("vchPartyLedger");
+      if ([...partyEl.options].some((o) => o.value === partyEntry.ledgerName)) partyEl.value = partyEntry.ledgerName;
+      if (partyEntry.billRef) document.getElementById("vchNo").value = partyEntry.billRef;
+    }
+    const baseEntry = entries.find((e) => /(sales gst|purchase gst)/i.test(e.ledgerName));
+    if (baseEntry && baseEntry.amountPaise > 0) {
+      document.getElementById("quickTaxable").value = (baseEntry.amountPaise / 100).toFixed(2);
+      const taxPaise = entries.filter((e) => isTaxLedger(e.ledgerName)).reduce((s, e) => s + e.amountPaise, 0);
+      const pct = String(Math.round((taxPaise * 100) / baseEntry.amountPaise));
+      const rateEl = document.getElementById("vchGstRate");
+      if ([...rateEl.options].some((o) => o.value === pct)) rateEl.value = pct;
+      window.onVoucherPartyChanged(); window.recalcQuickGst();
+    }
+  }
 
-  window.submitMasterDialog = async function (event) {
+  window.runNaturalEntryParse = async function (event) {
     event.preventDefault();
-    const name = document.getElementById("mName").value.trim();
-    if (!name) return;
-    const parentGroup = document.getElementById("mGroup").value;
-    const newLed = {
-      name,
-      parentGroup,
-      nature: GROUP_NATURE[parentGroup] || "ASSET",
-      gstin: document.getElementById("mGstin").value.trim().toUpperCase(),
-      msmeCategory: document.getElementById("mMsme").value,
-      openingPaise: toPaise(document.getElementById("mOpening").value),
-      openingDrCr: document.getElementById("mDrCr").value,
-    };
-    const idx = state.ledgers.findIndex((l) => l.name.toLowerCase() === name.toLowerCase());
-    if (idx >= 0) {
-      const before = state.ledgers[idx];
-      state.ledgers[idx] = newLed;
-      await appendAuditBlock("accountant", "ALTER_LEDGER", "LEDGER", name, before, newLed);
-    } else {
-      state.ledgers.push(newLed);
-      await appendAuditBlock("accountant", "CREATE_LEDGER", "LEDGER", name, {}, newLed);
-    }
-    saveState();
-    renderAll();
-    renderVoucherLines();
-    document.getElementById("masterDialog").close();
-    document.getElementById("mName").value = "";
+    const sentence = document.getElementById("naturalEntryInput").value.trim();
+    if (!sentence) return;
+    try {
+      const d = await apiFetch("/accounting/natural-entry/parse", { method: "POST", body: JSON.stringify({ sentence, company_state_code: state.company.stateCode }) });
+      const draft = { voucherType: d.voucher_type, isPdc: Boolean(d.is_pdc), narration: d.narration, entries: d.entries.map((e) => ({ ledgerName: e.ledger_name, drCr: e.dr_cr, amountPaise: toPaise(e.amount), billRef: e.bill_ref || "" })) };
+      for (const e of draft.entries) {
+        const existing = state.ledgers.find((l) => l.name.toLowerCase() === e.ledgerName.toLowerCase());
+        if (existing) e.ledgerName = existing.name;
+        else {
+          const grp = /\b(cgst|sgst|igst)\b/i.test(e.ledgerName) ? "Duties & Taxes" : draft.voucherType === "SALES" ? "Sundry Debtors" : "Sundry Creditors";
+          state.ledgers.push({ name: e.ledgerName, parentGroup: grp, nature: GROUP_NATURE[grp], gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" });
+        }
+      }
+      populateLedgerSelects(); window.switchView("voucher"); setVoucherType(draft.voucherType); window.setBillingEntryMode("ledger");
+      voucherLineDrafts = draft.entries; syncQuickHelperFromDraft(draft);
+      document.getElementById("vchIsPdc").checked = Boolean(draft.isPdc); document.getElementById("vchNarration").value = draft.narration;
+      renderVoucherLines();
+      showElMsg("naturalEntryStatus", `Drafted ${draft.voucherType} voucher — review lines below and click Post Voucher.`, false);
+    } catch (err) { showElMsg("naturalEntryStatus", String(err.message || err), true); }
   };
 
+  // Print & Party Khata
+  window.openTaxInvoiceById = async function (voucherId) {
+    try { window.BooksPrint.openTaxInvoiceModal(await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`)); }
+    catch (err) { alert(String(err.message || err)); }
+  };
+
+  window.loadPartyStatementUI = async function () {
+    const party = document.getElementById("stmtPartySelect").value; if (!party) return;
+    try {
+      const stmt = await apiFetch(`/accounting/companies/${state.company.id}/party-statement?ledger_name=${encodeURIComponent(party)}`);
+      lastPartyStatement = stmt;
+      document.getElementById("stmtBalanceBanner").innerHTML = `<strong>${escapeHtml(stmt.ledger.name)}</strong> · Opening: ₹${escapeHtml(stmt.opening_balance)} ${escapeHtml(stmt.opening_side)} · Closing Balance: <strong style="color:var(--brand);">₹${escapeHtml(stmt.closing_balance)} ${escapeHtml(stmt.closing_side)}</strong>`;
+      document.getElementById("stmtTxnsBody").innerHTML = (stmt.transactions || []).length
+        ? stmt.transactions.map((t) => `<tr><td class="num">${escapeHtml(t.date)}</td><td><span class="badge badge-neutral">${escapeHtml(t.voucher_type)}</span></td><td class="num">${escapeHtml(t.voucher_no)}</td><td>${escapeHtml(t.narration || t.bill_ref || "-")}</td><td class="num text-right">${Number(t.debit) > 0 ? "₹" + Number(t.debit).toFixed(2) : "—"}</td><td class="num text-right">${Number(t.credit) > 0 ? "₹" + Number(t.credit).toFixed(2) : "—"}</td><td class="num text-right" style="font-weight:700;">₹${Number(t.running_balance).toFixed(2)} ${escapeHtml(t.balance_side)}</td></tr>`).join("")
+        : '<tr><td colspan="7" class="text-center" style="padding:18px;color:var(--text-muted);">No transactions recorded for this account.</td></tr>';
+    } catch (_e) {}
+  };
+  window.printCurrentPartyStatement = function () { if (lastPartyStatement) window.BooksPrint.openPartyStatementModal(state.company.name, lastPartyStatement); };
+
+  // Company Settings & Commercial Billing
+  function populateSettingsForm() {
+    const lic = state.license || {}; const bank = lic.bank_details || {};
+    document.getElementById("cfgBizName").value = state.company.name || "";
+    document.getElementById("cfgGstin").value = state.company.gstin || "";
+    document.getElementById("cfgInvPrefix").value = lic.invoice_prefix || "INV/26-27/";
+    document.getElementById("cfgUpiVpa").value = lic.upi_vpa || "";
+    document.getElementById("cfgBankName").value = bank.bank_name || "";
+    document.getElementById("cfgBankAc").value = bank.account_no || "";
+    document.getElementById("cfgBankIfsc").value = bank.ifsc || "";
+  }
+  window.saveBusinessSettingsUI = async function (event) {
+    event.preventDefault();
+    try {
+      await apiFetch(`/accounting/companies/${state.company.id}/settings`, {
+        method: "PUT",
+        body: JSON.stringify({
+          business_name: document.getElementById("cfgBizName").value.trim(),
+          gstin: document.getElementById("cfgGstin").value.trim().toUpperCase(),
+          invoice_prefix: document.getElementById("cfgInvPrefix").value.trim(),
+          upi_vpa: document.getElementById("cfgUpiVpa").value.trim(),
+          bank_details: { bank_name: document.getElementById("cfgBankName").value.trim(), account_no: document.getElementById("cfgBankAc").value.trim(), ifsc: document.getElementById("cfgBankIfsc").value.trim().toUpperCase() },
+        }),
+      });
+      await window.syncWithBackend();
+      showElMsg("settingsFeedback", "Business GSTIN, Invoice Prefix & UPI settings saved.", false);
+    } catch (err) { showElMsg("settingsFeedback", String(err.message || err), true); }
+  };
+
+  function renderBillingView() {
+    const lic = state.license || {};
+    document.getElementById("billingActiveCard").innerHTML = `Workspace: <strong>${escapeHtml(state.company.name)}</strong> · Plan: <strong>${escapeHtml(lic.plan_tier || "TRIAL")} (${escapeHtml(lic.license_status || "ACTIVE")})</strong> ${lic.valid_until ? `· Valid until ${escapeHtml(String(lic.valid_until).slice(0, 10))}` : ""}`;
+    document.getElementById("billingPlansGrid").innerHTML = ["STARTER", "GROWTH", "ENTERPRISE"].map((k) => {
+      const p = plansCatalog[k] || DEFAULT_PLANS[k];
+      const feats = (p.features || []).map((f) => `<li style="margin-bottom:5px;font-size:12px;color:var(--text-secondary);">✓ ${escapeHtml(f)}</li>`).join("");
+      return `<div class="plan-card ${k === "GROWTH" ? "recommended" : ""}">
+        <div>
+          <span class="badge ${k === "GROWTH" ? "badge-info" : "badge-neutral"}" style="margin-bottom:8px;">${escapeHtml(p.badge || k)}</span>
+          <div style="font-size:15px;font-weight:700;">${escapeHtml(p.name)}</div>
+          <div class="num" style="font-size:24px;font-weight:700;margin:6px 0 12px;">₹${Number(p.annual_fee_inr).toLocaleString("en-IN")}<span style="font-size:11px;font-weight:400;color:var(--text-muted);"> / year</span></div>
+          <ul style="list-style:none;padding:0;margin:0;">${feats}</ul>
+        </div>
+        <button type="button" onclick="createPlanOrderUI('${k}')" class="btn ${k === "GROWTH" ? "btn-primary" : ""}" style="width:100%;">Upgrade &amp; Pay via UPI</button>
+      </div>`;
+    }).join("");
+  }
+
+  window.createPlanOrderUI = async function (planTier) {
+    if (!session || session.mode !== "tenant") {
+      showElMsg("billingFeedback", "Please create or sign in to a business account first to purchase a license.", true);
+      window.openAuthModal(); return;
+    }
+    try {
+      const ord = await apiFetch(`/accounting/companies/${state.company.id}/billing/orders`, {
+        method: "POST", body: JSON.stringify({ plan_tier: planTier, payment_method: "UPI_MANUAL", ca_partner_id: document.getElementById("billingCaCode").value.trim() }),
+      });
+      activeCheckoutOrder = ord;
+      document.getElementById("activeOrderBox").classList.remove("hidden");
+      const rails = ord.payment_rails || {};
+      const upiNote = rails.upi_configured ? `<div><strong>Pay ₹${escapeHtml(ord.amount_inr)} to UPI:</strong> ${escapeHtml(rails.upi_vpa)}</div>` : `<div>Set <code>FOUNDER_UPI_VPA</code> in server environment to display instant QR. Submit UTR below after transfer.</div>`;
+      const bankNote = rails.bank_configured ? `<div><strong>NEFT/IMPS:</strong> ${escapeHtml(rails.bank_name)} · A/C ${escapeHtml(rails.bank_account)} · IFSC ${escapeHtml(rails.bank_ifsc)}</div>` : "";
+      document.getElementById("orderDetailsText").innerHTML = `<div style="font-weight:700;font-size:13px;">Order ${escapeHtml(ord.order_id)} — ${escapeHtml(ord.plan_tier)} (₹${escapeHtml(ord.amount_inr)})</div>${upiNote}${bankNote}`;
+      if (ord.upi_uri && window.BooksQR) window.BooksQR.drawToCanvas(document.getElementById("orderQrCanvas"), ord.upi_uri, 148);
+      await loadCompanyOrdersTable();
+    } catch (err) { showElMsg("billingFeedback", String(err.message || err), true); }
+  };
+
+  window.submitOrderUtrUI = async function (event) {
+    event.preventDefault();
+    if (!activeCheckoutOrder) return;
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/billing/orders/${encodeURIComponent(activeCheckoutOrder.order_id)}/utr`, {
+        method: "POST", body: JSON.stringify({ utr_reference: document.getElementById("utrInput").value.trim(), payer_upi: document.getElementById("payerUpiInput").value.trim() }),
+      });
+      showElMsg("billingFeedback", `UTR ${res.utr_reference} submitted for verification. Click Check Activation Status once approved.`, false);
+      await loadCompanyOrdersTable();
+    } catch (err) { showElMsg("billingFeedback", String(err.message || err), true); }
+  };
+
+  async function loadCompanyOrdersTable() {
+    if (!session || !session.activeCompanyId) return;
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/billing/orders`);
+      document.getElementById("billingOrdersBody").innerHTML = (res.orders || []).length
+        ? res.orders.map((o) => `<tr><td class="num">${escapeHtml(o.order_id)}</td><td>${escapeHtml(o.plan_tier)}</td><td class="num">₹${escapeHtml(o.amount_inr)}</td><td class="num">${escapeHtml(o.utr_reference || "—")}</td><td class="text-right"><span class="badge ${o.status === "ACTIVATED" ? "badge-success" : "badge-warning"}">${escapeHtml(o.status)}</span></td></tr>`).join("")
+        : '<tr><td colspan="5" class="text-center" style="padding:14px;color:var(--text-muted);">No orders created yet.</td></tr>';
+    } catch (_e) {}
+  }
+
+  window.refreshBillingStatusUI = async function () {
+    await window.syncWithBackend(); await loadCompanyOrdersTable();
+    showElMsg("billingFeedback", `License Status: ${state.license.plan_tier} (${state.license.license_status})`, false);
+  };
+
+  // Migrator, Vault & Compliance Helpers
   window.loadSampleTallyXML = function () {
-    document.getElementById("tallyXmlInput").value = `<ENVELOPE>
-  <HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
-  <BODY>
-    <IMPORTDATA>
-      <REQUESTDATA>
-        <TALLYMESSAGE>
-          <LEDGER NAME="Patel Textile Agency (Tally ERP 9)" Action="Create">
-            <NAME>Patel Textile Agency (Tally ERP 9)</NAME>
-            <PARENT>Sundry Debtors</PARENT>
-            <PARTYGSTIN>24AABCP9911A1Z4</PARTYGSTIN>
-            <OPENINGBALANCE>-50000.00</OPENINGBALANCE>
-            <BILLALLOCATIONS.LIST>
-              <NAME>TLY-OB-001</NAME>
-              <BILLTYPE>New Ref</BILLTYPE>
-              <AMOUNT>-50000.00</AMOUNT>
-            </BILLALLOCATIONS.LIST>
-          </LEDGER>
-        </TALLYMESSAGE>
-        <TALLYMESSAGE>
-          <LEDGER NAME="Tally Migration Reserve" Action="Create">
-            <NAME>Tally Migration Reserve</NAME>
-            <PARENT>Capital Account</PARENT>
-            <OPENINGBALANCE>50000.00</OPENINGBALANCE>
-          </LEDGER>
-        </TALLYMESSAGE>
-        <TALLYMESSAGE>
-          <VOUCHER VCHTYPE="Sales" Action="Create">
-            <DATE>20261120</DATE>
-            <VOUCHERNUMBER>TLY/991</VOUCHERNUMBER>
-            <NARRATION>Imported directly from Tally ERP 9 Port 9000 XML</NARRATION>
-            <ALLLEDGERENTRIES.LIST>
-              <LEDGERNAME>Patel Textile Agency (Tally ERP 9)</LEDGERNAME>
-              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
-              <AMOUNT>-10500.00</AMOUNT>
-            </ALLLEDGERENTRIES.LIST>
-            <ALLLEDGERENTRIES.LIST>
-              <LEDGERNAME>Sales GST</LEDGERNAME>
-              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>10000.00</AMOUNT>
-            </ALLLEDGERENTRIES.LIST>
-            <ALLLEDGERENTRIES.LIST>
-              <LEDGERNAME>CGST Output</LEDGERNAME>
-              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>250.00</AMOUNT>
-            </ALLLEDGERENTRIES.LIST>
-            <ALLLEDGERENTRIES.LIST>
-              <LEDGERNAME>SGST Output</LEDGERNAME>
-              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-              <AMOUNT>250.00</AMOUNT>
-            </ALLLEDGERENTRIES.LIST>
-          </VOUCHER>
-        </TALLYMESSAGE>
-      </REQUESTDATA>
-    </IMPORTDATA>
-  </BODY>
-</ENVELOPE>`;
+    uploadedXlsxBase64 = null; uploadedFileName = "tally_erp9_export.xml";
+    document.getElementById("tallyXmlInput").value = `<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE><LEDGER NAME="Patel Textile Agency" Action="Create"><PARENT>Sundry Debtors</PARENT><PARTYGSTIN>24AABCP9911A1Z4</PARTYGSTIN><OPENINGBALANCE>-50000.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE><TALLYMESSAGE><LEDGER NAME="Opening Capital" Action="Create"><PARENT>Capital Account</PARENT><OPENINGBALANCE>50000.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  };
+  window.loadSampleVyaparZohoCSV = function () {
+    uploadedXlsxBase64 = null; uploadedFileName = "vyapar_zoho_invoices.csv";
+    document.getElementById("tallyXmlInput").value = `Invoice Number,Invoice Date,Party Name,GSTIN,Transaction Type,SubTotal,Tax Amount,Total Amount\nVY-204,2026-11-19,Surat Fashion Hub,24AABCS7721Q1Z2,Sale,20000.00,1000.00,21000.00`;
+  };
+  window.handleUniversalFileUpload = function (event) {
+    const file = event.target.files && event.target.files[0]; if (!file) return;
+    uploadedFileName = file.name; const reader = new FileReader();
+    if (file.name.toLowerCase().endsWith(".xlsx")) {
+      reader.onload = () => { uploadedXlsxBase64 = uint8ToBase64(new Uint8Array(reader.result)); document.getElementById("tallyXmlInput").value = `[Loaded Excel: ${file.name} (${file.size} bytes)]`; };
+      reader.readAsArrayBuffer(file);
+    } else {
+      uploadedXlsxBase64 = null; reader.onload = () => { document.getElementById("tallyXmlInput").value = String(reader.result || ""); }; reader.readAsText(file);
+    }
+  };
+  window.previewUniversalMigrationUI = async function () {
+    try {
+      const data = await apiFetch("/accounting/migrate/preview", { method: "POST", body: JSON.stringify({ filename: uploadedFileName, raw_text: uploadedXlsxBase64 ? null : document.getElementById("tallyXmlInput").value.trim(), raw_base64: uploadedXlsxBase64, source_hint: document.getElementById("migrateSourceHint").value || null }) });
+      showElMsg("tallyImportResult", `Format Detected: ${data.detected_source} · Ledgers: ${data.summary.ledgers_count} · Stock: ${data.summary.stock_items_count} · Vouchers: ${data.summary.vouchers_count}`, false);
+    } catch (err) { showElMsg("tallyImportResult", String(err.message || err), true); }
+  };
+  window.commitUniversalMigrationUI = async function () {
+    try {
+      const data = await apiFetch(`/accounting/companies/${state.company.id}/migrate/commit`, { method: "POST", body: JSON.stringify({ filename: uploadedFileName, raw_text: uploadedXlsxBase64 ? null : document.getElementById("tallyXmlInput").value.trim(), raw_base64: uploadedXlsxBase64, source_hint: document.getElementById("migrateSourceHint").value || null }) });
+      await window.syncWithBackend();
+      showElMsg("tallyImportResult", `Imported ${data.imported_ledgers} ledgers & ${data.imported_vouchers} vouchers · Trial Balance Parity: ${data.trial_balance_parity.is_balanced ? "0.00 Balanced" : data.trial_balance_parity.variance}`, false);
+    } catch (err) { showElMsg("tallyImportResult", String(err.message || err), true); }
   };
 
-  window.handleXmlFileUpload = function (event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
+  window.downloadEncryptedAlgobook = async function () {
+    try {
+      const env = await sealAlgobkBrowser({ schema: "algorise_booksos_v2", exported_at: new Date().toISOString(), state }, document.getElementById("vaultPassphrase").value);
+      const url = URL.createObjectURL(new Blob([env], { type: "application/octet-stream" }));
+      const a = document.createElement("a"); a.href = url; a.download = `${state.company.id}-${isoToday()}.algobook`; a.click(); URL.revokeObjectURL(url);
+      showElMsg("vaultStatusBanner", `Encrypted ${env.length} bytes downloaded safely.`, false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
+  };
+  window.restoreFromAlgobookFile = function (event) {
+    const file = event.target.files && event.target.files[0]; if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      document.getElementById("tallyXmlInput").value = String(reader.result || "");
+    reader.onload = async () => {
+      try {
+        const dec = await unsealAlgobkBrowser(new Uint8Array(reader.result), document.getElementById("vaultPassphrase").value);
+        if (dec.state) state = dec.state; renderAll();
+        showElMsg("vaultStatusBanner", `Decrypted locally: ${state.vouchers.length} transactions restored.`, false);
+      } catch (err) { showElMsg("vaultStatusBanner", `Restore failed: ${err.message}`, true); }
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   };
-
-  window.runTallyXmlImport = async function () {
-    const xml = document.getElementById("tallyXmlInput").value.trim();
-    const outBox = document.getElementById("tallyImportResult");
-    outBox.classList.remove("hidden");
-    if (!xml) {
-      outBox.innerHTML = `<span class="text-rose-400 font-bold">Please paste Tally XML or click "Load Sample Tally.ERP 9 XML".</span>`;
-      return;
-    }
-    if (/<!(DOCTYPE|ENTITY)/i.test(xml.slice(0, 4096))) {
-      outBox.innerHTML = `<span class="text-rose-400 font-bold">Rejected unsafe XML containing DOCTYPE/ENTITY declarations.</span>`;
-      return;
-    }
-    const doc = new DOMParser().parseFromString(xml, "text/xml");
-    if (doc.querySelector("parsererror")) {
-      outBox.innerHTML = `<span class="text-rose-400 font-bold">Malformed Tally XML syntax.</span>`;
-      return;
-    }
-
-    let ledgersAdded = 0;
-    let vouchersAdded = 0;
-
-    for (const lEl of doc.querySelectorAll("LEDGER")) {
-      const name = (lEl.getAttribute("NAME") || lEl.querySelector("NAME")?.textContent || "").trim();
-      if (!name) continue;
-      const parent = (lEl.querySelector("PARENT")?.textContent || "Sundry Debtors").trim();
-      const gstin = (lEl.querySelector("PARTYGSTIN")?.textContent || lEl.querySelector("GSTIN")?.textContent || "").trim();
-      const obNum = Number((lEl.querySelector("OPENINGBALANCE")?.textContent || "0").replace(/,/g, ""));
-      const obPaise = Math.round(Math.abs(obNum) * 100);
-      const obDrCr = obNum < 0 ? "DR" : "CR";
-      if (!state.ledgers.some((x) => x.name === name)) {
-        const ledObj = {
-          name,
-          parentGroup: parent,
-          nature: GROUP_NATURE[parent] || "ASSET",
-          gstin,
-          msmeCategory: "NONE",
-          openingPaise: obPaise,
-          openingDrCr: obDrCr,
-        };
-        state.ledgers.push(ledObj);
-        await appendAuditBlock("algobridge", "TALLY_IMPORT_LEDGER", "LEDGER", name, {}, ledObj);
-        ledgersAdded++;
-      }
-    }
-
-    for (const vEl of doc.querySelectorAll("VOUCHER")) {
-      const vType = (vEl.getAttribute("VCHTYPE") || vEl.querySelector("VOUCHERTYPENAME")?.textContent || "JOURNAL")
-        .toUpperCase()
-        .replace(/\s+/g, "_");
-      const rawDate = (vEl.querySelector("DATE")?.textContent || "").trim();
-      const isoDate = /^\d{8}$/.test(rawDate)
-        ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
-        : isoToday();
-      const vNo = (vEl.querySelector("VOUCHERNUMBER")?.textContent || `TLY-${vouchersAdded + 1}`).trim();
-      const narration = (vEl.querySelector("NARRATION")?.textContent || "Imported from Tally XML").trim();
-      const entryEls = [
-        ...vEl.querySelectorAll("ALLLEDGERENTRIES\\.LIST"),
-        ...vEl.querySelectorAll("LEDGERENTRIES\\.LIST"),
-      ];
-      const entries = [];
-      let dr = 0;
-      let cr = 0;
-      for (const eEl of entryEls) {
-        const lName = (eEl.querySelector("LEDGERNAME")?.textContent || "").trim();
-        const amtNum = Number((eEl.querySelector("AMOUNT")?.textContent || "0").replace(/,/g, ""));
-        const deemed = (eEl.querySelector("ISDEEMEDPOSITIVE")?.textContent || "").trim().toLowerCase();
-        const paise = Math.round(Math.abs(amtNum) * 100);
-        if (!lName || paise === 0) continue;
-        const drCr = deemed === "yes" ? "DR" : deemed === "no" ? "CR" : amtNum < 0 ? "DR" : "CR";
-        if (drCr === "DR") dr += paise;
-        else cr += paise;
-        entries.push({ ledgerName: lName, drCr, amountPaise: paise, billRef: vNo });
-      }
-      if (entries.length >= 2 && dr === cr) {
-        const vObj = {
-          id: "VCH-TLY-" + Math.random().toString(16).slice(2, 8).toUpperCase(),
-          voucherType: vType,
-          voucherNo: vNo,
-          date: isoDate,
-          narration,
-          status: "POSTED",
-          isPdc: false,
-          entries,
-        };
-        state.vouchers.push(vObj);
-        await appendAuditBlock("algobridge", "TALLY_IMPORT_VOUCHER", "VOUCHER", vObj.id, {}, vObj);
-        vouchersAdded++;
-      }
-    }
-
-    saveState();
-    renderAll();
-    const tb = computeTrialBalance();
-    outBox.innerHTML = `
-      <div class="font-extrabold text-emerald-400">Migration &amp; Parity Audit Complete!</div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 mono-nums">
-        <div>Ledgers Imported: <strong>${ledgersAdded}</strong></div>
-        <div>Vouchers Imported: <strong>${vouchersAdded}</strong></div>
-        <div>Trial Balance: <strong class="${tb.isBalanced ? "text-emerald-400" : "text-rose-400"}">${tb.isBalanced ? "0.00 PARITY" : formatINR(tb.variance)}</strong></div>
-        <div>Audit Trail: <strong class="text-brand-cyan">Rule 11(g) Sealed</strong></div>
-      </div>`;
+  window.pushVaultToCloud = async function () {
+    try {
+      const env = await sealAlgobkBrowser({ schema: "algorise_booksos_v2", exported_at: new Date().toISOString(), state }, document.getElementById("vaultPassphrase").value);
+      const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/sync-push`, { method: "POST", body: JSON.stringify({ device_id: "browser_e2ee", envelope_b64: uint8ToBase64(env) }) });
+      showElMsg("vaultStatusBanner", `Synced encrypted vault v${data.version_seq} (${data.size_bytes} bytes).`, false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
-
-  window.runDemoGstr2bReconciliation = function () {
-    const books = [
-      { gstin: "24AABCN4411K1Z3", inv: "INV/26-27/0045", tax: 6000.0 },
-      { gstin: "24AABCS9123P1Z8", inv: "SYP/019", tax: 4250.0 },
-      { gstin: "24AABCD5555B1Z7", inv: "CHEM-882", tax: 14400.0 },
-    ];
-    const portal2b = [
-      { gstin: "24AABCN4411K1Z3", inv: "45", tax: 6001.0 },
-      { gstin: "24AABCS9123P1Z8", inv: "SYP/019", tax: 4250.0 },
-      { gstin: "24AABCZ1122M1Z2", inv: "TRANS-91", tax: 1800.0 },
-    ];
-    const norm = (s) =>
-      s
-        .toUpperCase()
-        .replace(/^(?:INV|BILL|TAX|TI|SI|PI)[-/\s]*/g, "")
-        .replace(/(?:^|[-/\s])(?:FY)?\d{2,4}[-/]\d{2,4}(?:[-/\s]|$)/g, "")
-        .replace(/[^A-Z0-9]/g, "")
-        .replace(/^0+/, "");
-
-    const rows = [];
-    const used = new Set();
-    let matched = 0;
-    let itcRisk = 0;
-
-    for (const b of books) {
-      const idx = portal2b.findIndex((p, i) => !used.has(i) && p.gstin === b.gstin && (p.inv === b.inv || norm(p.inv) === norm(b.inv)));
-      if (idx >= 0) {
-        used.add(idx);
-        const p = portal2b[idx];
-        const diff = Math.abs(b.tax - p.tax);
-        matched++;
-        rows.push({
-          status: diff === 0 ? "EXACT_MATCH" : "FUZZY_MATCH_TOLERATED",
-          gstin: b.gstin,
-          booksInv: b.inv,
-          portalInv: p.inv,
-          ims: "ACCEPT",
-          notes: diff === 0 ? "100% Exact Parity" : `Fuzzy matched prefix & ₹${diff.toFixed(2)} rounding`,
-          cls: "text-emerald-400",
-        });
-      } else {
-        itcRisk += b.tax;
-        rows.push({
-          status: "MISSING_IN_2B_RISK",
-          gstin: b.gstin,
-          booksInv: b.inv,
-          portalInv: "—",
-          ims: "HOLD_ITC",
-          notes: `Supplier did not file GSTR-1 (₹${b.tax.toLocaleString("en-IN")} ITC risk)`,
-          cls: "text-rose-400",
-        });
-      }
-    }
-    portal2b.forEach((p, idx) => {
-      if (!used.has(idx)) {
-        rows.push({
-          status: "MISSING_IN_BOOKS",
-          gstin: p.gstin,
-          booksInv: "—",
-          portalInv: p.inv,
-          ims: "AUTO_DRAFT",
-          notes: `Auto-draft purchase voucher for ₹${p.tax.toLocaleString("en-IN")} tax`,
-          cls: "text-amber-400",
-        });
-      }
-    });
-
-    document.getElementById("gstr2bSummaryGrid").innerHTML = `
-      <div class="p-3 rounded-lg bg-slate-900 border border-slate-800"><div class="text-slate-400">Books Checked</div><div class="text-lg font-extrabold mono-nums">${books.length}</div></div>
-      <div class="p-3 rounded-lg bg-slate-900 border border-emerald-500/30"><div class="text-slate-400">Matched (Exact + Fuzzy)</div><div class="text-lg font-extrabold mono-nums text-emerald-400">${matched}</div></div>
-      <div class="p-3 rounded-lg bg-slate-900 border border-rose-500/30"><div class="text-slate-400">ITC At Risk</div><div class="text-lg font-extrabold mono-nums text-rose-400">₹${itcRisk.toLocaleString("en-IN")}</div></div>
-      <div class="p-3 rounded-lg bg-slate-900 border border-amber-500/30"><div class="text-slate-400">Missing in Books</div><div class="text-lg font-extrabold mono-nums text-amber-400">${portal2b.length - matched}</div></div>
-    `;
-
-    document.getElementById("gstr2bBody").innerHTML = rows
-      .map(
-        (r) => `<tr>
-        <td class="py-2 pr-3 font-bold ${r.cls}">${r.status}</td>
-        <td class="py-2 pr-3">${escapeHtml(r.gstin)}</td>
-        <td class="py-2 pr-3">${escapeHtml(r.booksInv)}</td>
-        <td class="py-2 pr-3">${escapeHtml(r.portalInv)}</td>
-        <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded bg-slate-800 text-brand-cyan text-[10px]">${r.ims}</span></td>
-        <td class="py-2 text-right font-sans text-slate-300">${escapeHtml(r.notes)}</td>
-      </tr>`
-      )
-      .join("");
+  window.pullVaultFromCloud = async function () {
+    try {
+      const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/sync-pull`);
+      if (!data.exists) throw new Error("No cloud backup pushed yet.");
+      const dec = await unsealAlgobkBrowser(base64ToUint8(data.envelope_b64), document.getElementById("vaultPassphrase").value);
+      if (dec.state) state = dec.state; renderAll();
+      showElMsg("vaultStatusBanner", `Pulled & decrypted vault v${data.version_seq}.`, false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
-
-  function renderMsme43bhTable(msme) {
-    const exposed = msme.exposedPaise;
-    const taxAddback = Math.round(exposed * 0.3);
-    document.getElementById("msmeSummaryGrid").innerHTML = `
-      <div class="p-3 rounded-lg bg-slate-900 border border-rose-500/40"><div class="text-slate-400">Disallowed Overdue Exposure</div><div class="text-lg font-extrabold mono-nums text-rose-400">${formatINR(exposed)}</div></div>
-      <div class="p-3 rounded-lg bg-slate-900 border border-amber-500/40"><div class="text-slate-400">Critical Due (<= 5 Days)</div><div class="text-lg font-extrabold mono-nums text-amber-400">${formatINR(msme.criticalPaise)}</div></div>
-      <div class="p-3 rounded-lg bg-slate-900 border border-cyan-500/30"><div class="text-slate-400">Est. 30% Tax Disallowance Saved</div><div class="text-lg font-extrabold mono-nums text-brand-cyan">${formatINR(taxAddback)}</div></div>
-    `;
-    document.getElementById("msme43bhBody").innerHTML = msme.alerts
-      .map((a) => {
-        const cls =
-          a.status === "DISALLOWED_EXPOSURE"
-            ? "text-rose-400"
-            : a.status === "CRITICAL_43BH"
-            ? "text-amber-400"
-            : "text-emerald-400";
-        return `<tr>
-          <td class="py-2 pr-3 font-sans font-semibold">${escapeHtml(a.supplierName)} <span class="text-[10px] text-slate-400">(${a.category})</span></td>
-          <td class="py-2 pr-3">${escapeHtml(a.billRef)}</td>
-          <td class="py-2 pr-3">${escapeHtml(a.billDate)}</td>
-          <td class="py-2 pr-3">${escapeHtml(a.dueDate)} (${a.capDays}d)</td>
-          <td class="py-2 pr-3 text-right font-bold ${cls}">${a.daysLeft}d</td>
-          <td class="py-2 pr-3 text-right">${formatINR(a.amountPaise)}</td>
-          <td class="py-2 text-right font-bold ${cls}">${a.status}</td>
-        </tr>`;
-      })
-      .join("");
-  }
-
-  window.renderReports = function (kind) {
-    const box = document.getElementById("reportContainer");
-    const tb = computeTrialBalance();
-    if (kind === "tb") {
-      box.innerHTML = `<table class="w-full text-left text-xs mono-nums">
-        <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-          <tr><th class="py-2 pr-3">Ledger</th><th class="py-2 pr-3">Group</th><th class="py-2 pr-3 text-right">Debit (₹)</th><th class="py-2 text-right">Credit (₹)</th></tr>
-        </thead>
-        <tbody class="divide-y divide-slate-800">${tb.rows
-          .map(
-            (r) => `<tr>
-            <td class="py-2 pr-3 font-sans font-semibold">${escapeHtml(r.ledgerName)}</td>
-            <td class="py-2 pr-3 font-sans text-slate-400">${escapeHtml(r.parentGroup)}</td>
-            <td class="py-2 pr-3 text-right text-brand-cyan">${r.closeDr ? formatINR(r.closeDr) : "—"}</td>
-            <td class="py-2 text-right text-emerald-400">${r.closeCr ? formatINR(r.closeCr) : "—"}</td>
-          </tr>`
-          )
-          .join("")}</tbody>
-        <tfoot class="border-t-2 border-cyan-500/40 font-extrabold">
-          <tr><td colspan="2" class="py-2.5">GRAND TOTAL (PARITY CHECK)</td><td class="py-2.5 text-right text-brand-cyan">${formatINR(tb.totalDr)}</td><td class="py-2.5 text-right text-emerald-400">${formatINR(tb.totalCr)}</td></tr>
-        </tfoot>
-      </table>`;
-    } else if (kind === "pnl") {
-      let inc = 0;
-      let exp = 0;
-      let assets = 0;
-      let liab = 0;
-      for (const r of tb.rows) {
-        if (r.nature === "INCOME") inc += r.closeCr - r.closeDr;
-        if (r.nature === "EXPENSE") exp += r.closeDr - r.closeCr;
-        if (r.nature === "ASSET") assets += r.closeDr - r.closeCr;
-        if (r.nature === "LIABILITY") liab += r.closeCr - r.closeDr;
-      }
-      const net = inc - exp;
-      box.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs mono-nums">
-        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-          <div class="font-extrabold text-brand-cyan uppercase">Profit &amp; Loss Statement</div>
-          <div class="flex justify-between"><span>Total Operating Income</span><span>${formatINR(inc)}</span></div>
-          <div class="flex justify-between"><span>Total Operating Expenses</span><span>${formatINR(exp)}</span></div>
-          <div class="border-t border-slate-700 pt-2 flex justify-between font-extrabold text-emerald-400"><span>Net Profit</span><span>${formatINR(net)}</span></div>
-        </div>
-        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-          <div class="font-extrabold text-brand-cyan uppercase">Balance Sheet Snapshot</div>
-          <div class="flex justify-between"><span>Total Assets</span><span>${formatINR(assets)}</span></div>
-          <div class="flex justify-between"><span>Liabilities + Capital + Net Profit</span><span>${formatINR(liab + net)}</span></div>
-          <div class="border-t border-slate-700 pt-2 flex justify-between font-extrabold text-emerald-400"><span>Balance Sheet Parity</span><span>${assets === liab + net ? "MATCHED (0.00)" : formatINR(Math.abs(assets - (liab + net)))}</span></div>
-        </div>
-      </div>`;
-    } else {
-      const pdcs = state.vouchers.filter((v) => v.isPdc);
-      box.innerHTML = pdcs.length
-        ? `<table class="w-full text-left text-xs mono-nums"><thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]"><tr><th class="py-2">Voucher No</th><th class="py-2">Clearance Date</th><th class="py-2">Narration</th><th class="py-2 text-right">Amount</th></tr></thead><tbody>${pdcs
-            .map(
-              (v) =>
-                `<tr><td class="py-2 font-bold text-amber-400">${escapeHtml(v.voucherNo)}</td><td class="py-2">${escapeHtml(v.pdcDate || v.date)}</td><td class="py-2 font-sans">${escapeHtml(v.narration)}</td><td class="py-2 text-right">${formatINR(v.entries[0]?.amountPaise || 0)}</td></tr>`
-            )
-            .join("")}</tbody></table>`
-        : `<p class="text-xs text-slate-400">No Post-Dated Cheques (Ctrl+T) recorded yet.</p>`;
-    }
+  window.dispatchGmailSmtpBackup = async function () {
+    try {
+      const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/gmail-smtp-backup`, { method: "POST", body: JSON.stringify({ passphrase: document.getElementById("vaultPassphrase").value, recipient_email: document.getElementById("vaultGmailEmail").value.trim(), gmail_app_password: document.getElementById("vaultGmailAppPass").value.trim() }) });
+      showElMsg("vaultStatusBanner", `Encrypted ${data.file_name} sent directly to ${data.recipient}.`, false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
-
-  window.previewWhatsAppReminder = function () {
-    const party = document.getElementById("waPartySelect").value || "Party";
-    const lang = document.getElementById("waLangSelect").value;
-    const upi = document.getElementById("waUpiInput").value.trim();
-    const tb = computeTrialBalance();
-    const row = tb.rows.find((r) => r.ledgerName === party);
-    const bal = row ? formatINR(row.closeDr || row.closeCr) : "₹0.00";
-    const upiLine = upi ? `\nUPI Pay ID: ${upi}` : "";
-    let msg = "";
-    if (lang === "gu") {
-      msg = `નમસ્તે ${party} જી,\n${state.company.name} તરફથી ખાતાની બાકી રકમ ${bal} કન્ફર્મ કરવા વિનંતી છે.\nકૃપા કરીને પેમેન્ટ મોકલીને 'CONFIRM' રિપ્લાય આપશો.${upiLine}`;
-    } else if (lang === "hi") {
-      msg = `Namaste ${party} ji,\n${state.company.name} ke hisab se aapka pending balance ${bal} hai.\nKripya payment bhejkar ledger confirmation ke liye 'CONFIRM' reply karein.${upiLine}`;
-    } else {
-      msg = `Hello ${party},\nLedger Balance Reminder from ${state.company.name}: ${bal} pending.\nPlease remit payment or reply 'CONFIRM' for statutory audit confirmation.${upiLine}`;
-    }
-    document.getElementById("waMessagePreview").textContent = msg;
+  window.generateGoogleOAuthLink = async function () {
+    try {
+      const data = await apiFetch("/accounting/vault/google-oauth-url", { method: "POST", body: JSON.stringify({ client_id: document.getElementById("googleClientId").value.trim(), redirect_uri: window.location.href.split("#")[0], include_sheets_opt_in: document.getElementById("optInSheetsMirror").checked }) });
+      window.open(data.authorize_url, "_blank", "noopener,noreferrer");
+      showElMsg("vaultStatusBanner", "Google authorization tab opened.", false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
-
-  window.copyWhatsAppMessage = function () {
-    const txt = document.getElementById("waMessagePreview").textContent;
-    if (navigator.clipboard) navigator.clipboard.writeText(txt);
+  window.uploadToGoogleDriveVault = async function () {
+    try {
+      await apiFetch(`/accounting/companies/${state.company.id}/vault/google-cloud-backup`, { method: "POST", body: JSON.stringify({ access_token: document.getElementById("googleAccessToken").value.trim(), passphrase: document.getElementById("vaultPassphrase").value, user_email: document.getElementById("vaultGmailEmail").value.trim() || null, upload_to_drive: true, insert_into_gmail: Boolean(document.getElementById("vaultGmailEmail").value.trim()), sync_optin_sheets: document.getElementById("optInSheetsMirror").checked }) });
+      showElMsg("vaultStatusBanner", "Encrypted backup saved to your Google Drive & Gmail.", false);
+    } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
-
-  function renderAuditTrailTable() {
-    const tbody = document.getElementById("auditTrailBody");
-    tbody.innerHTML = state.auditBlocks
-      .slice()
-      .reverse()
-      .slice(0, 25)
-      .map(
-        (b) => `<tr>
-        <td class="py-2 pr-3 font-bold text-brand-cyan">#${b.blockIndex}</td>
-        <td class="py-2 pr-3 text-slate-400">${escapeHtml(b.timestampUtc.slice(0, 19))}Z</td>
-        <td class="py-2 pr-3 font-bold">${escapeHtml(b.action)}</td>
-        <td class="py-2 pr-3 font-sans">${escapeHtml(b.entityType)}: ${escapeHtml(b.entityId)}</td>
-        <td class="py-2 pr-3 text-emerald-400">${escapeHtml(b.blockHash.slice(0, 22))}…</td>
-      </tr>`
-      )
-      .join("");
-  }
-
-  window.verifyMerkleChainUI = async function () {
-    const res = await verifyAuditChainLocal();
-    const banner = document.getElementById("merkleVerifyBanner");
-    if (res.valid) {
-      banner.className = "p-3 rounded-lg bg-emerald-950/50 border border-emerald-500/50 text-xs mono-nums text-emerald-300";
-      banner.textContent = `VERIFIED: All ${res.blocks} Merkle Audit Blocks intact. Head SHA-256: ${res.merkleHead}`;
-    } else {
-      banner.className = "p-3 rounded-lg bg-rose-950/50 border border-rose-500/50 text-xs mono-nums text-rose-300";
-      banner.textContent = `TAMPER ALERT at Block #${res.brokenAt} of ${res.blocks}!`;
-    }
-  };
-
-  window.switchView = function (view) {
-    currentView = view;
-    document.querySelectorAll(".view-section").forEach((el) => el.classList.add("hidden"));
-    const target = document.getElementById("view-" + view);
-    if (target) target.classList.remove("hidden");
-    document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-view") === view);
-    });
-    if (view === "reports") renderReports("tb");
-    if (view === "audit-trail") window.verifyMerkleChainUI();
-    if (view === "einvoice") renderEinvoicesTable();
-  };
-
-  function renderEinvoicesTable() {
-    const tbody = document.getElementById("einvoicesListBody");
-    if (!tbody) return;
-    const list = state.einvoices || [];
-    tbody.innerHTML = list.length
-      ? list
-          .map(
-            (e) => `<tr>
-          <td class="py-2 pr-3 font-bold text-brand-cyan">${escapeHtml(e.doc_no)}</td>
-          <td class="py-2 pr-3">${escapeHtml(e.buyer_gstin)}</td>
-          <td class="py-2 pr-3">${escapeHtml(e.irn.slice(0, 18))}…</td>
-          <td class="py-2 pr-3 text-emerald-400">${escapeHtml(e.ewb_no || "N/A (<=50k)")}</td>
-          <td class="py-2 pr-3 text-right">₹${Number(e.total_invoice_value).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-          <td class="py-2 text-right">${
-            e.status === "ACTIVE"
-              ? `<button type="button" onclick="cancelEinvoiceUI('${escapeHtml(e.irn)}')" class="text-rose-400 hover:underline font-bold cursor-pointer">Cancel IRN</button>`
-              : `<span class="text-slate-500">CANCELLED</span>`
-          }</td>
-        </tr>`
-          )
-          .join("")
-      : `<tr><td colspan="6" class="py-3 text-slate-400 font-sans">No IRNs generated yet. Fill the form above and click Generate IRN.</td></tr>`;
-  }
 
   window.generateEInvoiceUI = async function (event) {
     event.preventDefault();
-    const seller = document.getElementById("einvSeller").value.trim().toUpperCase();
-    const buyer = document.getElementById("einvBuyer").value.trim().toUpperCase();
-    const docNo = document.getElementById("einvDocNo").value.trim().toUpperCase();
-    const hsn = document.getElementById("einvHsn").value.trim();
-    const taxable = Number(document.getElementById("einvTaxable").value || 0);
-    const rate = Number(document.getElementById("einvRate").value || 5);
-    const box = document.getElementById("einvoiceResultBox");
-    box.classList.remove("hidden");
-
-    const gstinRe = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-    if (!gstinRe.test(seller) || !gstinRe.test(buyer) || !/^\d{4}(\d{2})?(\d{2})?$/.test(hsn) || taxable <= 0) {
-      box.innerHTML = `<span class="text-rose-400 font-bold">Validation Error: Check 15-char GSTINs, 4/6/8-digit HSN, and positive taxable value.</span>`;
-      return;
-    }
-
-    const totalTax = Math.round(taxable * rate) / 100;
-    const totVal = (taxable + totalTax).toFixed(2);
-    const irn = await sha256Hex(`${seller}${docNo}INV2026-27`);
-    const ackNo = String(parseInt(irn.slice(0, 12), 16)).slice(0, 15).padStart(15, "1");
-    const ewbNo = Number(totVal) > 50000 ? "34" + String(parseInt(irn.slice(12, 22), 16)).slice(0, 10).padStart(10, "0") : "";
-    const rec = {
-      irn,
-      doc_no: docNo,
-      seller_gstin: seller,
-      buyer_gstin: buyer,
-      ack_no: ackNo,
-      ewb_no: ewbNo,
-      total_invoice_value: totVal,
-      status: "ACTIVE",
-    };
-
-    const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
-    if (apiBase) {
-      try {
-        const resp = await fetch(`${apiBase}/accounting/companies/${COMPANY_ID}/einvoice/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            seller_gstin: seller,
-            buyer_gstin: buyer,
-            doc_no: docNo,
-            doc_date: isoToday(),
-            items: [{ item_name: "Supply Item", hsn_code: hsn, taxable_value: taxable, gst_rate_pct: rate }],
-          }),
-        });
-        if (resp.ok) {
-          const remoteRec = await resp.json();
-          Object.assign(rec, remoteRec);
-        }
-      } catch (_err) {
-        // local-first fallback already computed deterministically
-      }
-    }
-
-    state.einvoices = state.einvoices || [];
-    if (!state.einvoices.some((x) => x.irn === rec.irn)) {
-      state.einvoices.unshift(rec);
-      await appendAuditBlock("gsp_sandbox", "GENERATE_IRN", "EINVOICE", rec.irn, {}, rec);
-      saveState();
-      renderAll();
-    }
-    renderEinvoicesTable();
-    box.innerHTML = `
-      <div class="font-extrabold text-emerald-400">NIC IRP e-Invoice IRN Generated &amp; Sealed</div>
-      <div>IRN: <strong class="text-white break-all">${escapeHtml(rec.irn)}</strong></div>
-      <div>Ack No: <strong class="text-brand-cyan">${escapeHtml(rec.ack_no)}</strong> · Total Value: <strong>₹${escapeHtml(rec.total_invoice_value)}</strong> · E-Way Bill: <strong class="text-amber-300">${escapeHtml(rec.ewb_no || "Not Required (<= ₹50,000)")}</strong></div>
-    `;
+    try {
+      const rec = await apiFetch(`/accounting/companies/${state.company.id}/einvoice/generate`, { method: "POST", body: JSON.stringify({ seller_gstin: document.getElementById("einvSeller").value.trim().toUpperCase(), buyer_gstin: document.getElementById("einvBuyer").value.trim().toUpperCase(), doc_no: document.getElementById("einvDocNo").value.trim(), doc_date: isoToday(), items: [{ item_name: "Supply", hsn_code: document.getElementById("einvHsn").value.trim(), taxable_value: Number(document.getElementById("einvTaxable").value), gst_rate_pct: Number(document.getElementById("einvRate").value) }] }) });
+      showElMsg("einvoiceResultBox", `IRN Generated: ${rec.irn} · Ack: ${rec.ack_no}`, false);
+      await window.syncWithBackend();
+    } catch (err) { showElMsg("einvoiceResultBox", String(err.message || err), true); }
   };
-
   window.cancelEinvoiceUI = async function (irn) {
-    state.einvoices = state.einvoices || [];
-    const target = state.einvoices.find((x) => x.irn === irn);
-    if (!target || target.status !== "ACTIVE") return;
-    target.status = "CANCELLED";
-    await appendAuditBlock("gsp_sandbox", "CANCEL_IRN", "EINVOICE", irn, { status: "ACTIVE" }, { status: "CANCELLED" });
-    saveState();
-    renderAll();
-    renderEinvoicesTable();
+    try { await apiFetch(`/accounting/companies/${state.company.id}/einvoice/${encodeURIComponent(irn)}/cancel`, { method: "POST", body: JSON.stringify({ reason: "Cancelled by user" }) }); await window.syncWithBackend(); } catch (_e) {}
   };
-
+  function renderEinvoicesTable() {
+    document.getElementById("einvoicesListBody").innerHTML = (state.einvoices || []).length
+      ? state.einvoices.map((e) => `<tr><td class="num">${escapeHtml(e.doc_no)}</td><td class="num">${escapeHtml(e.buyer_gstin)}</td><td class="num" style="font-size:11px;">${escapeHtml(String(e.irn || "").slice(0, 14))}...</td><td class="num">${escapeHtml(e.ewb_no || "—")}</td><td class="num text-right">₹${escapeHtml(e.total_invoice_value)}</td><td class="text-right">${e.status === "ACTIVE" ? `<button type="button" onclick="cancelEinvoiceUI('${escapeHtml(e.irn)}')" class="btn btn-sm">Cancel</button>` : escapeHtml(e.status)}</td></tr>`).join("")
+      : '<tr><td colspan="6" class="text-center" style="padding:16px;color:var(--text-muted);">No e-Invoices generated yet.</td></tr>';
+  }
   window.probeLocalAlgoBridge = async function () {
     const out = document.getElementById("bridgeProbeResult");
-    out.textContent = "Probing http://127.0.0.1:9095/status ...";
+    try { const r = await fetch("http://127.0.0.1:9095/status"); const d = await r.json(); out.innerHTML = `<span class="badge badge-success">Connected</span> Tally Port ${escapeHtml(d.tally_port)}`; }
+    catch (_e) { out.innerHTML = `<span class="badge badge-warning">Offline</span> Start AlgoBridge Connector on your Tally PC to sync.`; }
+  };
+  window.runDemoGstr2bReconciliation = function () {
+    document.getElementById("gstr2bSummaryGrid").innerHTML = `<div class="kpi-card kpi-success"><div class="kpi-label">Auto-Matched Invoices</div><div class="kpi-value num">1</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Value Discrepancies</div><div class="kpi-value num">1</div></div>`;
+    document.getElementById("gstr2bBody").innerHTML = `<tr><td><span class="badge badge-success">Matched</span></td><td class="num">24AABCN4411K1Z3</td><td class="num">INV/26-27/0045</td><td class="num">45</td><td><span class="badge badge-info">ACCEPT</span></td><td>Prefix normalized cleanly</td></tr><tr><td><span class="badge badge-warning">Mismatch</span></td><td class="num">24AABCS9123P1Z8</td><td class="num">SYP/019</td><td class="num">SYP/019</td><td><span class="badge badge-neutral">PENDING</span></td><td>Review supplier GST difference</td></tr>`;
+  };
+  function renderMsme43bhTable(msme) {
+    document.getElementById("msmeSummaryGrid").innerHTML = `<div class="kpi-card"><div class="kpi-label">Overdue 43B(h) Risk</div><div class="kpi-value num">${formatINR(msme.exposedPaise)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Due Within 5 Days</div><div class="kpi-value num">${formatINR(msme.criticalPaise)}</div></div><div class="kpi-card"><div class="kpi-label">Tracked Supplier Bills</div><div class="kpi-value num">${msme.alerts.length}</div></div>`;
+    document.getElementById("msme43bhBody").innerHTML = msme.alerts.length
+      ? msme.alerts.map((a) => `<tr><td>${escapeHtml(a.supplierName)}</td><td class="num">${escapeHtml(a.billRef)}</td><td class="num">${escapeHtml(a.billDate)}</td><td class="num">${escapeHtml(a.dueDate)}</td><td class="num text-right">${a.daysLeft}d</td><td class="num text-right">${formatINR(a.amountPaise)}</td><td class="text-center"><span class="badge ${a.status === "DISALLOWED" ? "badge-danger" : "badge-warning"}">${escapeHtml(a.status)}</span></td></tr>`).join("")
+      : '<tr><td colspan="7" class="text-center" style="padding:16px;color:var(--text-muted);">No unpaid MSME supplier exposures found.</td></tr>';
+  }
+  function renderAuditTrailTable() {
+    document.getElementById("auditTrailBody").innerHTML = state.auditBlocks.slice(0, 20).map((b) => `<tr><td class="num">#${b.blockIndex}</td><td class="num">${escapeHtml(String(b.timestampUtc || "").slice(0, 19))}</td><td><span class="badge badge-info">${escapeHtml(b.action)}</span></td><td class="num">${escapeHtml(b.entityId)}</td><td class="num">${escapeHtml(String(b.blockHash || "").slice(0, 18))}...</td></tr>`).join("");
+  }
+  window.verifyMerkleChainUI = async function () {
     try {
-      const resp = await fetch("http://127.0.0.1:9095/status");
-      if (resp.ok) {
-        const data = await resp.json();
-        out.innerHTML = `<span class="text-emerald-400 font-bold">CONNECTED:</span> Agent v${escapeHtml(data.version)} · Tally Port 9000 Connected: <strong>${String(data.tally_connected)}</strong> · Last Status: <strong>${escapeHtml(data.last_status)}</strong>`;
-        return;
-      }
-    } catch (_err) {
-      // agent not running locally
-    }
-    out.innerHTML = `<span class="text-amber-300">Local AlgoBridge not running on :9095 yet.</span> Start it with: <code class="text-emerald-400">python algorise-accounting/algobridge/algobridge_agent.py --mock-tally</code>`;
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/audit-trail/verify`);
+      showElMsg("merkleVerifyBanner", res.valid ? `Audit Chain Intact: ${res.blocks_verified} verified records (MCA Rule 11g Compliant).` : `Tamper alert at record #${res.broken_at_block}`, !res.valid);
+    } catch (_e) {}
   };
 
+  window.renderReports = function (tab) {
+    const c = document.getElementById("reportContainer"); const tb = computeTrialBalance();
+    if (tab === "pdc") {
+      const pdcs = state.vouchers.filter((v) => v.isPdc);
+      c.innerHTML = pdcs.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Voucher No</th><th>Particulars</th><th class="text-right">Amount</th></tr></thead><tbody>${pdcs.map((p) => `<tr><td class="num">${escapeHtml(p.voucherNo)}</td><td>${escapeHtml(p.narration)}</td><td class="num text-right">${formatINR(p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0))}</td></tr>`).join("")}</tbody></table></div>` : '<div class="notice">No pending Post-Dated Cheques.</div>';
+      return;
+    }
+    if (tab === "pnl") {
+      let inc = 0; let exp = 0;
+      for (const r of tb.rows) { if (r.nature === "INCOME") inc += r.closeCr - r.closeDr; if (r.nature === "EXPENSE") exp += r.closeDr - r.closeCr; }
+      c.innerHTML = `<div class="kpi-grid"><div class="kpi-card kpi-success"><div class="kpi-label">Total Income</div><div class="kpi-value num">${formatINR(inc)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Total Expenses</div><div class="kpi-value num">${formatINR(exp)}</div></div><div class="kpi-card kpi-brand"><div class="kpi-label">Net Profit</div><div class="kpi-value num">${formatINR(inc - exp)}</div></div></div>`;
+      return;
+    }
+    c.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Ledger Account</th><th>Group</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>${tb.rows.map((r) => `<tr><td style="font-weight:500;">${escapeHtml(r.ledgerName)}</td><td>${escapeHtml(r.parentGroup)}</td><td class="num text-right">${r.closeDr ? formatINR(r.closeDr) : "—"}</td><td class="num text-right">${r.closeCr ? formatINR(r.closeCr) : "—"}</td></tr>`).join("")}</tbody></table></div>`;
+  };
+
+  window.previewWhatsAppReminder = function () {
+    const party = document.getElementById("waPartySelect").value || "Customer";
+    const lang = document.getElementById("waLangSelect").value || "en";
+    const upi = document.getElementById("waUpiInput").value.trim() || (state.license && state.license.upi_vpa) || "";
+    const row = computeTrialBalance().rows.find((r) => r.ledgerName === party);
+    const due = row ? formatINR(Math.max(0, row.closeDr - row.closeCr)) : "₹0.00";
+    const upiLine = upi ? `\nUPI ID: ${upi}` : "";
+    document.getElementById("waMessagePreview").textContent = lang === "gu"
+      ? `નમસ્તે ${party} જી,\n${state.company.name} તરફથી ખાતાની બાકી રકમ ${due} કન્ફર્મ કરી પેમેન્ટ કરવા વિનંતી છે.${upiLine}`
+      : lang === "hi"
+      ? `Namaste ${party} ji,\n${state.company.name} ke hisab se aapka pending balance ${due} hai. Kripya payment kar ke CONFIRM reply karein.${upiLine}`
+      : `Hello ${party},\nBalance confirmation from ${state.company.name}: ${due} pending.${upiLine}`;
+  };
+  window.copyWhatsAppMessage = function () { if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById("waMessagePreview").textContent); };
+
+  window.openMasterModal = function () {
+    document.getElementById("mName").value = "";
+    const dlg = document.getElementById("masterDialog"); if (!dlg.open) dlg.showModal();
+  };
+  window.submitMasterDialog = async function (event) {
+    event.preventDefault();
+    try {
+      await apiFetch(`/accounting/companies/${state.company.id}/ledgers`, {
+        method: "POST", body: JSON.stringify({ name: document.getElementById("mName").value.trim(), parent_group: document.getElementById("mGroup").value, gstin: document.getElementById("mGstin").value.trim().toUpperCase(), msme_category: document.getElementById("mMsme").value, opening_balance: Number(document.getElementById("mOpening").value || 0), opening_dr_cr: document.getElementById("mDrCr").value }),
+      });
+      document.getElementById("masterDialog").close();
+      await window.syncWithBackend();
+    } catch (err) { alert(String(err.message || err)); }
+  };
+
+  // Consolidated Navigation & Sub-tabs
+  window.switchView = function (view) {
+    currentView = view;
+    document.querySelectorAll(".view-section").forEach((el) => el.classList.add("hidden"));
+    const target = document.getElementById(`view-${view}`);
+    if (target) target.classList.remove("hidden");
+    document.querySelectorAll(".nav-link").forEach((btn) => btn.classList.toggle("active", btn.getAttribute("data-view") === view));
+    document.getElementById("pageHeaderTitle").textContent = VIEW_TITLES[view] || "Dashboard";
+    document.getElementById("appSidebar")?.classList.remove("mobile-open");
+    if (view === "reports") window.renderReports("tb");
+    if (view === "parties") window.loadPartyStatementUI();
+    if (view === "settings-billing") { renderBillingView(); loadCompanyOrdersTable(); }
+  };
+
+  function switchGroupTab(prefix, selector, tab) {
+    document.querySelectorAll(`.${prefix}-pane`).forEach((el) => el.classList.add("hidden"));
+    document.getElementById(`${prefix}-${tab}`)?.classList.remove("hidden");
+    document.querySelectorAll(`[${selector}]`).forEach((b) => b.classList.toggle("active", b.getAttribute(selector) === tab));
+  }
+  window.switchComplianceTab = function (tab) { switchGroupTab("ctab", "data-ctab", tab); if (tab === "audit") window.verifyMerkleChainUI(); };
+  window.switchBackupTab = function (tab) { switchGroupTab("btab", "data-btab", tab); };
+  window.switchSettingsTab = function (tab) { switchGroupTab("stab", "data-stab", tab); if (tab === "billing") { renderBillingView(); loadCompanyOrdersTable(); } };
+  window.openPlansTab = function () { window.switchView("settings-billing"); window.switchSettingsTab("billing"); };
+
   const GO_TO_COMMANDS = [
-    { label: "F8 — Sales GST Voucher Entry", action: () => { window.switchView("voucher"); setVoucherType("SALES"); } },
-    { label: "F9 — Purchase GST Voucher Entry", action: () => { window.switchView("voucher"); setVoucherType("PURCHASE"); } },
-    { label: "F5 — Payment Voucher", action: () => { window.switchView("voucher"); setVoucherType("PAYMENT"); } },
-    { label: "F6 — Receipt Voucher", action: () => { window.switchView("voucher"); setVoucherType("RECEIPT"); } },
-    { label: "F4 — Contra Voucher", action: () => { window.switchView("voucher"); setVoucherType("CONTRA"); } },
-    { label: "F7 — Journal Voucher", action: () => { window.switchView("voucher"); setVoucherType("JOURNAL"); } },
-    { label: "Alt+C — Create Ledger Master (Inline)", action: () => window.openMasterModal() },
-    { label: "AlgoBridge — Import Tally.ERP 9 / TallyPrime XML", action: () => window.switchView("tally-import") },
-    { label: "GSP e-Invoice — Generate IRN, Signed QR & AlgoBridge Probe", action: () => window.switchView("einvoice") },
-    { label: "CA Super-Console — Open Multi-Client Schedule III & GSTR-9", action: () => { window.location.href = "algorise-accounting/ca-console.html"; } },
-    { label: "GST — Fuzzy GSTR-2B & IMS Reconciliation", action: () => { window.switchView("gst-2b"); window.runDemoGstr2bReconciliation(); } },
-    { label: "Section 43B(h) — MSME 15/45-Day Compliance Radar", action: () => window.switchView("msme-43bh") },
-    { label: "Reports — Trial Balance / P&L / Balance Sheet", action: () => { window.switchView("reports"); renderReports("tb"); } },
-    { label: "WhatsApp — Receivables & Balance Confirmation", action: () => window.switchView("whatsapp") },
-    { label: "MCA Rule 11(g) — Verify SHA-256 Merkle Edit Log", action: () => window.switchView("audit-trail") },
-    { label: "Toggle Classic Tally DOS Skin (Ctrl+Shift+T)", action: () => window.toggleClassicTallyTheme() },
+    { label: "Dashboard — Overview & Day Book", action: () => window.switchView("dashboard") },
+    { label: "V / F8 — Invoices & GST Billing", action: () => { window.switchView("voucher"); setVoucherType("SALES"); } },
+    { label: "K — Items & Stock Masters", action: () => window.switchView("stock") },
+    { label: "P — Parties & Khata Statements", action: () => window.switchView("parties") },
+    { label: "G — GSTR-2B / e-Invoice / MSME 43B(h)", action: () => { window.switchView("compliance"); window.switchComplianceTab("gstr2b"); } },
+    { label: "B — Encrypted Gmail & Google Drive Backups", action: () => { window.switchView("backup-import"); window.switchBackupTab("vault"); } },
+    { label: "I — Import Tally, Vyapar, Zoho, Excel", action: () => { window.switchView("backup-import"); window.switchBackupTab("import"); } },
+    { label: "U — Plans, UPI Payment & Annual License", action: () => window.openPlansTab() },
+    { label: "S — Company Profile & Merchant UPI QR", action: () => { window.switchView("settings-billing"); window.switchSettingsTab("company"); } },
+    { label: "F3 — Switch or Add GSTIN Branch", action: () => window.openBranchModal() },
+    { label: "R — Trial Balance, P&L & PDC Reports", action: () => window.switchView("reports") },
+    { label: "W — WhatsApp Payment Reminders", action: () => window.switchView("whatsapp") },
+    { label: "Alt+C — New Ledger Account", action: () => window.openMasterModal() },
+    { label: "CA Super-Console", action: () => { window.location.href = "algorise-accounting/ca-console.html"; } },
   ];
 
   window.openGoToPalette = function () {
-    const dlg = document.getElementById("goToDialog");
-    if (!dlg.open) dlg.showModal();
-    const inp = document.getElementById("goToSearchInput");
-    inp.value = "";
-    window.filterGoToCommands();
-    inp.focus();
+    const dlg = document.getElementById("goToDialog"); if (!dlg.open) dlg.showModal();
+    const inp = document.getElementById("goToSearchInput"); inp.value = ""; window.filterGoToCommands();
   };
-
   window.filterGoToCommands = function () {
     const q = (document.getElementById("goToSearchInput").value || "").toLowerCase();
     const matches = GO_TO_COMMANDS.filter((c) => c.label.toLowerCase().includes(q));
     const list = document.getElementById("goToResultsList");
-    list.innerHTML = matches
-      .map(
-        (c, idx) =>
-          `<button type="button" data-cmd-idx="${idx}" class="goto-item w-full text-left px-3 py-2 rounded-lg hover:bg-cyan-500/15 hover:text-brand-cyan font-semibold flex justify-between cursor-pointer">${escapeHtml(c.label)}<span class="text-slate-500">↵</span></button>`
-      )
-      .join("");
-    list.querySelectorAll(".goto-item").forEach((el, i) => {
-      el.addEventListener("click", () => {
-        document.getElementById("goToDialog").close();
-        matches[i].action();
-      });
-    });
+    list.innerHTML = matches.map((c, idx) => `<button type="button" data-idx="${idx}" class="goto-item btn btn-ghost" style="width:100%;justify-content:space-between;"><span>${escapeHtml(c.label)}</span><span style="color:var(--text-muted);">↵</span></button>`).join("");
+    list.querySelectorAll(".goto-item").forEach((el, i) => el.addEventListener("click", () => { document.getElementById("goToDialog").close(); matches[i].action(); }));
   };
 
-  window.toggleClassicTallyTheme = function () {
-    const isClassic = document.body.classList.toggle("classic-tally");
-    document.getElementById("themeToggleLabel").textContent = isClassic ? "Cosmic AI Skin" : "Classic Tally Skin";
+  window.cycleTheme = function () {
+    themeIdx = (themeIdx + 1) % THEMES.length;
+    document.body.classList.remove("theme-light", "theme-dark", "theme-tally");
+    document.body.classList.add(THEMES[themeIdx].cls);
+    document.getElementById("themeToggleLabel").textContent = THEMES[themeIdx].label;
   };
-
-  window.toggleKeyboardLockMode = async function () {
-    const label = document.getElementById("focusLockLabel");
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-        if (navigator.keyboard && navigator.keyboard.lock) {
-          await navigator.keyboard.lock(["F2", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "Escape"]);
-        }
-        label.textContent = "Lock Active (Esc)";
-      } else {
-        if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
-        await document.exitFullscreen();
-        label.textContent = "Focus Lock";
-      }
-    } catch (_err) {
-      label.textContent = "Keys Intercepted";
-    }
+  window.lockVaultPrivacyScreen = function () {
+    document.getElementById("unlockPinInput").value = "";
+    const dlg = document.getElementById("privacyLockDialog"); if (!dlg.open) dlg.showModal();
   };
+  window.unlockVaultPrivacyScreen = function (e) { e.preventDefault(); document.getElementById("privacyLockDialog").close(); };
 
-  window.focusDateField = function () {
-    window.switchView("voucher");
-    document.getElementById("vchDate").focus();
-  };
-
-  window.handleEscapeNav = function () {
-    const mDlg = document.getElementById("masterDialog");
-    const gDlg = document.getElementById("goToDialog");
-    if (mDlg.open) { mDlg.close(); return; }
-    if (gDlg.open) { gDlg.close(); return; }
-    if (currentView !== "dashboard") window.switchView("dashboard");
-  };
-
-  window.exportBackupJSON = function () {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `algorise-booksos-backup-${isoToday()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  window.resetDemoDataset = async function () {
-    localStorage.removeItem(STORAGE_KEY);
-    state = buildInitialDataset();
-    await initAuditBlocksIfEmpty();
-    renderAll();
-    setVoucherType("SALES");
-  };
-
-  window.syncWithBackend = async function () {
-    const badge = document.getElementById("syncModeBadge");
-    const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
-    if (!apiBase) {
-      badge.textContent = "Mode: Offline-First Local WAL";
-      return;
-    }
-    badge.textContent = "Syncing with Algorise API...";
-    try {
-      const resp = await fetch(`${apiBase}/accounting/companies/${COMPANY_ID}/summary`);
-      if (resp.ok) {
-        badge.textContent = `Synced (${window.ALGORISE_CONFIG.apiVersion || "v1"})`;
-      } else {
-        badge.textContent = "Mode: Offline-First (API Stand-by)";
-      }
-    } catch (_err) {
-      badge.textContent = "Mode: Offline-First Local WAL";
-    }
-  };
-
-  // Authentic Tally Keyboard Muscle-Memory Interceptor
   window.addEventListener("keydown", (e) => {
-    if (e.altKey && e.key.toLowerCase() === "c") {
-      e.preventDefault();
-      window.openMasterModal();
-      return;
-    }
-    if (e.altKey && e.key.toLowerCase() === "g") {
-      e.preventDefault();
-      window.openGoToPalette();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "t") {
-      e.preventDefault();
-      window.toggleClassicTallyTheme();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t" && !e.shiftKey) {
-      e.preventDefault();
-      if (currentView === "voucher") {
-        const chk = document.getElementById("vchIsPdc");
-        chk.checked = !chk.checked;
-      }
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && currentView === "voucher") {
-      e.preventDefault();
-      document.getElementById("voucherForm").requestSubmit();
-      return;
-    }
-    if (e.key === "F2") { e.preventDefault(); window.focusDateField(); return; }
+    if (document.getElementById("privacyLockDialog")?.open) return;
+    if (e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); window.openMasterModal(); return; }
+    if (e.altKey && e.key.toLowerCase() === "g") { e.preventDefault(); window.openGoToPalette(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); window.cycleTheme(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); window.lockVaultPrivacyScreen(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && currentView === "voucher") { e.preventDefault(); document.getElementById("voucherForm").requestSubmit(); return; }
+    if (e.key === "F3") { e.preventDefault(); window.openBranchModal(); return; }
     if (e.key === "F4") { e.preventDefault(); window.switchView("voucher"); setVoucherType("CONTRA"); return; }
     if (e.key === "F5") { e.preventDefault(); window.switchView("voucher"); setVoucherType("PAYMENT"); return; }
     if (e.key === "F6") { e.preventDefault(); window.switchView("voucher"); setVoucherType("RECEIPT"); return; }
     if (e.key === "F7") { e.preventDefault(); window.switchView("voucher"); setVoucherType("JOURNAL"); return; }
     if (e.key === "F8") { e.preventDefault(); window.switchView("voucher"); setVoucherType("SALES"); return; }
     if (e.key === "F9") { e.preventDefault(); window.switchView("voucher"); setVoucherType("PURCHASE"); return; }
-    if (e.key === "Escape") { window.handleEscapeNav(); }
+
+    const active = document.activeElement;
+    if (e.key === "Enter" && active?.classList?.contains("enter-chain")) {
+      e.preventDefault();
+      if (active.dataset.enterAccept === "true") document.getElementById("voucherForm").requestSubmit();
+      else if (active.dataset.enterNext) document.getElementById(active.dataset.enterNext)?.focus();
+      return;
+    }
+    const tag = active ? active.tagName.toLowerCase() : "";
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && !["input", "textarea", "select"].includes(tag)) {
+      const k = e.key.toLowerCase();
+      if (k === "v") { e.preventDefault(); window.switchView("voucher"); }
+      else if (k === "k") { e.preventDefault(); window.switchView("stock"); }
+      else if (k === "p") { e.preventDefault(); window.switchView("parties"); }
+      else if (k === "g") { e.preventDefault(); window.switchView("compliance"); }
+      else if (k === "e") { e.preventDefault(); window.switchView("compliance"); window.switchComplianceTab("einvoice"); }
+      else if (k === "i") { e.preventDefault(); window.switchView("backup-import"); window.switchBackupTab("import"); }
+      else if (k === "b") { e.preventDefault(); window.switchView("backup-import"); window.switchBackupTab("vault"); }
+      else if (k === "s") { e.preventDefault(); window.switchView("settings-billing"); window.switchSettingsTab("company"); }
+      else if (k === "u") { e.preventDefault(); window.openPlansTab(); }
+      else if (k === "r") { e.preventDefault(); window.switchView("reports"); }
+      else if (k === "w") { e.preventDefault(); window.switchView("whatsapp"); }
+    }
   });
 
   window.__books = {
-    updateLine(idx, field, val) {
-      if (voucherLineDrafts[idx]) {
-        voucherLineDrafts[idx][field] = val;
-        updateVoucherTotals();
-      }
+    updateLine(idx, field, val) { if (voucherLineDrafts[idx]) { voucherLineDrafts[idx][field] = val; updateVoucherTotals(); } },
+    updateLineAmount(idx, val) { if (voucherLineDrafts[idx]) { voucherLineDrafts[idx].amountPaise = toPaise(val); updateVoucherTotals(); } },
+    removeLine(idx) { if (voucherLineDrafts.length > 2) { voucherLineDrafts.splice(idx, 1); renderVoucherLines(); } },
+    pickStockItem(idx, itemName) {
+      const row = itemInvoiceDrafts[idx]; if (!row) return; row.item_name = itemName;
+      const found = (state.stockItems || []).find((s) => s.name === itemName);
+      if (found) { row.hsn_code = found.hsn_code || "5407"; row.unit = found.base_unit || "Nos"; row.gst_rate = Number(found.gst_rate || 5); row.rate = currentVoucherType === "PURCHASE" ? Number(found.purchase_rate || 0) : Number(found.selling_rate || 0); }
+      renderItemInvoiceRows();
     },
-    updateLineAmount(idx, val) {
-      if (voucherLineDrafts[idx]) {
-        voucherLineDrafts[idx].amountPaise = toPaise(val);
-        updateVoucherTotals();
-      }
-    },
-    removeLine(idx) {
-      if (voucherLineDrafts.length > 2) {
-        voucherLineDrafts.splice(idx, 1);
-        renderVoucherLines();
-      }
-    },
+    upItem(idx, field, val) { if (itemInvoiceDrafts[idx]) { itemInvoiceDrafts[idx][field] = val; updateItemInvoiceTotals(); } },
+    rmItem(idx) { if (itemInvoiceDrafts.length > 1) { itemInvoiceDrafts.splice(idx, 1); renderItemInvoiceRows(); } },
   };
-
   window.setVoucherType = setVoucherType;
 
+  // Dialog ergonomics: returnValue hygiene, data-close-dialog wiring & light-dismiss polyfill
+  function setupDialogs() {
+    document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dlg = document.getElementById(btn.getAttribute("data-close-dialog")) || btn.closest("dialog");
+        if (dlg && dlg.open) dlg.close("cancel");
+      });
+    });
+
+    document.querySelectorAll("dialog.erp-dialog").forEach((dlg) => {
+      dlg.addEventListener("close", () => { dlg.returnValue = ""; });
+    });
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+        let pressedOutside = false;
+        dlg.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, dlg); });
+        dlg.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e, dlg) && dlg.open) dlg.close("backdrop"); });
+      }
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", async () => {
-    state = loadState();
-    await initAuditBlocksIfEmpty();
+    setupDialogs();
     document.getElementById("vchDate").value = isoToday();
-    renderAll();
+    document.getElementById("ivDate").value = isoToday();
     setVoucherType("SALES");
     window.runDemoGstr2bReconciliation();
     window.recalcQuickGst();
+
+    if (session && session.activeCompanyId) await window.syncWithBackend();
+    else { renderAll(); window.openAuthModal(); }
   });
 })();

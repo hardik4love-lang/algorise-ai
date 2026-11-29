@@ -10,9 +10,13 @@ services:
     runtime: python
     plan: starter
     buildCommand: pip install -r requirements.txt && npm install --no-audit --no-fund && python scripts/build.py
-    startCommand: uvicorn engine.main:app --host 0.0.0.0 --port $PORT --workers 2
+    startCommand: uvicorn engine.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /readyz
     autoDeploy: true
+    disk:
+      name: algorise-data
+      mountPath: /var/data
+      sizeGB: 5
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.8
@@ -22,6 +26,10 @@ services:
         value: "Algorise AI Solutions"
       - key: LOG_LEVEL
         value: INFO
+      - key: ALGORISE_DATA_DIR
+        value: /var/data
+      - key: ALGORISE_ACCOUNTING_DIR
+        value: /var/data/accounting
       - key: MIGRATE_ON_START
         value: "false"
       - key: REDIS_REQUIRED
@@ -34,6 +42,14 @@ services:
         fromDatabase:
           name: algorise-postgres
           property: connectionString
+      - key: ADMIN_SECRET
+        sync: false
+      - key: FOUNDER_UPI_VPA
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_CHAT_ID

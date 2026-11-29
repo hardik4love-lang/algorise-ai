@@ -199,7 +199,7 @@ const verifyMetaSignature = (req, res, next) => {
         <div class="space-y-4">
           <div>
             <label class="block text-slate-400 font-bold mb-1">Meta App Secret (HMAC Key):</label>
-            <input type="text" id="sandboxSecret" value="whsec_live_94f8b2c17a930de14" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-brand-cyan font-mono text-xs focus:outline-none focus:border-brand-cyan">
+            <input type="text" id="sandboxSecret" value="demo_hmac_signing_key_94f8b2c17" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-brand-cyan font-mono text-xs focus:outline-none focus:border-brand-cyan">
           </div>
 
           <div>
@@ -251,6 +251,7 @@ const verifyMetaSignature = (req, res, next) => {
     </div>
 
   </main>
+  <script src="/config.js"></script>
   <script>
     const POACH_SAMPLE = JSON.stringify({
       object: "instagram",
@@ -293,6 +294,15 @@ const verifyMetaSignature = (req, res, next) => {
       document.getElementById('sandboxPayload').value = CLEAN_SAMPLE;
     }
 
+    function resolveSandboxApiBase() {
+      const loc = window.location;
+      if (loc && (loc.hostname === '127.0.0.1' || loc.hostname === 'localhost')) {
+        return `${loc.origin}/api/v1`;
+      }
+      const raw = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || '/api/v1').replace(/\/+$/, '');
+      return raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
+    }
+
     async function computeHmacSha256(secret, message) {
       const enc = new TextEncoder();
       const key = await crypto.subtle.importKey(
@@ -317,32 +327,50 @@ const verifyMetaSignature = (req, res, next) => {
       const actionOut = document.getElementById('sandboxActionOut');
       const logOut = document.getElementById('sandboxLogOut');
 
+      if (!secret || !payload) return;
+      btn.disabled = true;
       const t0 = performance.now();
       const sig = await computeHmacSha256(secret, payload);
-      const latency = (performance.now() - t0 + Math.random() * 4 + 14).toFixed(2);
-
       sigOut.textContent = sig;
-      latencyOut.textContent = `${latency} ms`;
 
-      const isPoach = /rate|price|bhav|call|contact|moq|meters|\d{10}/i.test(payload);
-
-      if (isPoach) {
-        statusBadge.textContent = 'INTERCEPTED & SHIELDED';
-        statusBadge.className = 'text-[10px] font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-800 px-2 py-0.5 rounded';
-        actionOut.innerHTML = '<span class="text-amber-400">HIDDEN IN 18ms</span>';
-        logOut.textContent = `[T+0.00ms] Inbound webhook verified via HMAC-SHA256 (TimingSafe)
-[T+${(latency*0.6).toFixed(1)}ms] NLP Threat Classifier: High-Intent Buyer Lead Detected (Score: 0.994)
-[T+${latency}ms] Meta Graph API v21 /comments/{id} is_hidden=true executed successfully
-[T+${latency}ms] Inbound buyer routed to private WhatsApp concierge (+91 90542 41725)
-Status: 200 OK EVENT_RECEIVED`;
-      } else {
-        statusBadge.textContent = 'VERIFIED (PASS-THROUGH)';
-        statusBadge.className = 'text-[10px] font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-800 px-2 py-0.5 rounded';
-        actionOut.innerHTML = '<span class="text-cyan-400">PUBLIC ALLOWED</span>';
-        logOut.textContent = `[T+0.00ms] Inbound webhook verified via HMAC-SHA256 (TimingSafe)
-[T+${(latency*0.6).toFixed(1)}ms] NLP Classifier: Neutral engagement comment. No competitor threat.
-[T+${latency}ms] Comment retained publicly on ad post
-Status: 200 OK EVENT_RECEIVED`;
+      try {
+        const resp = await fetch(`${resolveSandboxApiBase()}/meta/webhook/sandbox-verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload, secret, provided_signature: sig })
+        });
+        const rttMs = (performance.now() - t0).toFixed(1);
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || `HTTP ${resp.status}`);
+        }
+        latencyOut.textContent = `${data.server_eval_ms} ms (RTT ${rttMs} ms)`;
+        if (data.action === 'HIDE_AND_ROUTE') {
+          statusBadge.textContent = 'INTERCEPTED & SHIELDED';
+          statusBadge.className = 'text-[10px] font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-800 px-2 py-0.5 rounded';
+          actionOut.innerHTML = '<span class="text-amber-400">HIDE_AND_ROUTE</span>';
+          logOut.textContent =
+`[HMAC-SHA256] Verified (${data.signature.slice(0, 22)}...)
+[Classifier] Signals matched: ${data.matched_signals.join(', ') || 'phone_number'} | Phone PII: ${data.phone_detected}
+[Policy] Meta Graph moderation flag: is_hidden=true -> route to tenant WhatsApp webhook
+[Engine] Server evaluation: ${data.server_eval_ms} ms | Network round-trip: ${rttMs} ms | 200 OK`;
+        } else {
+          statusBadge.textContent = 'VERIFIED (PASS-THROUGH)';
+          statusBadge.className = 'text-[10px] font-bold text-cyan-400 bg-cyan-950/80 border border-cyan-800 px-2 py-0.5 rounded';
+          actionOut.innerHTML = '<span class="text-cyan-400">PUBLIC_ALLOW</span>';
+          logOut.textContent =
+`[HMAC-SHA256] Verified (${data.signature.slice(0, 22)}...)
+[Classifier] Benign engagement comment. No commercial lead or phone PII extracted.
+[Engine] Server evaluation: ${data.server_eval_ms} ms | Network round-trip: ${rttMs} ms | 200 OK`;
+        }
+      } catch (err) {
+        statusBadge.textContent = 'SANDBOX API ERROR';
+        statusBadge.className = 'text-[10px] font-bold text-rose-400 bg-rose-950/80 border border-rose-800 px-2 py-0.5 rounded';
+        latencyOut.textContent = '-- ms';
+        actionOut.innerHTML = '<span class="text-rose-400">FAILED</span>';
+        logOut.textContent = `Verification request failed: ${err.message}`;
+      } finally {
+        btn.disabled = false;
       }
     }
 

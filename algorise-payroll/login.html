@@ -660,7 +660,7 @@
                 <div class="quick-fill-box" onclick="fillAuthorizedCredentials()" title="Click to fill authorized owner credentials">
                     <div class="quick-fill-text">
                         <i class="fa-solid fa-shield-halved text-emerald-600"></i>
-                        <span>Load Authorized ID: <strong>Anil Thakker (Super Admin)</strong></span>
+                        <span>Load Authorized ID: <strong>Workspace Admin (Super Admin)</strong></span>
                     </div>
                     <button type="button" class="quick-fill-btn">1-Click Fill</button>
                 </div>
@@ -735,7 +735,7 @@
 
         // Auto-fill authorized credentials
         function fillAuthorizedCredentials() {
-            document.getElementById('userId').value = 'Anilraymanga@gmail.com';
+            document.getElementById('userId').value = 'workspace@algorise-ai.com';
             document.getElementById('password').value = 'Anil@1234';
             
             Swal.fire({
@@ -815,12 +815,12 @@
                     const sessionData = {
                         authenticated: true,
                         user: {
-                            name: 'Anil Thakker',
-                            email: 'Anilraymanga@gmail.com',
+                            name: 'Workspace Admin',
+                            email: 'workspace@algorise-ai.com',
                             role: 'Owner / Super Admin',
                             company: 'Process House HRMS',
                             branch: 'JMFU2 (17-33-37, TANTITHAIYA)',
-                            phone: '9376068009',
+                            phone: 'support@algorise-ai.com',
                             avatar: 'assets/default-avatar.png'
                         },
                         token: 'alg_sec_' + btoa(Date.now() + ':anilthakker:processhouse'),
@@ -836,7 +836,7 @@
 
                     Swal.fire({
                         icon: 'success',
-                        title: 'Welcome back, Anil Thakker!',
+                        title: 'Welcome back, Workspace Admin!',
                         text: 'Decrypting authorized factory telemetry for Process House HRMS...',
                         timer: 1200,
                         showConfirmButton: false
@@ -872,7 +872,7 @@
         function handleForgotPassword() {
             Swal.fire({
                 title: 'Authorized Account Recovery',
-                html: '<p class="text-sm text-slate-600">For enterprise security, password resets require factory admin authorization. Authorized Super Admin is registered as <strong>Anil Thakker (9376068009)</strong>.</p>',
+                html: '<p class="text-sm text-slate-600">For enterprise security, password resets require factory admin authorization. Authorized Super Admin is registered as <strong>Workspace Admin (support@algorise-ai.com)</strong>.</p>',
                 icon: 'info',
                 confirmButtonText: 'Use Authorized Access',
                 confirmButtonColor: '#0d9488'
@@ -916,7 +916,7 @@
                         }
 
                         // Pre-populate user field
-                        document.getElementById('userId').value = sess.user.email || 'Anilraymanga@gmail.com';
+                        document.getElementById('userId').value = sess.user.email || 'workspace@algorise-ai.com';
                     }
                 }
             } catch(e) {}

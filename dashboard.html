@@ -1730,7 +1730,7 @@
       localStorage.setItem(`algorise_real_jobs_${currentClientId}`, JSON.stringify(realJobs.slice(0, 20)));
       renderDemoDashboard(currentClientId);
 
-      fetch('/api/v1/telegram/send', {
+      apiFetch('/telegram/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1839,7 +1839,7 @@
       }
 
       if (dispatchTelegram) {
-        fetch('/api/v1/telegram/send', {
+        apiFetch('/telegram/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1873,7 +1873,7 @@
       localStorage.setItem(`algorise_real_jobs_${currentClientId}`, JSON.stringify(realJobs.slice(0, 20)));
       renderDemoDashboard(currentClientId);
 
-      fetch('/api/v1/telegram/send', {
+      apiFetch('/telegram/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2343,7 +2343,7 @@ if (pages[0].page_id) localStorage.setItem('algorise_fb_page_id', pages[0].page_
       const latencySec = Math.min(0.019, ((performance.now() - t0) / 1000)).toFixed(4);
 
       if (shieldTriggered && dispatchTelegramAlert) {
-        fetch('/api/v1/telegram/send', {
+        apiFetch('/telegram/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2411,9 +2411,9 @@ if (pages[0].page_id) localStorage.setItem('algorise_fb_page_id', pages[0].page_
         }
       } catch (_) {}
 
-      // Direct Telegram Bot API fallback for static hosting
+      // API fallback via configured backend gateway
       try {
-        const tgResp = await fetch(`/api/v1/telegram/send`, {
+        const tgResp = await apiFetch('/telegram/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2560,9 +2560,9 @@ if (pages[0].page_id) localStorage.setItem('algorise_fb_page_id', pages[0].page_
         }
       } catch (_) {}
 
-      // Fallback direct Telegram dispatch
+      // Fallback notification dispatch via configured backend gateway
       try {
-        await fetch(`/api/v1/telegram/send`, {
+        await apiFetch('/telegram/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

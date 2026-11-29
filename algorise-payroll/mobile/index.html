@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/app.css" />
   <style>
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
@@ -56,7 +56,7 @@
             <i class="fa-solid fa-user-tie"></i>
           </div>
           <div>
-            <div class="text-xs font-extrabold text-slate-900">Anil Thakker</div>
+            <div class="text-xs font-extrabold text-slate-900">Workspace Admin</div>
             <div class="text-[10px] text-blue-700 font-semibold">Factory Owner / Super Admin</div>
           </div>
         </div>
@@ -96,7 +96,7 @@
     <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
       <div>
         <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Mobile / Phone</label>
-        <input type="text" id="loginPhone" value="9376068009" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono font-bold" />
+        <input type="text" id="loginPhone" value="support@algorise-ai.com" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono font-bold" />
       </div>
       <div>
         <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Branch Code</label>
@@ -126,7 +126,7 @@
           A
         </div>
         <div>
-          <div class="text-xs font-black text-slate-900 leading-none" id="userNameLabel">Anil Thakker</div>
+          <div class="text-xs font-black text-slate-900 leading-none" id="userNameLabel">Workspace Admin</div>
           <span class="text-[10px] text-emerald-600 font-bold" id="userRoleLabel">Owner &bull; JMFU2</span>
         </div>
       </div>
@@ -269,7 +269,7 @@
       const avatarEl = document.getElementById('userAvatar');
 
       if (role === 'owner') {
-        nameEl.textContent = 'Anil Thakker';
+        nameEl.textContent = 'Workspace Admin';
         roleEl.textContent = 'Owner / Super Admin';
         avatarEl.textContent = 'A';
       } else if (role === 'supervisor') {

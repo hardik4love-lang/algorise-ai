@@ -55,7 +55,7 @@ jobs:
 
     - name: Web Build Check
       env:
-        API_BASE_URL: https://algorise-ai-backend.onrender.com
+        API_BASE_URL: https://algorise-ai-backend.onrender.com/api/v1
       run: |
         python scripts/build.py
         python scripts/build.py --check-all

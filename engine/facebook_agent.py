@@ -96,6 +96,10 @@ AUTO_REPLY_TEMPLATES = {
         "નમસ્તે! 🏢 સુરતના પ્રાઇમ લોકેશન પ્રોજેક્ટ "
         "બ્રોશર અને વિગતો આપના ઇનબોક્સમાં મોકલી છે."
     ),
+    "it_support_hardware_services": (
+        "Hello! 🛠️ {business_name} Tech Support & Hardware Engineering desk received your inquiry. "
+        "Remote AnyDesk diagnostics or doorstep support details sent via private message. {contact}"
+    ),
     "default": (
         "નમસ્તે જી! 🙏 {business_name} માં આપનું સ્વાગત છે. "
         "વિગતો આપના Messenger DM માં મોકલી છે. {contact}"

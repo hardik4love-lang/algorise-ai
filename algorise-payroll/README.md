@@ -27,7 +27,7 @@
 ## 🏭 Live Factory Client Architecture (`Process House HRMS`)
 
 Pre-configured and calibrated for real high-throughput textile manufacturing environments:
-* **Client Entity:** Process House HRMS (Owner: Anil Thakker | `Anilraymanga@gmail.com` | `+91 9376068009`)
+* **Client Entity:** Process House HRMS (Owner: Workspace Admin | `workspace@algorise-ai.com` | `+91 support@algorise-ai.com`)
 * **Primary Factory Unit:** `JMFU2` located at `17-33-37, TANTITHAIYA`
 * **Active Workforce:** 493 Registered Factory Workers across 10 Departments
 * **10 Factory Departments:** `RO PLANT`, `SPOTING`, `MAINTANANCE`, `GREY LOADING`, `FOLDING`, `DYEING DEPT (RBC)`, `SECURITY`, `GREY SIKKA (D)`, `GREY SIKKA (S)`, `GENERAL STAFF`

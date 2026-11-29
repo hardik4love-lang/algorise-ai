@@ -37,13 +37,21 @@ RELEASES = ROOT / ".release-state.json"
 MOBILE = ROOT / "mobile"
 
 SURFACES = [
-    "index.html", "guardian.html", "guardian_mobile.html",
+    "index.html", "marketer.html", "guardian.html", "guardian_mobile.html",
     "guardian_angel_app.html", "dashboard.html", "creator_studio.html",
     "realtor_sales_console.html", "admin.html", "cocopeat.html",
-    "field_pitch.html",
+    "field_pitch.html", "hrms.html", "crm.html", "security.html", "api-docs.html",
+    "algorise-accounting/index.html",
+    "algorise-accounting/ca-console.html",
+    "algorise-accounting/billing-admin.html",
+    "algorise-payroll/index.html", "algorise-payroll/location-logs.html",
+    "algorise-payroll/cctv-sentinel.html",
     "compare/manychat-alternative.html", "compare/wati-alternative.html",
+    "compare/tally-alternative.html",
     "industry/diamond-cvd-sales-agent.html",
     "industry/textile-saree-wholesale-ai-agent.html",
+    "industry/real-estate-whatsapp-ai.html",
+    "industry/b2b-lead-defense.html",
 ]
 
 # The live backend is on Render. The Railway project referenced by the
@@ -154,7 +162,7 @@ def _meta_gate(root: Path, name: str) -> Gate:
 def _credential_gate(root: Path, name: str) -> Gate:
     import re
 
-    pat = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}")
+    pat = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}|AIza[0-9A-Za-z_-]{25,}|(?:sk|rk)_live_[0-9A-Za-z]{20,}")
     hits = [
         rel for rel in SURFACES
         if (root / rel).exists()

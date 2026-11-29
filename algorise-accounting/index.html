@@ -4,864 +4,747 @@
   <base href="/" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Algorise BooksOS — Compact Tally-Speed AI Accounting &amp; Zero-Knowledge Gmail Vault</title>
-  <meta name="description" content="Ultra-compact Tally-parity accounting app. Work from anywhere offline-first, migrate from Tally/Busy/Marg/Vyapar/Zoho/QuickBooks/Excel, and back up 100% AES-256-GCM encrypted books to your own Gmail &amp; Google Drive." />
+  <title>Algorise BooksOS — Commercial GST Billing, Inventory &amp; Encrypted Accounting</title>
+  <meta name="description" content="Commercial GST accounting, stock/HSN billing, A4 Tax Invoice PDF with UPI QR, universal Tally/Vyapar/Zoho import, and zero-knowledge Gmail/Drive backups." />
   <link rel="canonical" href="https://algorise-ai.com/algorise-accounting/" />
-  <meta name="theme-color" content="#03050C" />
+  <meta name="theme-color" content="#0F172A" />
 
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
-  <link rel="stylesheet" href="/app.css" />
-
-  <style>
-    :root {
-      --bg-void: #03050C;
-      --bg-panel: rgba(11, 19, 43, 0.84);
-      --bg-card: rgba(15, 23, 42, 0.9);
-      --border-subtle: rgba(0, 242, 254, 0.2);
-      --text-main: #EAF2FF;
-      --text-muted: #94A3B8;
-      --accent: #00F2FE;
-    }
-
-    body.classic-tally {
-      --bg-void: #E8F5E9;
-      --bg-panel: #F1F8E9;
-      --bg-card: #FFFFFF;
-      --border-subtle: #1B5E20;
-      --text-main: #0F172A;
-      --text-muted: #334155;
-      --accent: #004D40;
-    }
-
-    body {
-      background-color: var(--bg-void);
-      color: var(--text-main);
-      font-family: "Plus Jakarta Sans", system-ui, -apple-system, Segoe UI, sans-serif;
-    }
-
-    .mono-nums {
-      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .panel-glass {
-      background: var(--bg-panel);
-      border: 1px solid var(--border-subtle);
-      backdrop-filter: blur(10px);
-    }
-
-    .card-surface {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-    }
-
-    body.classic-tally .tally-header-bar {
-      background: #004D40 !important;
-      color: #FFFDE7 !important;
-      border-color: #00251A !important;
-    }
-    body.classic-tally .tally-header-bar * { color: #FFFDE7 !important; }
-    body.classic-tally input,
-    body.classic-tally select,
-    body.classic-tally textarea {
-      background: #FFFDE7 !important;
-      color: #0F172A !important;
-      border-color: #1B5E20 !important;
-    }
-    body.classic-tally .text-white { color: #0F172A !important; }
-    body.classic-tally .text-slate-300,
-    body.classic-tally .text-slate-400 { color: #334155 !important; }
-    body.classic-tally .bg-slate-950,
-    body.classic-tally .bg-slate-900 { background-color: #F8FAFC !important; }
-
-    dialog.books-dialog {
-      margin: auto;
-      background: #0B132B;
-      color: #EAF2FF;
-      border: 1px solid rgba(0, 242, 254, 0.35);
-      border-radius: 0.9rem;
-      padding: 0;
-      max-width: 34rem;
-      width: calc(100% - 2rem);
-      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8);
-    }
-    dialog.books-dialog::backdrop {
-      background: rgba(3, 5, 12, 0.82);
-      backdrop-filter: blur(6px);
-    }
-    body.classic-tally dialog.books-dialog {
-      background: #FFFDE7;
-      color: #0F172A;
-      border: 2px solid #004D40;
-    }
-
-    .kbd-pill {
-      font-family: "JetBrains Mono", ui-monospace, monospace;
-      font-size: 0.65rem;
-      padding: 0.1rem 0.38rem;
-      border-radius: 0.3rem;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      background: rgba(15, 23, 42, 0.65);
-      color: #00F2FE;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    body.classic-tally .kbd-pill {
-      background: #004D40;
-      color: #FFF59D;
-      border-color: #00251A;
-    }
-
-    .nav-item.active {
-      background: rgba(0, 242, 254, 0.14);
-      border-color: rgba(0, 242, 254, 0.55);
-      color: #00F2FE;
-    }
-    body.classic-tally .nav-item.active {
-      background: #FFF59D;
-      border-color: #004D40;
-      color: #004D40 !important;
-      font-weight: 800;
-    }
-
-    /* Compact viewport & fallback utilities */
-    .flex-none { flex: none; }
-    .min-h-0 { min-height: 0; }
-    .overflow-y-auto { overflow-y: auto; }
-    .whitespace-nowrap { white-space: nowrap; }
-    .bg-transparent { background-color: transparent; }
-    .max-h-64 { max-height: 16rem; }
-    .w-36 { width: 9rem; }
-    .w-1\.5 { width: 0.375rem; }
-    .h-1\.5 { height: 0.375rem; }
-    .p-2\.5 { padding: 0.625rem; }
-    .p-3\.5 { padding: 0.875rem; }
-    .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
-    .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
-    .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
-    .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
-    .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
-    .pr-3 { padding-right: 0.75rem; }
-    .gap-1\.5 { gap: 0.375rem; }
-    .gap-3\.5 { gap: 0.875rem; }
-    .text-\[10px\] { font-size: 10px; line-height: 14px; }
-    .text-\[11px\] { font-size: 11px; line-height: 15px; }
-    @media (min-width: 640px) { .sm\:col-span-2 { grid-column: span 2 / span 2; } }
-    @media (min-width: 768px) { .md\:inline-flex { display: inline-flex; } }
-    @media (min-width: 1024px) {
-      .lg\:h-screen { height: 100vh; }
-      .lg\:overflow-hidden { overflow: hidden; }
-      .lg\:h-full { height: 100%; }
-      .lg\:col-span-3 { grid-column: span 3 / span 3; }
-      .lg\:col-span-9 { grid-column: span 9 / span 9; }
-    }
-    @media (min-width: 1280px) {
-      .xl\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    }
-  </style>
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css" />
 </head>
-<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col text-xs selection:bg-brand-cyan/25">
+<body class="theme-light">
 
-  <!-- TOP COMPACT GATEWAY BAR -->
-  <header class="tally-header-bar flex-none border-b border-cyan-500/20 bg-slate-950/95 px-3 py-2">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5">
-        <a href="index.html" class="flex items-center gap-1.5 font-extrabold text-sm tracking-tight text-white hover:opacity-90">
-          <span class="text-brand-cyan">◈</span>
-          <span>ALGORISE <span class="text-brand-cyan">BooksOS</span></span>
-        </a>
-        <span class="hidden md:inline-flex items-center gap-1.5 text-[10px] mono-nums px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-bold">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          E2EE ALGBK01 · OFFLINE-FIRST
-        </span>
-        <span id="activeCompanyLabel" class="hidden sm:inline-block text-[11px] mono-nums text-slate-300 border-l border-slate-700 pl-2.5">
-          Apex Fabrics &amp; Traders (FY 26-27)
-        </span>
-      </div>
+  <div class="app-shell">
+    <!-- LEFT EXECUTIVE SIDEBAR -->
+    <aside id="appSidebar" class="app-sidebar">
+      <a href="algorise-accounting/index.html" class="brand-lockup">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B82F6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="4"/>
+          <path d="M8 12h8M12 8v8"/>
+        </svg>
+        <span>Algorise <span style="color:#60A5FA;font-weight:500;">BooksOS</span></span>
+      </a>
 
-      <div class="flex flex-wrap items-center gap-1.5">
-        <button type="button" onclick="openGoToPalette()" class="px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-brand-cyan font-bold cursor-pointer">
-          ⚡ Go To <span class="kbd-pill">Alt+G</span>
-        </button>
-        <button type="button" onclick="toggleBeginnerHints()" class="px-2 py-1 rounded border border-slate-700 bg-slate-900 text-slate-200 hover:border-emerald-400 font-bold cursor-pointer">
-          💡 <span id="guideToggleLabel">Guide: ON</span>
-        </button>
-        <button type="button" onclick="toggleClassicTallyTheme()" class="px-2 py-1 rounded border border-slate-700 bg-slate-900 text-slate-200 hover:border-brand-cyan font-bold cursor-pointer" title="Ctrl+Shift+T">
-          🖥 <span id="themeToggleLabel">Tally Skin</span>
-        </button>
-        <button type="button" onclick="lockVaultPrivacyScreen()" class="px-2 py-1 rounded border border-rose-500/40 bg-rose-500/10 text-rose-300 font-bold cursor-pointer" title="Ctrl+L Privacy Lock">
-          🔒 Lock <span class="kbd-pill">Ctrl+L</span>
-        </button>
-        <a href="algorise-accounting/ca-console.html" class="px-2 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-amber-300 font-extrabold">
-          CA Console
-        </a>
-        <a href="compare/tally-alternative.html" class="px-2 py-1 rounded bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold">
-          Blueprint →
-        </a>
-      </div>
-    </div>
-  </header>
+      <button type="button" id="companySwitcherBtn" onclick="openBranchModal()" class="company-pill-box" title="Switch or Add GSTIN Branch (F3)">
+        <div style="min-width:0;">
+          <div id="activeCompanyLabel" style="font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Select Workspace</div>
+          <div id="activeCompanyGstin" class="num" style="font-size:10.5px;color:#94A3B8;margin-top:1px;">No GSTIN Set · F3</div>
+        </div>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+      </button>
 
-  <!-- COMPACT LIVE PARITY & BACKUP STRIP -->
-  <div class="flex-none border-b border-slate-800 bg-slate-900/75 px-3 py-1 text-[11px] mono-nums">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-4">
-        <span>Trial Bal: <strong id="hdrTbStatus" class="text-emerald-400">BALANCED (₹0.00)</strong></span>
-        <span>43B(h): <strong id="hdrMsmeAlerts" class="text-amber-400">0 At Risk</strong></span>
-        <span>Merkle 11(g): <strong id="hdrAuditBlocks" class="text-brand-cyan">0 Blks</strong></span>
-        <span>Vault: <strong id="hdrVaultStatus" class="text-emerald-300">Zero-Leak Ready</strong></span>
-      </div>
-      <div class="flex items-center gap-3">
-        <span id="syncModeBadge" class="text-slate-400">Mode: Local-First + Cloud E2EE</span>
-        <button type="button" onclick="syncWithBackend()" class="text-brand-cyan hover:underline font-bold cursor-pointer">↻ Sync</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- COMPACT 100VH SPLIT-PANE WORKSPACE -->
-  <main class="flex-1 min-h-0 max-w-7xl w-full mx-auto px-3 py-3 grid grid-cols-1 lg:grid-cols-12 gap-3">
-
-    <!-- LEFT COMPACT GATEWAY SIDEBAR (SCROLLABLE INDEPENDENTLY) -->
-    <aside class="lg:col-span-3 lg:h-full lg:overflow-y-auto space-y-2.5 pr-1">
-      <div class="panel-glass rounded-xl p-2.5 space-y-1">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 pb-0.5">Gateway of BooksOS</div>
-
-        <button type="button" data-view="dashboard" onclick="switchView('dashboard')" class="nav-item active w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>◈ Executive Gateway</span>
-          <span class="kbd-pill">Home</span>
+      <nav class="sidebar-scroll" aria-label="Main Navigation">
+        <div class="nav-section-label">Overview</div>
+        <button type="button" data-view="dashboard" onclick="switchView('dashboard')" class="nav-link active">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            <span>Dashboard</span>
+          </span>
+          <span class="shortcut-key">Home</span>
         </button>
 
-        <button type="button" data-view="voucher" onclick="switchView('voucher')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>✎ Voucher Entry (Enter-Flow)</span>
-          <span class="kbd-pill">V / F4–F9</span>
+        <div class="nav-section-label">Accounting &amp; Sales</div>
+        <button type="button" data-view="voucher" onclick="switchView('voucher')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>
+            <span>Invoices &amp; Billing</span>
+          </span>
+          <span class="shortcut-key">V</span>
+        </button>
+        <button type="button" data-view="stock" onclick="switchView('stock')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg>
+            <span>Items &amp; Stock</span>
+          </span>
+          <span class="shortcut-key">K</span>
+        </button>
+        <button type="button" data-view="parties" onclick="switchView('parties')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Parties &amp; Khata</span>
+          </span>
+          <span class="shortcut-key">P</span>
         </button>
 
-        <button type="button" data-view="tally-import" onclick="switchView('tally-import')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>⇄ Universal Migrator (All Apps)</span>
-          <span class="kbd-pill">I</span>
+        <div class="nav-section-label">Compliance &amp; Reports</div>
+        <button type="button" data-view="compliance" onclick="switchView('compliance')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>GST &amp; Compliance</span>
+          </span>
+          <span class="shortcut-key">G</span>
+        </button>
+        <button type="button" data-view="reports" onclick="switchView('reports')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            <span>Financial Reports</span>
+          </span>
+          <span class="shortcut-key">R</span>
+        </button>
+        <button type="button" data-view="whatsapp" onclick="switchView('whatsapp')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+            <span>WhatsApp Reminders</span>
+          </span>
+          <span class="shortcut-key">W</span>
         </button>
 
-        <button type="button" data-view="vault" onclick="switchView('vault')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>🔐 Gmail &amp; Google E2EE Vault</span>
-          <span class="kbd-pill">B</span>
+        <div class="nav-section-label">Workspace</div>
+        <button type="button" data-view="backup-import" onclick="switchView('backup-import')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Import &amp; Backups</span>
+          </span>
+          <span class="shortcut-key">B</span>
         </button>
-
-        <button type="button" data-view="einvoice" onclick="switchView('einvoice')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>▣ GSP e-Invoice &amp; Port 9000</span>
-          <span class="kbd-pill">E</span>
+        <button type="button" data-view="settings-billing" onclick="switchView('settings-billing')" class="nav-link">
+          <span class="nav-link-inner">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings &amp; Plan</span>
+          </span>
+          <span class="shortcut-key">U</span>
         </button>
+      </nav>
 
-        <button type="button" data-view="gst-2b" onclick="switchView('gst-2b')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>⚖ GSTR-2B / IMS Fuzzy Match</span>
-          <span class="kbd-pill">G</span>
-        </button>
-
-        <button type="button" data-view="msme-43bh" onclick="switchView('msme-43bh')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>🛡 Sec 43B(h) 15/45d Radar</span>
-          <span class="kbd-pill">43B</span>
-        </button>
-
-        <button type="button" data-view="reports" onclick="switchView('reports')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>☰ Trial Bal, P&amp;L &amp; PDC</span>
-          <span class="kbd-pill">R</span>
-        </button>
-
-        <button type="button" data-view="whatsapp" onclick="switchView('whatsapp')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>💬 WhatsApp Recovery</span>
-          <span class="kbd-pill">W</span>
-        </button>
-
-        <button type="button" data-view="audit-trail" onclick="switchView('audit-trail')" class="nav-item w-full text-left px-2.5 py-1.5 rounded-lg border border-transparent flex items-center justify-between font-bold cursor-pointer">
-          <span>⛓ Merkle Edit Log (11g)</span>
-          <span class="kbd-pill">SHA</span>
-        </button>
-      </div>
-
-      <div class="panel-glass rounded-xl p-2.5 space-y-1.5">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">Quick Actions</div>
-        <button type="button" onclick="openMasterModal()" class="w-full py-1.5 px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-brand-cyan font-bold flex items-center justify-between cursor-pointer">
+      <div class="sidebar-footer">
+        <button type="button" onclick="openMasterModal()" class="nav-link" style="background:rgba(255,255,255,0.05);">
           <span>+ Create Ledger Master</span>
-          <span class="kbd-pill">Alt+C</span>
+          <span class="shortcut-key">Alt+C</span>
         </button>
-        <button type="button" onclick="switchView('vault')" class="w-full py-1.5 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold flex items-center justify-between cursor-pointer">
-          <span>⬇ Backup to Gmail / .algobook</span>
-          <span class="kbd-pill">B</span>
-        </button>
-        <button type="button" onclick="resetDemoDataset()" class="w-full py-1 px-2.5 rounded border border-slate-800 text-slate-400 hover:text-white text-[10px] font-semibold cursor-pointer">
-          Reset Sample Surat Textile Books
-        </button>
+        <a href="algorise-accounting/ca-console.html" class="nav-link" style="text-decoration:none;">
+          <span>CA Super-Console</span>
+          <span class="shortcut-key">↗</span>
+        </a>
       </div>
     </aside>
 
-    <!-- RIGHT WORKSPACE (SCROLLABLE INDEPENDENTLY, ZERO BOTTOM OVERLAP) -->
-    <section class="lg:col-span-9 lg:h-full lg:overflow-y-auto space-y-3 pr-1">
-
-      <!-- 1-LINE NATURAL AI ENTRY COPILOT BAR (ALWAYS ACCESSIBLE ON GATEWAY & VOUCHER) -->
-      <div class="panel-glass rounded-xl p-3 border border-cyan-500/30">
-        <form onsubmit="runNaturalEntryParse(event)" class="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <span class="text-brand-cyan font-extrabold whitespace-nowrap">✨ 1-Line AI Entry:</span>
-          <input type="text" id="naturalEntryInput" placeholder="Type e.g. 'Sold 100 mtr Dola Silk to Mahalaxmi Saree @ 450 5% GST' or 'Paid 25000 to Navkar Dyeing via HDFC ref NDM/045'" class="flex-1 min-w-0 rounded-lg px-3 py-1.5 bg-slate-950 border border-slate-700 text-white text-xs" />
-          <button type="submit" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold whitespace-nowrap cursor-pointer">
-            Auto-Draft Voucher ↵
-          </button>
-        </form>
-        <div id="naturalEntryStatus" class="hidden text-[11px] mt-1.5 font-semibold"></div>
+    <!-- SLIM TOP HEADER -->
+    <header class="app-header">
+      <div class="header-left">
+        <button type="button" onclick="document.getElementById('appSidebar').classList.toggle('mobile-open')" class="btn btn-sm mobile-menu-btn" aria-label="Menu">Menu</button>
+        <h1 id="pageHeaderTitle" class="page-title">Dashboard</h1>
+        <span id="hdrTbStatus" class="badge badge-success"><span class="dot"></span> Books Balanced</span>
+        <span id="syncModeBadge" style="font-size:11px;color:var(--text-muted);">Ready</span>
       </div>
 
-      <!-- VIEW 1: COMPACT EXECUTIVE GATEWAY -->
-      <div id="view-dashboard" class="view-section space-y-3">
-        <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
-          <div class="card-surface rounded-xl p-3">
-            <div class="text-[11px] text-slate-400 font-semibold">Cash &amp; Bank Liquidity</div>
-            <div id="kpiLiquidity" class="text-xl font-extrabold mono-nums text-brand-cyan mt-0.5">₹0.00</div>
-            <div class="text-[10px] text-emerald-400 mt-0.5">Local WAL · Zero Lag</div>
-          </div>
-          <div class="card-surface rounded-xl p-3">
-            <div class="text-[11px] text-slate-400 font-semibold">Net Profit (FY 26-27)</div>
-            <div id="kpiNetProfit" class="text-xl font-extrabold mono-nums text-emerald-400 mt-0.5">₹0.00</div>
-            <div id="kpiIncomeExpense" class="text-[10px] text-slate-400 mt-0.5">Inc ₹0 · Exp ₹0</div>
-          </div>
-          <div class="card-surface rounded-xl p-3">
-            <div class="text-[11px] text-slate-400 font-semibold">Sundry Debtors</div>
-            <div id="kpiDebtors" class="text-xl font-extrabold mono-nums text-white mt-0.5">₹0.00</div>
-            <div class="text-[10px] text-cyan-300 mt-0.5">WhatsApp Recovery Ready</div>
-          </div>
-          <div class="card-surface rounded-xl p-3">
-            <div class="text-[11px] text-slate-400 font-semibold">43B(h) MSME Exposure</div>
-            <div id="kpiMsmeRisk" class="text-xl font-extrabold mono-nums text-amber-400 mt-0.5">₹0.00</div>
-            <div id="kpiMsmeCount" class="text-[10px] text-rose-400 mt-0.5">0 bills near 15/45d</div>
-          </div>
-        </div>
-
-        <div class="panel-glass rounded-xl p-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <h2 class="text-sm font-extrabold text-white">Recent Day Book (Press V for Voucher, I to Import Any App, B for Gmail Vault)</h2>
-            <button type="button" onclick="switchView('reports')" class="text-[11px] text-brand-cyan hover:underline font-bold cursor-pointer">Full Reports (R) →</button>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-                <tr>
-                  <th class="py-1.5 pr-3">Date</th>
-                  <th class="py-1.5 pr-3">Type</th>
-                  <th class="py-1.5 pr-3">Voucher No</th>
-                  <th class="py-1.5 pr-3">Particulars</th>
-                  <th class="py-1.5 pr-3 text-right">Amount (₹)</th>
-                  <th class="py-1.5 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody id="recentVouchersBody" class="divide-y divide-slate-800/70 mono-nums"></tbody>
-            </table>
-          </div>
-        </div>
+      <div class="header-actions">
+        <button type="button" onclick="openGoToPalette()" class="search-trigger">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <span>Search or jump</span>
+          <span class="kbd-pill" style="font-size:10px;padding:1px 4px;border:1px solid var(--border-strong);border-radius:4px;">Alt+G</span>
+        </button>
+        <button type="button" onclick="switchView('voucher'); setVoucherType('SALES')" class="btn btn-primary btn-sm">+ New Invoice</button>
+        <button type="button" id="activePlanBadge" onclick="openPlansTab()" class="badge badge-warning" style="border:none;cursor:pointer;">TRIAL</button>
+        <button type="button" onclick="cycleTheme()" class="btn btn-sm" title="Switch Theme (Ctrl+Shift+T)"><span id="themeToggleLabel">Light</span></button>
+        <button type="button" onclick="lockVaultPrivacyScreen()" class="btn btn-sm" title="Privacy Lock (Ctrl+L)">Lock</button>
+        <button type="button" onclick="openAuthModal()" class="btn btn-sm">Account</button>
       </div>
+    </header>
 
-      <!-- VIEW 2: COMPACT ENTER-CHAIN VOUCHER ENTRY -->
-      <div id="view-voucher" class="view-section hidden space-y-3">
-        <div id="beginnerGuideBanner" class="p-2.5 rounded-lg bg-cyan-950/40 border border-cyan-500/30 text-[11px] text-cyan-200">
-          💡 <strong>Beginner Guide:</strong> <span id="beginnerHintText">Sales (F8): Customer goes on Debit (Dr), Sales &amp; GST go on Credit (Cr). Press Enter to step through fields, or Ctrl+A anytime to save.</span>
-        </div>
+    <!-- MAIN WORKSPACE CANVAS -->
+    <main class="app-main">
+      <div class="content-wrap">
 
-        <div class="panel-glass rounded-xl p-3.5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-            <div class="flex flex-wrap items-center gap-1" id="voucherTypeTabs">
-              <button type="button" data-vtype="CONTRA" onclick="setVoucherType('CONTRA')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F4 Contra</button>
-              <button type="button" data-vtype="PAYMENT" onclick="setVoucherType('PAYMENT')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F5 Payment</button>
-              <button type="button" data-vtype="RECEIPT" onclick="setVoucherType('RECEIPT')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F6 Receipt</button>
-              <button type="button" data-vtype="JOURNAL" onclick="setVoucherType('JOURNAL')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F7 Journal</button>
-              <button type="button" data-vtype="SALES" onclick="setVoucherType('SALES')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F8 Sales</button>
-              <button type="button" data-vtype="PURCHASE" onclick="setVoucherType('PURCHASE')" class="vtype-btn px-2 py-1 rounded text-[11px] font-bold border border-slate-700 cursor-pointer">F9 Purchase</button>
+        <!-- VIEW 1: EXECUTIVE DASHBOARD -->
+        <section id="view-dashboard" class="view-section" style="display:flex;flex-direction:column;gap:16px;">
+          <form onsubmit="runNaturalEntryParse(event)" class="ai-bar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" style="flex:none;margin-left:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <input type="text" id="naturalEntryInput" placeholder="Quick Entry: type e.g. 'Sold 40000 to Arvind Fab 5% GST' or 'Paid 25000 to Navkar Dyeing via HDFC'" />
+            <button type="submit" class="btn btn-primary btn-sm">Draft Voucher</button>
+          </form>
+          <div id="naturalEntryStatus" class="hidden notice"></div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-brand">
+              <div class="kpi-label">Cash &amp; Bank Balance</div>
+              <div id="kpiLiquidity" class="kpi-value num">₹0.00</div>
+              <div class="kpi-meta">Available liquid funds</div>
             </div>
-            <label class="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer px-2 py-1 rounded border border-slate-700 bg-slate-900">
-              <input type="checkbox" id="vchIsPdc" class="accent-amber-400" />
-              <span>PDC <span class="kbd-pill">Ctrl+T</span></span>
-            </label>
+            <div class="kpi-card kpi-success">
+              <div class="kpi-label">Net Profit (FY 26-27)</div>
+              <div id="kpiNetProfit" class="kpi-value num">₹0.00</div>
+              <div id="kpiIncomeExpense" class="kpi-meta">Income ₹0 · Expense ₹0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Accounts Receivable</div>
+              <div id="kpiDebtors" class="kpi-value num">₹0.00</div>
+              <div class="kpi-meta">Customer outstandings</div>
+            </div>
+            <div class="kpi-card kpi-warning">
+              <div class="kpi-label">MSME 43B(h) Payables Due</div>
+              <div id="kpiMsmeRisk" class="kpi-value num">₹0.00</div>
+              <div id="kpiMsmeCount" class="kpi-meta">0 bills near 15/45-day limit</div>
+            </div>
           </div>
 
-          <form id="voucherForm" onsubmit="submitVoucherForm(event)" class="space-y-3">
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="card">
+            <div class="card-header">
               <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Voucher No</label>
-                <input type="text" id="vchNo" data-enter-next="vchDate" class="enter-chain w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
+                <h2 class="card-title">Recent Transactions &amp; Tax Invoices</h2>
+                <p class="card-subtitle">All posted sales, purchases, receipts, and payments with one-click A4 GST Invoice PDF export.</p>
               </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Date <span class="kbd-pill">F2</span></label>
-                <input type="date" id="vchDate" data-enter-next="vchPartyLedger" required class="enter-chain w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-              </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Party Ledger <span class="kbd-pill">Alt+C</span></label>
-                <select id="vchPartyLedger" data-enter-next="quickTaxable" onchange="onVoucherPartyChanged()" class="enter-chain w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white"></select>
-              </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">GST Rate</label>
-                <select id="vchGstRate" onchange="recalcQuickGst()" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white">
-                  <option value="0">0% Exempt</option>
-                  <option value="5" selected>5% GST</option>
-                  <option value="12">12% GST</option>
-                  <option value="18">18% GST</option>
-                  <option value="28">28% GST</option>
-                </select>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" onclick="syncWithBackend()" class="btn btn-sm">Refresh</button>
+                <button type="button" onclick="switchView('reports')" class="btn btn-sm">View Reports</button>
+                <button type="button" onclick="switchView('voucher')" class="btn btn-primary btn-sm">+ Create Invoice</button>
               </div>
             </div>
-
-            <div id="quickGstBox" class="p-2.5 rounded-lg bg-slate-900/75 border border-cyan-500/25 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
-              <div>
-                <label class="block text-[10px] font-bold text-brand-cyan mb-0.5">Taxable Value (₹)</label>
-                <input type="number" step="0.01" min="0" id="quickTaxable" data-enter-next="vchNarration" placeholder="10000.00" oninput="recalcQuickGst()" class="enter-chain w-full rounded px-2.5 py-1 bg-slate-950 border border-slate-700 mono-nums text-white" />
-              </div>
-              <div>
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Party State Code</label>
-                <input type="text" id="quickPartyState" maxlength="2" value="24" oninput="recalcQuickGst()" class="w-full rounded px-2.5 py-1 bg-slate-950 border border-slate-700 mono-nums text-white" />
-              </div>
-              <div class="text-[11px] mono-nums text-slate-300" id="quickGstPreview">CGST: ₹0 · SGST: ₹0 · Total: ₹0</div>
-              <button type="button" onclick="applyQuickGstToLines()" class="py-1 px-2.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold hover:bg-emerald-500/30 cursor-pointer">
-                Auto-Fill Lines ↓
-              </button>
-            </div>
-
-            <div class="overflow-x-auto border border-slate-800 rounded-lg">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-slate-900 text-slate-400 uppercase text-[10px]">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
                   <tr>
-                    <th class="p-2 w-20">Dr / Cr</th>
-                    <th class="p-2">Ledger Account (Alt+C)</th>
-                    <th class="p-2 w-32">Bill Ref</th>
-                    <th class="p-2 w-32 text-right">Amount (₹)</th>
-                    <th class="p-2 w-10"></th>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Voucher / Invoice No</th>
+                    <th>Party / Particulars</th>
+                    <th class="text-right">Amount</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-right">Document</th>
                   </tr>
                 </thead>
-                <tbody id="voucherLinesBody" class="divide-y divide-slate-800"></tbody>
+                <tbody id="recentVouchersBody"></tbody>
               </table>
             </div>
+          </div>
+        </section>
 
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <button type="button" onclick="addVoucherLine()" class="px-2.5 py-1 rounded border border-slate-700 font-bold hover:border-brand-cyan cursor-pointer">+ Add Line</button>
-              <div class="flex items-center gap-3 mono-nums">
-                <span>Dr: <strong id="sumDebitDisplay" class="text-brand-cyan">₹0.00</strong></span>
-                <span>Cr: <strong id="sumCreditDisplay" class="text-emerald-400">₹0.00</strong></span>
-                <span id="balanceCheckBadge" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">BALANCED</span>
+        <!-- VIEW 2: INVOICES & BILLING -->
+        <section id="view-voucher" class="view-section hidden" style="display:flex;flex-direction:column;gap:14px;">
+          <div id="beginnerGuideBanner" class="notice notice-info">
+            <span id="beginnerHintText">Choose Item Invoice to bill stock items with HSN &amp; Tax PDF, or switch to Accounting mode for debit/credit vouchers.</span>
+          </div>
+
+          <div class="card">
+            <div class="card-header" style="border-bottom:1px solid var(--border);padding-bottom:12px;">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;" id="voucherTypeTabs">
+                <button type="button" data-vtype="SALES" onclick="setVoucherType('SALES')" class="vtype-btn btn btn-sm">F8 Sales</button>
+                <button type="button" data-vtype="PURCHASE" onclick="setVoucherType('PURCHASE')" class="vtype-btn btn btn-sm">F9 Purchase</button>
+                <button type="button" data-vtype="RECEIPT" onclick="setVoucherType('RECEIPT')" class="vtype-btn btn btn-sm">F6 Receipt</button>
+                <button type="button" data-vtype="PAYMENT" onclick="setVoucherType('PAYMENT')" class="vtype-btn btn btn-sm">F5 Payment</button>
+                <button type="button" data-vtype="CONTRA" onclick="setVoucherType('CONTRA')" class="vtype-btn btn btn-sm">F4 Contra</button>
+                <button type="button" data-vtype="JOURNAL" onclick="setVoucherType('JOURNAL')" class="vtype-btn btn btn-sm">F7 Journal</button>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" id="modeItemBtn" onclick="setBillingEntryMode('item')" class="btn btn-sm btn-primary">Item Invoice</button>
+                <button type="button" id="modeLedgerBtn" onclick="setBillingEntryMode('ledger')" class="btn btn-sm">Accounting Dr/Cr</button>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-              <div class="sm:col-span-2">
-                <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Narration (Press Enter to Accept Y/N)</label>
-                <input type="text" id="vchNarration" data-enter-accept="true" placeholder="Being goods sold / paid against bill..." class="enter-chain w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white" />
+            <!-- Itemized Invoice Form -->
+            <div id="itemInvoicePanel" class="hidden">
+              <form id="itemVoucherForm" onsubmit="submitItemInvoiceForm(event)" style="display:flex;flex-direction:column;gap:14px;">
+                <div class="form-grid">
+                  <div><label class="field-label">Invoice / Bill No</label><input type="text" id="ivNo" class="num" required /></div>
+                  <div><label class="field-label">Invoice Date</label><input type="date" id="ivDate" class="num" required /></div>
+                  <div><label class="field-label">Customer / Supplier</label><select id="ivPartyLedger" onchange="onItemPartyChanged()"></select></div>
+                  <div><label class="field-label">Party GSTIN (Optional)</label><input type="text" id="ivPartyGstin" maxlength="15" class="num" placeholder="Auto-splits CGST/SGST vs IGST" /></div>
+                </div>
+
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Item / Service</th>
+                        <th style="width:96px;">HSN/SAC</th>
+                        <th class="text-right" style="width:78px;">Qty</th>
+                        <th style="width:74px;">Unit</th>
+                        <th class="text-right" style="width:105px;">Rate (₹)</th>
+                        <th class="text-right" style="width:78px;">GST %</th>
+                        <th class="text-right" style="width:110px;">Total</th>
+                        <th style="width:36px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="ivLinesBody"></tbody>
+                  </table>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                  <button type="button" onclick="addItemInvoiceRow()" class="btn btn-sm">+ Add Item Row</button>
+                  <div id="ivTaxSummary" class="num" style="font-weight:700;font-size:13px;">Taxable: ₹0.00 · GST: ₹0.00 · Total: ₹0.00</div>
+                </div>
+
+                <div class="form-row-2" style="align-items:end;">
+                  <div><label class="field-label">Notes / Delivery Reference</label><input type="text" id="ivNarration" placeholder="LR No, E-Way ref, or terms..." /></div>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <button type="submit" class="btn btn-primary" style="width:100%;">Save &amp; Print Tax Invoice</button>
+                  </div>
+                </div>
+                <div id="ivFeedback" class="hidden notice"></div>
+              </form>
+            </div>
+
+            <!-- Standard Dr/Cr Accounting Form -->
+            <form id="voucherForm" onsubmit="submitVoucherForm(event)" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="form-grid">
+                <div><label class="field-label">Voucher No</label><input type="text" id="vchNo" data-enter-next="vchDate" class="enter-chain num" /></div>
+                <div><label class="field-label">Date (F2)</label><input type="date" id="vchDate" data-enter-next="vchPartyLedger" required class="enter-chain num" /></div>
+                <div><label class="field-label">Party Ledger (Alt+C to add)</label><select id="vchPartyLedger" data-enter-next="quickTaxable" onchange="onVoucherPartyChanged()" class="enter-chain"></select></div>
+                <div style="display:flex;gap:8px;align-items:flex-end;">
+                  <div style="flex:1;"><label class="field-label">GST Rate</label><select id="vchGstRate" onchange="recalcQuickGst()"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+                  <label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="vchIsPdc" style="width:auto;margin:0;" /> PDC</label>
+                </div>
               </div>
-              <button type="submit" class="py-2 px-3 rounded-lg bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold cursor-pointer">
-                Accept? (Y / Ctrl+A)
-              </button>
-            </div>
-            <div id="voucherFormFeedback" class="text-xs font-semibold hidden"></div>
-          </form>
-        </div>
-      </div>
 
-      <!-- VIEW 3: ALGOMIGRATE UNIVERSAL SOFTWARE & FILE IMPORTER -->
-      <div id="view-tally-import" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-extrabold text-white">AlgoMigrate — Migrate From ANY Accounting Software or File</h2>
-              <p class="text-[11px] text-slate-400">Auto-detects <strong>Tally.ERP 9 / TallyPrime (XML/JSON)</strong>, <strong>Busy</strong>, <strong>Marg ERP</strong>, <strong>Vyapar</strong>, <strong>MyBillBook</strong>, <strong>Zoho Books</strong>, <strong>QuickBooks (.IIF)</strong>, <strong>Excel (.XLSX)</strong>, <strong>CSV</strong> &amp; <strong>Bank Statements</strong>.</p>
+              <div id="quickGstBox" style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;">
+                <div><label class="field-label">Taxable Value (₹)</label><input type="number" step="0.01" min="0" id="quickTaxable" data-enter-next="vchNarration" placeholder="10000.00" oninput="recalcQuickGst()" class="enter-chain num" /></div>
+                <div><label class="field-label">Party State Code</label><input type="text" id="quickPartyState" maxlength="2" value="24" oninput="recalcQuickGst()" class="num" /></div>
+                <div id="quickGstPreview" class="num" style="font-size:12px;color:var(--text-secondary);padding-bottom:6px;">CGST: ₹0 · SGST: ₹0 · Total: ₹0</div>
+                <button type="button" onclick="applyQuickGstToLines()" class="btn btn-sm">Auto-Fill Dr/Cr Lines</button>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th style="width:85px;">Dr / Cr</th><th>Ledger Account</th><th style="width:130px;">Bill Ref</th><th class="text-right" style="width:135px;">Amount (₹)</th><th style="width:40px;"></th></tr></thead>
+                  <tbody id="voucherLinesBody"></tbody>
+                </table>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <button type="button" onclick="addVoucherLine()" class="btn btn-sm">+ Add Line</button>
+                <div class="num" style="display:flex;align-items:center;gap:14px;">
+                  <span>Dr: <strong id="sumDebitDisplay">₹0.00</strong></span>
+                  <span>Cr: <strong id="sumCreditDisplay">₹0.00</strong></span>
+                  <span id="balanceCheckBadge" class="badge badge-success">BALANCED</span>
+                </div>
+              </div>
+
+              <div class="form-row-2" style="align-items:end;">
+                <div><label class="field-label">Narration (Press Enter or Ctrl+A to post)</label><input type="text" id="vchNarration" data-enter-accept="true" class="enter-chain" placeholder="Being goods sold / payment remitted against invoice..." /></div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Post Voucher (Ctrl+A)</button>
+              </div>
+              <div id="voucherFormFeedback" class="hidden notice"></div>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW 3: ITEMS & STOCK -->
+        <section id="view-stock" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Inventory Items &amp; HSN/SAC Register</h2><p class="card-subtitle">Maintain stock balances, HSN codes, units, and GST rates.</p></div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="migrateSourceHint" class="rounded px-2 py-1 bg-slate-950 border border-slate-700 text-[11px] text-white">
-                <option value="">Auto-Detect Source Format</option>
-                <option value="TALLY_XML">Tally.ERP 9 / TallyPrime XML</option>
-                <option value="VYAPAR_MYBILLBOOK">Vyapar / MyBillBook CSV/XLSX</option>
-                <option value="ZOHO_BOOKS">Zoho Books CSV</option>
-                <option value="BUSY_EXCEL_CSV">Busy Accounting CSV/XML</option>
-                <option value="MARG_ERP">Marg ERP CSV/XLSX</option>
-                <option value="QUICKBOOKS_IIF">QuickBooks .IIF</option>
-                <option value="BANK_STATEMENT">Bank Statement CSV/XLSX</option>
-              </select>
-              <label class="px-2.5 py-1 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 font-bold cursor-pointer">
-                Upload .XML / .XLSX / .CSV / .IIF
-                <input type="file" accept=".xml,.xlsx,.csv,.iif,.json,.txt" onchange="handleUniversalFileUpload(event)" class="hidden" />
-              </label>
+            <form id="stockForm" onsubmit="submitStockItem(event)" class="form-grid" style="margin-bottom:16px;">
+              <div><label class="field-label">Item / Service Name *</label><input type="text" id="stName" required placeholder="e.g. 60gm Dola Silk Fabric" /></div>
+              <div><label class="field-label">HSN / SAC</label><input type="text" id="stHsn" maxlength="8" placeholder="5407" class="num" /></div>
+              <div><label class="field-label">Unit</label><input type="text" id="stUnit" value="Mtr" maxlength="12" /></div>
+              <div><label class="field-label">GST Rate</label><select id="stGst"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+              <div><label class="field-label">Sale Price (₹)</label><input type="number" step="0.01" min="0" id="stSellRate" value="450.00" class="num" /></div>
+              <div><label class="field-label">Purchase Price (₹)</label><input type="number" step="0.01" min="0" id="stBuyRate" value="380.00" class="num" /></div>
+              <div><label class="field-label">Opening Qty</label><input type="number" step="0.01" min="0" id="stOpenQty" value="100" class="num" /></div>
+              <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Stock Item</button></div>
+            </form>
+            <div id="stockFormFeedback" class="hidden notice" style="margin-bottom:14px;"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Item Name</th><th>HSN/SAC</th><th>GST%</th><th class="text-right">Sale Price</th><th class="text-right">Opening</th><th class="text-right">Closing Stock</th></tr></thead>
+                <tbody id="stockItemsBody"></tbody>
+              </table>
             </div>
           </div>
+        </section>
 
-          <div class="flex flex-wrap gap-1.5 text-[11px]">
-            <button type="button" onclick="loadSampleTallyXML()" class="px-2.5 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-brand-cyan font-bold cursor-pointer">Sample: Tally.ERP 9 XML</button>
-            <button type="button" onclick="loadSampleVyaparZohoCSV()" class="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-200 font-bold cursor-pointer">Sample: Vyapar / Zoho CSV</button>
-            <button type="button" onclick="loadSampleBankCSV()" class="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-200 font-bold cursor-pointer">Sample: Bank Statement CSV</button>
-          </div>
-
-          <textarea id="tallyXmlInput" rows="8" placeholder="Paste any Tally XML, Zoho/Vyapar/Busy/Marg CSV, QuickBooks IIF, or upload an .xlsx file above..." class="w-full rounded-lg p-2.5 text-xs mono-nums bg-slate-950 border border-slate-700 text-slate-200"></textarea>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="previewUniversalMigrationUI()" class="px-3.5 py-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 text-brand-cyan font-extrabold cursor-pointer">
-              1. Preview &amp; Check Conflicts
-            </button>
-            <button type="button" onclick="commitUniversalMigrationUI()" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-extrabold cursor-pointer hover:bg-emerald-400">
-              2. Commit &amp; Verify 0.00 Parity
-            </button>
-          </div>
-
-          <div id="tallyImportResult" class="hidden p-3 rounded-xl bg-slate-900/90 border border-emerald-500/40 text-xs space-y-1.5"></div>
-        </div>
-      </div>
-
-      <!-- VIEW 3C: ZERO-KNOWLEDGE GMAIL & GOOGLE FREE BACKUP VAULT -->
-      <div id="view-vault" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-            <div>
-              <h2 class="text-sm font-extrabold text-white">Zero-Knowledge Encrypted Vault — Own Gmail &amp; Free Google Services</h2>
-              <p class="text-[11px] text-slate-400">Encrypted locally with <strong>PBKDF2-SHA256 (600,000 iter) + AES-256-GCM (ALGBK01)</strong> before leaving your browser. Neither Algorise nor Google can read your books.</p>
+        <!-- VIEW 4: PARTIES & KHATA -->
+        <section id="view-parties" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Party Statements (Khata &amp; Running Balance)</h2><p class="card-subtitle">Select any customer or supplier to view full transaction history and export PDF.</p></div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <select id="stmtPartySelect" onchange="loadPartyStatementUI()" style="width:240px;"></select>
+                <button type="button" onclick="printCurrentPartyStatement()" class="btn btn-primary btn-sm">Print / PDF Statement</button>
+              </div>
             </div>
-            <span class="px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold mono-nums text-[10px]">ZERO-LEAK E2EE</span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-[10px] font-bold text-brand-cyan mb-1">Master Vault Passphrase (Never Sent to Server) *</label>
-              <input type="password" id="vaultPassphrase" placeholder="Minimum 6+ characters (stored nowhere)" class="w-full rounded px-3 py-1.5 bg-slate-950 border border-slate-700 text-white mono-nums" />
-            </div>
-            <div class="flex items-end gap-2">
-              <button type="button" onclick="downloadEncryptedAlgobook()" class="flex-1 py-1.5 px-3 rounded-lg bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold cursor-pointer">
-                ⬇ Export Encrypted .algobook
-              </button>
-              <label class="py-1.5 px-3 rounded-lg border border-amber-500/50 bg-amber-500/15 text-amber-300 font-extrabold cursor-pointer">
-                ⬆ Restore .algobook
-                <input type="file" accept=".algobook" onchange="restoreFromAlgobookFile(event)" class="hidden" />
-              </label>
+            <div id="stmtBalanceBanner" class="notice num" style="margin-bottom:14px;"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Type</th><th>Voucher No</th><th>Particulars</th><th class="text-right">Debit</th><th class="text-right">Credit</th><th class="text-right">Running Balance</th></tr></thead>
+                <tbody id="stmtTxnsBody"></tbody>
+              </table>
             </div>
           </div>
+        </section>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <!-- Anywhere Cloud E2EE Relay -->
-            <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-              <div class="font-extrabold text-brand-cyan">1. Work From Anywhere (Opaque E2EE Cloud Sync)</div>
-              <p class="text-[11px] text-slate-400">Pushes only client-encrypted <code class="text-emerald-400">ALGBK01</code> ciphertext to Algorise Cloud so you can unlock your books on any laptop or mobile phone.</p>
-              <div class="flex gap-2">
-                <button type="button" onclick="pushVaultToCloud()" class="flex-1 py-1.5 px-2.5 rounded bg-cyan-500/20 border border-cyan-500/40 text-brand-cyan font-bold cursor-pointer">Push Encrypted Vault</button>
-                <button type="button" onclick="pullVaultFromCloud()" class="flex-1 py-1.5 px-2.5 rounded bg-slate-900 border border-slate-700 text-white font-bold cursor-pointer">Pull &amp; Decrypt</button>
+        <!-- VIEW 5: CONSOLIDATED GST & COMPLIANCE SUITE -->
+        <section id="view-compliance" class="view-section hidden">
+          <div class="card">
+            <div class="subtabs">
+              <button type="button" data-ctab="gstr2b" onclick="switchComplianceTab('gstr2b')" class="subtab-btn active">GSTR-2B / IMS Match</button>
+              <button type="button" data-ctab="einvoice" onclick="switchComplianceTab('einvoice')" class="subtab-btn">e-Invoice (IRN) &amp; Tally Sync</button>
+              <button type="button" data-ctab="msme" onclick="switchComplianceTab('msme')" class="subtab-btn">MSME 43B(h) Radar</button>
+              <button type="button" data-ctab="audit" onclick="switchComplianceTab('audit')" class="subtab-btn">Audit Trail (MCA 11g)</button>
+            </div>
+
+            <!-- Tab 1: GSTR-2B -->
+            <div id="ctab-gstr2b" class="ctab-pane">
+              <div class="card-header">
+                <div><h2 class="card-title">GSTR-2B &amp; IMS Reconciliation</h2><p class="card-subtitle">Automatically tolerates invoice prefix differences and ₹2 rounding discrepancies.</p></div>
+                <button type="button" onclick="runDemoGstr2bReconciliation()" class="btn btn-primary btn-sm">Run Match</button>
+              </div>
+              <div id="gstr2bSummaryGrid" class="kpi-grid" style="margin-bottom:14px;"></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Status</th><th>Supplier GSTIN</th><th>Books Invoice</th><th>2B Invoice</th><th>IMS Action</th><th>Notes</th></tr></thead><tbody id="gstr2bBody"></tbody></table></div>
+            </div>
+
+            <!-- Tab 2: e-Invoice & Tally Sync -->
+            <div id="ctab-einvoice" class="ctab-pane hidden" style="display:flex;flex-direction:column;gap:16px;">
+              <form onsubmit="generateEInvoiceUI(event)" class="form-grid">
+                <div><label class="field-label">Seller GSTIN *</label><input type="text" id="einvSeller" maxlength="15" value="24AABCA1234F1Z5" required class="num" /></div>
+                <div><label class="field-label">Buyer GSTIN *</label><input type="text" id="einvBuyer" maxlength="15" value="24AABCM7721Q1Z9" required class="num" /></div>
+                <div><label class="field-label">Invoice No *</label><input type="text" id="einvDocNo" value="INV/26-27/101" required class="num" /></div>
+                <div><label class="field-label">HSN *</label><input type="text" id="einvHsn" value="5407" maxlength="8" required class="num" /></div>
+                <div><label class="field-label">Taxable Value (₹) *</label><input type="number" step="0.01" id="einvTaxable" value="250000.00" required class="num" /></div>
+                <div><label class="field-label">GST Rate &amp; Issue</label><div style="display:flex;gap:6px;"><select id="einvRate"><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option></select><button type="submit" class="btn btn-primary">Generate IRN</button></div></div>
+              </form>
+              <div id="einvoiceResultBox" class="hidden notice"></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Doc No</th><th>Buyer GSTIN</th><th>IRN</th><th>E-Way Bill</th><th class="text-right">Value</th><th class="text-right">Status</th></tr></thead><tbody id="einvoicesListBody"></tbody></table></div>
+              <div class="notice" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span id="bridgeProbeResult"><strong>Tally Port 9000 Connector:</strong> Check local desktop sync service.</span>
+                <button type="button" onclick="probeLocalAlgoBridge()" class="btn btn-sm">Check Connector</button>
               </div>
             </div>
 
-            <!-- User's Own Gmail SMTP / Google Drive Backup -->
-            <div class="p-3 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2">
-              <div class="font-extrabold text-emerald-400">2. Own Gmail (15GB Free) &amp; Google Drive (drive.file)</div>
-              <div class="grid grid-cols-2 gap-2">
-                <input type="email" id="vaultGmailEmail" placeholder="yourname@gmail.com" class="rounded px-2 py-1 bg-slate-900 border border-slate-700 text-white text-[11px]" />
-                <input type="password" id="vaultGmailAppPass" placeholder="Gmail App Password" class="rounded px-2 py-1 bg-slate-900 border border-slate-700 text-white text-[11px]" />
+            <!-- Tab 3: MSME 43B(h) -->
+            <div id="ctab-msme" class="ctab-pane hidden">
+              <div class="card-header"><div><h2 class="card-title">Section 43B(h) MSME Payment Radar</h2><p class="card-subtitle">Tracks Micro &amp; Small supplier invoices against 15/45-day statutory credit limits.</p></div></div>
+              <div id="msmeSummaryGrid" class="kpi-grid" style="margin-bottom:14px;"></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Supplier</th><th>Bill Ref</th><th>Bill Date</th><th>Statutory Due</th><th class="text-right">Days Left</th><th class="text-right">Amount</th><th class="text-center">Risk Status</th></tr></thead><tbody id="msme43bhBody"></tbody></table></div>
+            </div>
+
+            <!-- Tab 4: Audit Trail 11(g) -->
+            <div id="ctab-audit" class="ctab-pane hidden">
+              <div class="card-header">
+                <div><h2 class="card-title">Audit Trail (MCA Rule 11(g))</h2><p class="card-subtitle">Tamper-evident hash chain verifying every voucher creation and cancellation.</p></div>
+                <button type="button" onclick="verifyMerkleChainUI()" class="btn btn-success btn-sm">Verify Integrity</button>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="flex items-center gap-1.5 text-[10px] text-slate-400">
-                  <input type="checkbox" id="optInSheetsMirror" class="accent-amber-400" />
-                  <span>Opt-in Google Sheets KPI Mirror (readable summary)</span>
-                </label>
-                <button type="button" onclick="dispatchGmailSmtpBackup()" class="py-1 px-3 rounded bg-emerald-500 text-slate-950 font-extrabold cursor-pointer">
-                  Send .algobook to My Gmail
-                </button>
+              <div id="merkleVerifyBanner" class="notice num" style="margin-bottom:12px;">Click Verify Integrity to validate every block.</div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Timestamp (UTC)</th><th>Action</th><th>Entity</th><th>Verification Hash</th></tr></thead><tbody id="auditTrailBody"></tbody></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: FINANCIAL REPORTS -->
+        <section id="view-reports" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Financial Statements</h2><p class="card-subtitle">Live double-entry Trial Balance, Profit &amp; Loss, Balance Sheet, and PDC Register.</p></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" onclick="renderReports('tb')" class="btn btn-sm btn-primary">Trial Balance</button>
+                <button type="button" onclick="renderReports('pnl')" class="btn btn-sm">P&amp;L &amp; Summary</button>
+                <button type="button" onclick="renderReports('pdc')" class="btn btn-sm">PDC Register</button>
               </div>
             </div>
+            <div id="reportContainer"></div>
           </div>
+        </section>
 
-          <!-- Google OAuth2 Least-Privilege Connector -->
-          <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="font-bold text-white">3. 1-Click Google OAuth2 (Least-Privilege <code class="text-brand-cyan">gmail.insert</code> + <code class="text-emerald-400">drive.file</code>)</div>
-              <button type="button" onclick="generateGoogleOAuthLink()" class="px-2.5 py-1 rounded border border-cyan-500/40 text-brand-cyan font-bold cursor-pointer">
-                Build Google OAuth2 URL
-              </button>
+        <!-- VIEW 7: WHATSAPP REMINDERS -->
+        <section id="view-whatsapp" class="view-section hidden">
+          <div class="card">
+            <div class="card-header"><div><h2 class="card-title">WhatsApp Payment &amp; Balance Confirmation</h2><p class="card-subtitle">Send polite overdue reminders with your UPI ID included.</p></div></div>
+            <div class="form-row-3" style="margin-bottom:14px;">
+              <div><label class="field-label">Customer Ledger</label><select id="waPartySelect" onchange="previewWhatsAppReminder()"></select></div>
+              <div><label class="field-label">Language</label><select id="waLangSelect" onchange="previewWhatsAppReminder()"><option value="gu">Gujarati</option><option value="hi">Hindi / Hinglish</option><option value="en">Formal English</option></select></div>
+              <div><label class="field-label">Your Merchant UPI ID</label><input type="text" id="waUpiInput" placeholder="yourbusiness@upi" oninput="previewWhatsAppReminder()" class="num" /></div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="text" id="googleClientId" placeholder="Google Cloud OAuth Client ID (xxx.apps.googleusercontent.com)" class="rounded px-2.5 py-1 bg-slate-950 border border-slate-700 text-white mono-nums text-[11px]" />
-              <input type="password" id="googleAccessToken" placeholder="OAuth2 Access Token (for Drive / Gmail API backup)" class="rounded px-2.5 py-1 bg-slate-950 border border-slate-700 text-white mono-nums text-[11px]" />
-            </div>
-            <div class="flex gap-2">
-              <button type="button" onclick="uploadToGoogleDriveVault()" class="px-3 py-1 rounded bg-slate-800 border border-slate-600 text-white font-bold cursor-pointer">Upload Encrypted Backup to My Drive</button>
+            <div class="notice notice-success">
+              <pre id="waMessagePreview" style="white-space:pre-wrap;font-family:inherit;margin:0 0 10px;"></pre>
+              <button type="button" onclick="copyWhatsAppMessage()" class="btn btn-success btn-sm">Copy Message Text</button>
             </div>
           </div>
+        </section>
 
-          <div id="vaultStatusBanner" class="hidden p-3 rounded-lg bg-slate-950 border border-cyan-500/40 text-xs mono-nums"></div>
-        </div>
-      </div>
+        <!-- VIEW 8: IMPORT & ENCRYPTED BACKUPS -->
+        <section id="view-backup-import" class="view-section hidden">
+          <div class="card">
+            <div class="subtabs">
+              <button type="button" data-btab="vault" onclick="switchBackupTab('vault')" class="subtab-btn active">Encrypted Gmail &amp; Google Drive Backups</button>
+              <button type="button" data-btab="import" onclick="switchBackupTab('import')" class="subtab-btn">Import Data (Tally, Vyapar, Zoho, Excel)</button>
+            </div>
 
-      <!-- VIEW 3B: LIVE GSP e-INVOICE SANDBOX & ALGOBRIDGE AGENT -->
-      <div id="view-einvoice" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div>
-            <h2 class="text-sm font-extrabold text-white">Live GSP / NIC IRP e-Invoice (IRN + Signed QR) &amp; E-Way Bill Sandbox</h2>
-            <p class="text-[11px] text-slate-400">Generates deterministic 64-char SHA-256 IRN, signed QR payload, and automatic 12-digit e-Way Bill (&gt; ₹50,000) sealed into Merkle Audit Log.</p>
-          </div>
-          <form onsubmit="generateEInvoiceUI(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Seller GSTIN *</label>
-              <input type="text" id="einvSeller" maxlength="15" value="24AABCA1234F1Z5" required class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
+            <div id="btab-vault" class="btab-pane" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="notice notice-info">All backups are encrypted in your browser with AES-256-GCM before upload. Only your passphrase can unlock them.</div>
+              <div class="form-row-2" style="align-items:end;">
+                <div><label class="field-label">Master Backup Passphrase (Never Sent to Server)</label><input type="password" id="vaultPassphrase" placeholder="Minimum 6+ characters" class="num" /></div>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" onclick="downloadEncryptedAlgobook()" class="btn btn-primary" style="flex:1;">Download Encrypted File</button>
+                  <label class="btn" style="flex:1;justify-content:center;">Restore Backup File<input type="file" accept=".algobook" onchange="restoreFromAlgobookFile(event)" class="hidden" /></label>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="card" style="background:var(--bg-subtle);">
+                  <h3 class="card-title" style="margin-bottom:6px;">Cloud Anywhere Sync</h3>
+                  <p class="card-subtitle" style="margin-bottom:10px;">Sync encrypted company books across laptops and mobile devices.</p>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" onclick="pushVaultToCloud()" class="btn btn-sm btn-primary" style="flex:1;">Push to Cloud</button>
+                    <button type="button" onclick="pullVaultFromCloud()" class="btn btn-sm" style="flex:1;">Pull &amp; Decrypt</button>
+                  </div>
+                </div>
+                <div class="card" style="background:var(--bg-subtle);">
+                  <h3 class="card-title" style="margin-bottom:6px;">Own Gmail Backup (15GB Free)</h3>
+                  <div class="form-row-2" style="margin-bottom:8px;">
+                    <input type="email" id="vaultGmailEmail" placeholder="yourname@gmail.com" />
+                    <input type="password" id="vaultGmailAppPass" placeholder="Google App Password" />
+                  </div>
+                  <button type="button" onclick="dispatchGmailSmtpBackup()" class="btn btn-sm btn-success" style="width:100%;">Email Encrypted Backup to Myself</button>
+                </div>
+              </div>
+              <details style="font-size:12px;color:var(--text-secondary);">
+                <summary style="cursor:pointer;font-weight:600;">Optional: Google Workspace OAuth2 (Drive &amp; Sheets)</summary>
+                <div class="form-row-2" style="margin-top:10px;">
+                  <input type="text" id="googleClientId" placeholder="Google OAuth Client ID" class="num" />
+                  <input type="password" id="googleAccessToken" placeholder="OAuth2 Access Token" class="num" />
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px;">
+                  <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="optInSheetsMirror" style="width:auto;" /> Sync trial summary to Google Sheets</label>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" onclick="generateGoogleOAuthLink()" class="btn btn-sm">Connect Google</button>
+                    <button type="button" onclick="uploadToGoogleDriveVault()" class="btn btn-sm btn-primary">Upload to Google Drive</button>
+                  </div>
+                </div>
+              </details>
+              <div id="vaultStatusBanner" class="hidden notice num"></div>
             </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Buyer GSTIN *</label>
-              <input type="text" id="einvBuyer" maxlength="15" value="24AABCM7721Q1Z9" required class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Invoice No *</label>
-              <input type="text" id="einvDocNo" value="INV/26-27/101" required class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">HSN (4/6/8 digits) *</label>
-              <input type="text" id="einvHsn" value="5407" maxlength="8" required class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Taxable Value (₹) *</label>
-              <input type="number" step="0.01" id="einvTaxable" value="250000.00" required class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">GST % &amp; Generate</label>
-              <div class="flex gap-2">
-                <select id="einvRate" class="rounded px-2 py-1.5 bg-slate-950 border border-slate-700 text-white">
-                  <option value="5" selected>5%</option>
-                  <option value="12">12%</option>
-                  <option value="18">18%</option>
+
+            <div id="btab-import" class="btab-pane hidden" style="display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <select id="migrateSourceHint" style="width:240px;">
+                  <option value="">Auto-Detect Software Format</option>
+                  <option value="TALLY_XML">Tally.ERP 9 / TallyPrime XML</option>
+                  <option value="VYAPAR_MYBILLBOOK">Vyapar / MyBillBook</option>
+                  <option value="ZOHO_BOOKS">Zoho Books CSV</option>
+                  <option value="BUSY_EXCEL_CSV">Busy Accounting</option>
+                  <option value="MARG_ERP">Marg ERP</option>
+                  <option value="QUICKBOOKS_IIF">QuickBooks .IIF</option>
+                  <option value="BANK_STATEMENT">Bank Statement CSV/XLSX</option>
                 </select>
-                <button type="submit" class="flex-1 px-3 py-1.5 rounded bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold cursor-pointer">Generate IRN</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" onclick="loadSampleTallyXML()" class="btn btn-sm">Tally XML Template</button>
+                  <button type="button" onclick="loadSampleVyaparZohoCSV()" class="btn btn-sm">Vyapar CSV Template</button>
+                  <label class="btn btn-sm btn-primary">Upload .XML / .XLSX / .CSV<input type="file" accept=".xml,.xlsx,.csv,.iif,.json,.txt" onchange="handleUniversalFileUpload(event)" class="hidden" /></label>
+                </div>
               </div>
+              <textarea id="tallyXmlInput" rows="7" class="num" placeholder="Paste exported XML/CSV/IIF text or upload an Excel file above..."></textarea>
+              <div style="display:flex;gap:8px;">
+                <button type="button" onclick="previewUniversalMigrationUI()" class="btn">1. Preview Format</button>
+                <button type="button" onclick="commitUniversalMigrationUI()" class="btn btn-success">2. Import &amp; Verify Parity</button>
+              </div>
+              <div id="tallyImportResult" class="hidden notice"></div>
             </div>
+          </div>
+        </section>
+
+        <!-- VIEW 9: SETTINGS & LICENSING -->
+        <section id="view-settings-billing" class="view-section hidden">
+          <div class="card">
+            <div class="subtabs">
+              <button type="button" data-stab="billing" onclick="switchSettingsTab('billing')" class="subtab-btn active">Plans, UPI Checkout &amp; License</button>
+              <button type="button" data-stab="company" onclick="switchSettingsTab('company')" class="subtab-btn">Company Profile &amp; UPI QR</button>
+            </div>
+
+            <!-- Billing & Annual License Tab -->
+            <div id="stab-billing" class="stab-pane" style="display:flex;flex-direction:column;gap:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div id="billingActiveCard" class="notice num" style="flex:1;"></div>
+                <button type="button" onclick="refreshBillingStatusUI()" class="btn btn-sm">Check Activation Status</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <label class="field-label" style="margin:0;">CA Partner Referral Code (Optional):</label>
+                <input type="text" id="billingCaCode" placeholder="e.g. ca_mehta_shah" class="num" style="width:220px;" />
+              </div>
+              <div id="billingPlansGrid" class="plans-grid"></div>
+
+              <div id="activeOrderBox" class="hidden card" style="background:var(--bg-subtle);display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;">
+                <div style="text-align:center;">
+                  <canvas id="orderQrCanvas" style="background:#FFFFFF;border:1px solid var(--border);border-radius:6px;"></canvas>
+                  <div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;">Scan with any UPI app</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <div id="orderDetailsText" class="num" style="font-size:12px;"></div>
+                  <form onsubmit="submitOrderUtrUI(event)" style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <input type="text" id="utrInput" required placeholder="Enter 12-digit UTR / Ref No" class="num" style="flex:1;min-width:180px;" />
+                    <input type="text" id="payerUpiInput" placeholder="Your UPI ID (optional)" style="width:170px;" />
+                    <button type="submit" class="btn btn-success">Submit Payment UTR</button>
+                  </form>
+                </div>
+              </div>
+              <div id="billingFeedback" class="hidden notice"></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Order ID</th><th>Plan</th><th>Amount</th><th>UTR Ref</th><th class="text-right">Status</th></tr></thead><tbody id="billingOrdersBody"></tbody></table></div>
+            </div>
+
+            <!-- Company & Invoice Settings Tab -->
+            <div id="stab-company" class="stab-pane hidden">
+              <form id="settingsForm" onsubmit="saveBusinessSettingsUI(event)" class="form-grid">
+                <div><label class="field-label">Legal Business Name *</label><input type="text" id="cfgBizName" required /></div>
+                <div><label class="field-label">GSTIN (15-Character)</label><input type="text" id="cfgGstin" maxlength="15" class="num" placeholder="24AABCA1234F1Z5" /></div>
+                <div><label class="field-label">Invoice Prefix</label><input type="text" id="cfgInvPrefix" value="INV/26-27/" class="num" /></div>
+                <div><label class="field-label">Your Merchant UPI ID (for Invoice QR)</label><input type="text" id="cfgUpiVpa" class="num" placeholder="yourbusiness@okaxis" /></div>
+                <div><label class="field-label">Bank Name</label><input type="text" id="cfgBankName" placeholder="HDFC Bank" /></div>
+                <div><label class="field-label">Account Number</label><input type="text" id="cfgBankAc" class="num" placeholder="Account Number" /></div>
+                <div><label class="field-label">IFSC Code</label><input type="text" id="cfgBankIfsc" class="num" placeholder="HDFC0000123" /></div>
+                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Company Settings</button></div>
+              </form>
+              <div id="settingsFeedback" class="hidden notice" style="margin-top:12px;"></div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- QUIET KEYBOARD STATUS FOOTER -->
+    <footer class="app-footer">
+      <div>Shortcuts: F3 Company · F4–F9 Vouchers · Alt+C Master · Alt+G Jump · Ctrl+A Save · Ctrl+L Lock</div>
+      <div>Algorise BooksOS Commercial Edition</div>
+    </footer>
+  </div>
+
+  <!-- MODAL 1: ONBOARDING / SIGN-IN SPLIT CARD (modern-web-guidance compliant) -->
+  <dialog id="authDialog" class="erp-dialog wide-dialog" closedby="any" aria-labelledby="authDialogHeading">
+    <div class="auth-split">
+      <div class="auth-aside">
+        <div>
+          <div style="font-size:16px;font-weight:700;color:#FFFFFF;margin-bottom:8px;">Algorise BooksOS</div>
+          <p style="font-size:12px;color:#94A3B8;margin:0 0 18px;">Commercial GST billing, inventory, and Tally-speed accounting built for privacy.</p>
+          <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;font-size:12px;">
+            <li>✓ Stock/HSN invoicing &amp; A4 Tax Invoice PDF with UPI QR</li>
+            <li>✓ Import Tally XML, Vyapar, Zoho, Busy, Marg &amp; Excel</li>
+            <li>✓ Encrypted backups to your own Gmail &amp; Google Drive</li>
+          </ul>
+        </div>
+        <div style="font-size:11px;color:#64748B;">14-day full free trial · No card required</div>
+      </div>
+
+      <div style="padding:20px 22px;background:var(--bg-surface);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+          <h1 id="authDialogHeading" class="dialog-title" style="font-size:16px;">Business Account</h1>
+          <form method="dialog" style="margin:0;">
+            <button type="submit" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
           </form>
-          <div id="einvoiceResultBox" class="hidden p-3 rounded-lg bg-slate-950 border border-emerald-500/40 mono-nums space-y-1"></div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-                <tr><th class="py-1.5 pr-3">Doc No</th><th class="py-1.5 pr-3">Buyer GSTIN</th><th class="py-1.5 pr-3">IRN</th><th class="py-1.5 pr-3">E-Way Bill</th><th class="py-1.5 pr-3 text-right">Value</th><th class="py-1.5 text-right">Action</th></tr>
-              </thead>
-              <tbody id="einvoicesListBody" class="divide-y divide-slate-800 mono-nums"></tbody>
-            </table>
-          </div>
         </div>
 
-        <div class="panel-glass rounded-xl p-3.5 space-y-2">
-          <div class="flex items-center justify-between">
-            <div class="font-extrabold text-white">AlgoBridge — Tally Port 9000 Agent Probe</div>
-            <button type="button" onclick="probeLocalAlgoBridge()" class="px-2.5 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-brand-cyan font-bold cursor-pointer">Probe (:9095)</button>
-          </div>
-          <div id="bridgeProbeResult" class="mono-nums text-[11px] text-slate-300 p-2.5 rounded bg-slate-950 border border-slate-800">
-            python algorise-accounting/algobridge/algobridge_agent.py --mock-tally --cloud-url http://127.0.0.1:8000/api/v1/accounting/bridge/sync
-          </div>
+        <div style="display:flex;gap:6px;margin-bottom:14px;">
+          <button type="button" id="tabRegBtn" onclick="toggleAuthTab('register')" class="btn btn-primary" style="flex:1;">Start 14-Day Free Trial</button>
+          <button type="button" id="tabLoginBtn" onclick="toggleAuthTab('login')" class="btn" style="flex:1;">Sign In</button>
         </div>
-      </div>
 
-      <!-- VIEW 4: FUZZY GSTR-2B / IMS -->
-      <div id="view-gst-2b" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-extrabold text-white">Fuzzy GSTR-2B &amp; IMS Reconciliation Engine</h2>
-              <p class="text-[11px] text-slate-400">Auto-matches <code class="text-brand-cyan">INV/26-27/0045</code> against <code class="text-emerald-400">45</code> &amp; ₹2 rounding differences.</p>
-            </div>
-            <button type="button" onclick="runDemoGstr2bReconciliation()" class="px-3 py-1.5 rounded bg-brand-cyan text-slate-950 font-extrabold cursor-pointer">Run Match</button>
+        <form id="registerForm" onsubmit="submitRegisterWorkspace(event)" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="form-row-2">
+            <div><label class="field-label">Business Name *</label><input type="text" id="regBizName" required autofocus placeholder="e.g. Patel Silk Mills" /></div>
+            <div><label class="field-label">Your Name</label><input type="text" id="regOwnerName" placeholder="e.g. Ramesh Patel" /></div>
           </div>
-          <div id="gstr2bSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-                <tr><th class="py-1.5 pr-3">Status</th><th class="py-1.5 pr-3">Supplier GSTIN</th><th class="py-1.5 pr-3">Books Inv</th><th class="py-1.5 pr-3">2B Inv</th><th class="py-1.5 pr-3">IMS</th><th class="py-1.5 text-right">Notes</th></tr>
-              </thead>
-              <tbody id="gstr2bBody" class="divide-y divide-slate-800 mono-nums"></tbody>
-            </table>
+          <div class="form-row-2">
+            <div><label class="field-label">Work Email *</label><input type="email" id="regEmail" required placeholder="accounts@yourfirm.com" /></div>
+            <div><label class="field-label">Phone / WhatsApp</label><input type="text" id="regPhone" placeholder="+91 98..." /></div>
           </div>
+          <div class="form-row-2">
+            <div><label class="field-label">GSTIN (Optional)</label><input type="text" id="regGstin" maxlength="15" class="num" placeholder="24AABCA1234F1Z5" /></div>
+            <div><label class="field-label">4+ Digit Security PIN *</label><input type="password" id="regPin" required minlength="4" class="num" placeholder="Choose a PIN" /></div>
+          </div>
+          <div><label class="field-label">CA Partner Referral Code (Optional)</label><input type="text" id="regCaCode" class="num" placeholder="Optional CA firm code" /></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;padding:9px;margin-top:4px;">Create Business Account</button>
+        </form>
+
+        <form id="loginForm" onsubmit="submitLoginWorkspace(event)" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+          <div><label class="field-label">Registered Email *</label><input type="email" id="loginEmail" required /></div>
+          <div><label class="field-label">Security PIN *</label><input type="password" id="loginPin" required class="num" /></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;padding:9px;">Sign In to BooksOS</button>
+        </form>
+
+        <div id="authFeedback" class="hidden notice" style="margin-top:10px;"></div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+          <button type="button" onclick="enterSandboxMode()" class="btn btn-ghost btn-sm" style="color:var(--brand);padding-left:0;">Explore Interactive Sample Company →</button>
+          <button type="button" onclick="signOutWorkspace()" class="btn btn-ghost btn-sm" style="color:var(--danger);">Sign Out</button>
         </div>
-      </div>
-
-      <!-- VIEW 5: SECTION 43B(h) RADAR -->
-      <div id="view-msme-43bh" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div>
-            <h2 class="text-sm font-extrabold text-white">Section 43B(h) MSME 15 / 45-Day Tax Disallowance Radar</h2>
-            <p class="text-[11px] text-slate-400">Overrides 60/90-day contracts to the legal 45-day ceiling (15 days without written agreement).</p>
-          </div>
-          <div id="msmeSummaryGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-                <tr><th class="py-1.5 pr-3">Supplier</th><th class="py-1.5 pr-3">Ref</th><th class="py-1.5 pr-3">Bill Date</th><th class="py-1.5 pr-3">Stat Due</th><th class="py-1.5 pr-3 text-right">Left</th><th class="py-1.5 pr-3 text-right">Amount</th><th class="py-1.5 text-right">Risk</th></tr>
-              </thead>
-              <tbody id="msme43bhBody" class="divide-y divide-slate-800 mono-nums"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- VIEW 6: FINANCIAL REPORTS -->
-      <div id="view-reports" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-extrabold text-white">Live Financial Statements (Double-Entry)</h2>
-            <div class="flex gap-1.5">
-              <button type="button" onclick="renderReports('tb')" class="px-2.5 py-1 rounded border border-cyan-500/40 text-brand-cyan font-bold cursor-pointer">Trial Balance</button>
-              <button type="button" onclick="renderReports('pnl')" class="px-2.5 py-1 rounded border border-slate-700 font-bold cursor-pointer">P&amp;L + Balance Sheet</button>
-              <button type="button" onclick="renderReports('pdc')" class="px-2.5 py-1 rounded border border-slate-700 font-bold cursor-pointer">PDC Register</button>
-            </div>
-          </div>
-          <div id="reportContainer" class="overflow-x-auto"></div>
-        </div>
-      </div>
-
-      <!-- VIEW 7: WHATSAPP RECOVERY -->
-      <div id="view-whatsapp" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <h2 class="text-sm font-extrabold text-white">WhatsApp Receivables &amp; Audit Confirmation Desk</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Debtor Party</label>
-              <select id="waPartySelect" onchange="previewWhatsAppReminder()" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white"></select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Language</label>
-              <select id="waLangSelect" onchange="previewWhatsAppReminder()" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white">
-                <option value="gu">Surati Gujarati</option>
-                <option value="hi">Hinglish / Hindi</option>
-                <option value="en">Formal English</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Your UPI ID (Optional)</label>
-              <input type="text" id="waUpiInput" placeholder="yourfirm@upi" oninput="previewWhatsAppReminder()" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white" />
-            </div>
-          </div>
-          <div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-2">
-            <pre id="waMessagePreview" class="whitespace-pre-wrap text-xs text-slate-200 font-sans"></pre>
-            <button type="button" onclick="copyWhatsAppMessage()" class="px-3 py-1 rounded bg-emerald-500 text-slate-950 font-extrabold cursor-pointer">Copy Text</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- VIEW 8: MCA RULE 11(g) MERKLE EDIT LOG -->
-      <div id="view-audit-trail" class="view-section hidden space-y-3">
-        <div class="panel-glass rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-extrabold text-white">MCA Rule 11(g) Immutable SHA-256 Merkle Edit Log</h2>
-              <p class="text-[11px] text-slate-400">Non-disableable cryptographic audit chain on every create, alter, cancel &amp; IRN.</p>
-            </div>
-            <button type="button" onclick="verifyMerkleChainUI()" class="px-3 py-1.5 rounded bg-emerald-500 text-slate-950 font-extrabold cursor-pointer">Verify Merkle Chain</button>
-          </div>
-          <div id="merkleVerifyBanner" class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 mono-nums"></div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
-                <tr><th class="py-1.5 pr-3">#</th><th class="py-1.5 pr-3">UTC Time</th><th class="py-1.5 pr-3">Action</th><th class="py-1.5 pr-3">Entity</th><th class="py-1.5 pr-3">SHA-256 Block Hash</th></tr>
-              </thead>
-              <tbody id="auditTrailBody" class="divide-y divide-slate-800 mono-nums"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-    </section>
-  </main>
-
-  <!-- DOCKED NON-OVERLAPPING BOTTOM TALLY SHORTCUT BAR -->
-  <footer class="tally-header-bar flex-none border-t border-cyan-500/20 bg-slate-950 px-3 py-1.5 text-[10px] mono-nums">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="focusDateField()" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F2</span> Date</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('CONTRA')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F4</span> Contra</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('PAYMENT')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F5</span> Pay</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('RECEIPT')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F6</span> Recpt</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('JOURNAL')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F7</span> Jrnl</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('SALES')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F8</span> Sales</button>
-        <button type="button" onclick="switchView('voucher'); setVoucherType('PURCHASE')" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">F9</span> Purch</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="openMasterModal()" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">Alt+C</span> Master</button>
-        <button type="button" onclick="openGoToPalette()" class="hover:text-brand-cyan cursor-pointer"><span class="kbd-pill">Alt+G</span> Go To</button>
-        <button type="button" onclick="lockVaultPrivacyScreen()" class="hover:text-rose-400 cursor-pointer"><span class="kbd-pill">Ctrl+L</span> Lock</button>
-        <button type="button" onclick="document.getElementById('voucherForm').requestSubmit()" class="hover:text-emerald-400 cursor-pointer"><span class="kbd-pill">Ctrl+A</span> Accept</button>
-        <button type="button" onclick="handleEscapeNav()" class="hover:text-amber-400 cursor-pointer"><span class="kbd-pill">Esc</span> Back</button>
       </div>
     </div>
-  </footer>
+  </dialog>
 
-  <!-- NATIVE DIALOG: ALT+C INLINE MASTER -->
-  <dialog id="masterDialog" class="books-dialog">
-    <form method="dialog" onsubmit="submitMasterDialog(event)" class="p-4 space-y-3">
-      <div class="flex items-center justify-between border-b border-slate-700/60 pb-2">
-        <h3 class="text-sm font-extrabold">Create Ledger Master <span class="kbd-pill ml-1">Alt+C</span></h3>
-        <button type="button" onclick="document.getElementById('masterDialog').close()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+  <!-- MODAL 2: COMPANY BRANCH SWITCHER (F3) -->
+  <dialog id="branchDialog" class="erp-dialog" closedby="any" aria-labelledby="branchDialogHeading">
+    <div class="dialog-head">
+      <h1 id="branchDialogHeading" class="dialog-title">Switch or Add GSTIN Company</h1>
+      <form method="dialog" style="margin:0;">
+        <button type="submit" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
+      </form>
+    </div>
+    <div class="dialog-body" style="display:flex;flex-direction:column;gap:14px;">
+      <div id="brListBox" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;"></div>
+      <form onsubmit="submitNewBranch(event)" style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-weight:600;font-size:12px;">Add New Branch / GSTIN Workspace</div>
+        <div class="form-row-2">
+          <input type="text" id="brName" required autofocus placeholder="Branch Name" />
+          <input type="text" id="brGstin" maxlength="15" class="num" placeholder="Branch GSTIN" />
+        </div>
+        <button type="submit" class="btn btn-success">Add GSTIN Company</button>
+      </form>
+      <div id="branchFeedback" class="hidden notice"></div>
+    </div>
+  </dialog>
+
+  <!-- MODAL 3: LEDGER MASTER (Alt+C) -->
+  <dialog id="masterDialog" class="erp-dialog" closedby="any" aria-labelledby="masterDialogHeading">
+    <div class="dialog-head">
+      <h1 id="masterDialogHeading" class="dialog-title">New Ledger Account (Alt+C)</h1>
+      <form method="dialog" style="margin:0;">
+        <button type="submit" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
+      </form>
+    </div>
+    <form onsubmit="submitMasterDialog(event)" class="dialog-body" style="display:flex;flex-direction:column;gap:12px;margin:0;">
+      <div><label class="field-label">Account / Party Name *</label><input type="text" id="mName" required autofocus placeholder="e.g. Arvind Fabrics Surat" /></div>
+      <div class="form-row-2">
+        <div><label class="field-label">Account Group</label><select id="mGroup"><option value="Sundry Debtors">Sundry Debtors (Customer)</option><option value="Sundry Creditors">Sundry Creditors (Supplier)</option><option value="Bank Accounts">Bank Accounts</option><option value="Cash-in-Hand">Cash-in-Hand</option><option value="Sales Accounts">Sales Accounts</option><option value="Purchase Accounts">Purchase Accounts</option><option value="Direct Expenses">Direct Expenses</option><option value="Indirect Expenses">Indirect Expenses</option><option value="Duties & Taxes">Duties &amp; Taxes</option><option value="Capital Account">Capital Account</option></select></div>
+        <div><label class="field-label">GSTIN (Optional)</label><input type="text" id="mGstin" maxlength="15" class="num" placeholder="24AABCN1234F1Z2" /></div>
       </div>
-      <div class="space-y-2.5 text-xs">
-        <div>
-          <label class="block font-bold mb-0.5">Ledger Name *</label>
-          <input type="text" id="mName" required placeholder="e.g. Navkar Dyeing Mills" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white" />
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block font-bold mb-0.5">Under Group</label>
-            <select id="mGroup" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white">
-              <option value="Sundry Debtors">Sundry Debtors</option>
-              <option value="Sundry Creditors">Sundry Creditors</option>
-              <option value="Bank Accounts">Bank Accounts</option>
-              <option value="Cash-in-Hand">Cash-in-Hand</option>
-              <option value="Sales Accounts">Sales Accounts</option>
-              <option value="Purchase Accounts">Purchase Accounts</option>
-              <option value="Direct Expenses">Direct Expenses</option>
-              <option value="Indirect Expenses">Indirect Expenses</option>
-              <option value="Duties & Taxes">Duties &amp; Taxes</option>
-              <option value="Capital Account">Capital Account</option>
-            </select>
-          </div>
-          <div>
-            <label class="block font-bold mb-0.5">GSTIN (Optional)</label>
-            <input type="text" id="mGstin" maxlength="15" placeholder="24AABCN1234F1Z2" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-          </div>
-        </div>
-        <div class="grid grid-cols-3 gap-2.5">
-          <div>
-            <label class="block font-bold mb-0.5">MSME (43Bh)</label>
-            <select id="mMsme" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white">
-              <option value="NONE">None</option>
-              <option value="MICRO">Micro</option>
-              <option value="SMALL">Small</option>
-            </select>
-          </div>
-          <div>
-            <label class="block font-bold mb-0.5">Opening (₹)</label>
-            <input type="number" step="0.01" min="0" id="mOpening" value="0.00" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 mono-nums text-white" />
-          </div>
-          <div>
-            <label class="block font-bold mb-0.5">Dr / Cr</label>
-            <select id="mDrCr" class="w-full rounded px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-white">
-              <option value="DR">Dr</option>
-              <option value="CR">Cr</option>
-            </select>
-          </div>
-        </div>
+      <div class="form-row-3">
+        <div><label class="field-label">MSME Status</label><select id="mMsme"><option value="NONE">Regular</option><option value="MICRO">Micro Enterprise</option><option value="SMALL">Small Enterprise</option></select></div>
+        <div><label class="field-label">Opening Bal (₹)</label><input type="number" step="0.01" min="0" id="mOpening" value="0.00" class="num" /></div>
+        <div><label class="field-label">Type</label><select id="mDrCr"><option value="DR">Debit (Dr)</option><option value="CR">Credit (Cr)</option></select></div>
       </div>
-      <div class="flex justify-end gap-2 pt-1">
-        <button type="button" onclick="document.getElementById('masterDialog').close()" class="px-3 py-1.5 rounded border border-slate-700 font-bold cursor-pointer">Cancel</button>
-        <button type="submit" class="px-3.5 py-1.5 rounded bg-brand-cyan text-slate-950 font-extrabold cursor-pointer">Save Master</button>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button type="button" data-close-dialog="masterDialog" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Ledger</button>
       </div>
     </form>
   </dialog>
 
-  <!-- NATIVE DIALOG: ALT+G GO TO PALETTE -->
-  <dialog id="goToDialog" class="books-dialog">
-    <div class="p-3.5 space-y-2.5">
-      <div class="flex items-center gap-2 border-b border-slate-700/60 pb-2">
-        <span class="text-brand-cyan font-bold">⚡</span>
-        <input type="text" id="goToSearchInput" oninput="filterGoToCommands()" placeholder="Jump anywhere (Vouchers, Migrator, Gmail Vault, GSTR-2B, 43B(h))..." class="w-full bg-transparent text-xs focus:outline-none text-white" />
-        <span class="kbd-pill">Esc</span>
-      </div>
-      <div id="goToResultsList" class="max-h-64 overflow-y-auto space-y-1 text-xs"></div>
+  <!-- MODAL 4: PRINTABLE TAX INVOICE / KHATA SHEET -->
+  <dialog id="printSheetDialog" class="erp-dialog wide-dialog" closedby="any" aria-labelledby="printDialogHeading">
+    <div class="dialog-head no-print">
+      <h1 id="printDialogHeading" class="dialog-title">Print / Save as PDF Preview</h1>
+      <form method="dialog" style="display:flex;gap:8px;align-items:center;margin:0;">
+        <button type="button" onclick="window.print()" autofocus class="btn btn-success btn-sm">Print / Save PDF</button>
+        <button type="submit" value="close" class="btn btn-sm" aria-label="Close">Close</button>
+      </form>
+    </div>
+    <div id="printSheetContent" class="dialog-scroll-body"></div>
+  </dialog>
+
+  <!-- MODAL 5: COMMAND JUMP PALETTE (Alt+G) -->
+  <dialog id="goToDialog" class="erp-dialog" closedby="any" aria-labelledby="goToLabel">
+    <div class="dialog-head" style="padding:10px 14px;">
+      <h1 id="goToLabel" class="dialog-title" style="font-size:13px;">Quick Command Jump</h1>
+      <form method="dialog" style="margin:0;">
+        <button type="submit" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
+      </form>
+    </div>
+    <div class="dialog-body" style="padding:12px;">
+      <input type="search" id="goToSearchInput" autofocus oninput="filterGoToCommands()" placeholder="Jump anywhere (Invoices, Stock, Party Khata, Backups, Plans)..." style="margin-bottom:8px;" />
+      <div id="goToResultsList" style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
     </div>
   </dialog>
 
-  <!-- NATIVE DIALOG: CTRL+L ZERO-LEAK PRIVACY LOCK -->
-  <dialog id="privacyLockDialog" class="books-dialog">
-    <form method="dialog" onsubmit="unlockVaultPrivacyScreen(event)" class="p-5 space-y-3 text-center">
-      <div class="text-2xl">🔒</div>
-      <h3 class="text-sm font-extrabold">BooksOS Privacy Lock Active</h3>
-      <p class="text-[11px] text-slate-400">Screen blanked to prevent shoulder-surfing or shop-counter data leaks.</p>
-      <input type="password" id="unlockPinInput" placeholder="Press Enter or enter Vault Passphrase to resume" class="w-full rounded px-3 py-2 bg-slate-950 border border-slate-700 text-white text-center mono-nums" />
-      <button type="submit" class="w-full py-2 rounded-lg bg-brand-cyan text-slate-950 font-extrabold cursor-pointer">Unlock Workspace</button>
+  <!-- MODAL 6: PRIVACY LOCK (Ctrl+L) -->
+  <dialog id="privacyLockDialog" class="erp-dialog" closedby="none" aria-labelledby="lockHeading">
+    <form method="dialog" onsubmit="unlockVaultPrivacyScreen(event)" class="dialog-body" style="text-align:center;display:flex;flex-direction:column;gap:12px;">
+      <h1 id="lockHeading" class="dialog-title">Workspace Privacy Lock Active</h1>
+      <p style="margin:0;color:var(--text-muted);font-size:12px;">Financial balances are hidden to prevent shoulder surfing.</p>
+      <input type="password" id="unlockPinInput" autofocus placeholder="Press Enter to resume" class="num" style="text-align:center;" />
+      <button type="submit" class="btn btn-primary" style="width:100%;">Unlock BooksOS</button>
     </form>
   </dialog>
 
   <script src="/config.js"></script>
+  <script src="/algorise-accounting/qr.js"></script>
+  <script src="/algorise-accounting/invoice-print.js"></script>
   <script src="/algorise-accounting/app.js"></script>
 </body>
 </html>

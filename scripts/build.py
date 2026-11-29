@@ -31,9 +31,12 @@ DIST = ROOT / "dist"
 # Copied verbatim from source.
 SURFACES = [
     "index.html",
+    "marketer.html",
     "guardian.html",
     "guardian_mobile.html",
     "guardian_angel_app.html",
+    "hrms.html",
+    "crm.html",
     "dashboard.html",
     "shruhi.html",
     "techsupport.html",
@@ -44,6 +47,7 @@ SURFACES = [
     "field_pitch.html",
     "security.html",
     "api-docs.html",
+    "assets/algorise-shell.js",
     "algorise-payroll/advance-salaries.html",
     "algorise-payroll/app-settings.html",
     "algorise-payroll/assets/algorise_brand_banner.png",
@@ -161,9 +165,14 @@ SURFACES = [
     "algorise-payroll/users.html",
     "algorise-payroll/warning.html",
     "algorise-accounting/index.html",
+    "algorise-accounting/booksos.css",
     "algorise-accounting/app.js",
+    "algorise-accounting/qr.js",
+    "algorise-accounting/invoice-print.js",
     "algorise-accounting/ca-console.html",
     "algorise-accounting/ca-console.js",
+    "algorise-accounting/billing-admin.html",
+    "algorise-accounting/billing-admin.js",
     "algorise-accounting/docs/ALGORISE_ACCOUNTING_MASTER_BLUEPRINT.md",
     "compare/manychat-alternative.html",
     "compare/wati-alternative.html",
@@ -187,6 +196,9 @@ GENERATED = {
     "cocopeat/index.html": "cocopeat.html",
     "guardian/index.html": "guardian.html",
     "mobile/index.html": "guardian_mobile.html",
+    "marketer/index.html": "marketer.html",
+    "hrms/index.html": "hrms.html",
+    "crm/index.html": "crm.html",
 }
 
 

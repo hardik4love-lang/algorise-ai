@@ -245,3 +245,75 @@ def test_clips_alert_family_and_telemetry_stats(guardian_client):
     assert stats["scams_blocked"] == 1
     assert stats["orders_created"] == 1
     assert stats["events_recorded"] == 1
+
+
+def test_guardian_stripe_webhook_and_meta_sandbox(guardian_client, monkeypatch):
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    # 1. Create pending Stripe order (mock webhook confirmation)
+    order = guardian_client.post(
+        "/api/v1/guardian/orders",
+        json={
+            "plan_tier": "individual",
+            "region": "US",
+            "customer_name": "Stripe Buyer",
+            "customer_email": "stripe@example.com",
+        },
+    ).json()
+    order_id = order["order_id"]
+    lic_key = order["license_key"]
+
+    secret = "demo_stripe_hmac_guardian_123"
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", secret)
+    ts = str(int(time.time()))
+    event_body = json.dumps(
+        {
+            "id": "evt_test_01",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_test_123",
+                    "client_reference_id": order_id,
+                    "payment_status": "paid",
+                    "metadata": {"order_id": order_id, "license_key": lic_key},
+                }
+            },
+        }
+    ).encode("utf-8")
+    sig_hex = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("utf-8") + event_body, hashlib.sha256).hexdigest()
+
+    # Invalid signature must be rejected
+    bad_wh = guardian_client.post(
+        "/api/v1/guardian/stripe/webhook",
+        content=event_body,
+        headers={"Stripe-Signature": f"t={ts},v1=0000deadbeef", "Content-Type": "application/json"},
+    )
+    assert bad_wh.status_code == 400
+
+    # Valid signed webhook auto-activates license
+    ok_wh = guardian_client.post(
+        "/api/v1/guardian/stripe/webhook",
+        content=event_body,
+        headers={"Stripe-Signature": f"t={ts},v1={sig_hex}", "Content-Type": "application/json"},
+    )
+    assert ok_wh.status_code == 200
+    assert ok_wh.json()["activated_license"] == lic_key
+
+    ver = guardian_client.get(f"/api/v1/guardian/orders/{order_id}/verify-session").json()
+    assert ver["paid"] is True
+    assert ver["status"] == "active"
+
+    # 2. Verify Meta webhook sandbox verification endpoint
+    sb_payload = '{"entry":[{"changes":[{"value":{"text":"Price su che? Call 9820011223"}}]}]}'
+    sb_secret = "demo_meta_hmac_secret"
+    sb_sig = "sha256=" + hmac.new(sb_secret.encode("utf-8"), sb_payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    sb_resp = guardian_client.post(
+        "/api/v1/meta/webhook/sandbox-verify",
+        json={"payload": sb_payload, "secret": sb_secret, "provided_signature": sb_sig},
+    )
+    assert sb_resp.status_code == 200
+    assert sb_resp.json()["action"] == "HIDE_AND_ROUTE"
+    assert sb_resp.json()["phone_detected"] is True

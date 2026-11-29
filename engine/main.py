@@ -73,6 +73,8 @@ from engine.whatsapp_webhook import router as whatsapp_webhook_router  # noqa: E
 from engine.distribution_routes import router as distribution_router  # noqa: E402
 from engine.accounting_routes import router as accounting_router  # noqa: E402
 from engine.guardian_routes import router as guardian_router  # noqa: E402
+from engine.hrms_routes import router as hrms_router  # noqa: E402
+from engine.field_crm_routes import router as field_crm_router  # noqa: E402
 settings = get_settings()
 
 # API Key header for dependency injection
@@ -1058,6 +1060,8 @@ app.include_router(whatsapp_webhook_router)
 app.include_router(distribution_router)
 app.include_router(accounting_router)
 app.include_router(guardian_router)
+app.include_router(hrms_router)
+app.include_router(field_crm_router)
 
 # Mount Full Static Web Platform (Frontend, Client Portal, SEO Pages)
 import os

@@ -41,7 +41,7 @@ jobs:
 
     - name: Build the static site
       env:
-        API_BASE_URL: https://algorise-ai-backend.onrender.com
+        API_BASE_URL: https://algorise-ai-backend.onrender.com/api/v1
       run: |
         python scripts/build.py
         test -s dist/app.css || (echo "FATAL: dist/app.css is missing or empty!" && exit 1)

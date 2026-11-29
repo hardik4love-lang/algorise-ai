@@ -270,7 +270,24 @@ class InputValidator:
             value = value[:cls.MAX_STRING_LENGTH]
         return value
 input_validator = InputValidator()
-SECURITY_HEADERS = {'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'X-XSS-Protection': '1; mode=block', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';", 'Permissions-Policy': 'geolocation=(), microphone=(), camera=()', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'}
+SECURITY_HEADERS = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-XSS-Protection': '1; mode=block',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com; "
+        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; "
+        "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com; "
+        "connect-src 'self' https://algorise-ai-backend.onrender.com https://cdn.jsdelivr.net https://api.stripe.com; "
+        "worker-src 'self' blob:; "
+        "media-src 'self' blob:;"
+    ),
+    'Permissions-Policy': 'geolocation=(self), microphone=(self), camera=(self)',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+}
 
 def get_security_headers() -> Dict[str, str]:
     """Get security headers for HTTP responses."""

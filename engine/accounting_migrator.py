@@ -205,26 +205,41 @@ def _parse_quickbooks_iif(text: str) -> Dict[str, Any]:
     ledgers: Dict[str, Dict[str, Any]] = {}
     vouchers: List[Dict[str, Any]] = []
     cur_vch: Optional[Dict[str, Any]] = None
+    hdrs: Dict[str, List[str]] = {
+        "TRNS": ["!TRNS", "TRNSTYPE", "DATE", "ACCNT", "NAME", "AMOUNT"],
+        "SPL": ["!SPL", "TRNSTYPE", "DATE", "ACCNT", "NAME", "AMOUNT"],
+        "ACCNT": ["!ACCNT", "NAME", "ACCNTTYPE"],
+    }
 
     for raw_line in text.splitlines():
-        if not raw_line.strip() or raw_line.startswith("!"):
+        if not raw_line.strip():
             continue
         cols = raw_line.split("\t")
-        rec_type = cols[0].strip().upper()
-        if rec_type == "ACCNT" and len(cols) >= 3:
-            name = cols[1].strip()
-            acc_type = cols[2].strip().upper()
-            grp = "Bank Accounts" if "BANK" in acc_type else "Sundry Debtors" if "AR" in acc_type else "Sundry Creditors" if "AP" in acc_type else "Indirect Expenses"
-            ledgers[name] = {"name": name, "parent_group": grp, "gstin": "", "opening_balance": "0.00", "opening_dr_cr": "DR"}
-        elif rec_type == "TRNS" and len(cols) >= 6:
-            v_type = "SALES" if "INVOICE" in cols[2].upper() else "PAYMENT" if "CHECK" in cols[2].upper() else "JOURNAL"
-            dt = _normalize_any_date(cols[3])
-            acc = cols[4].strip() or "Cash"
-            amt = to_decimal(cols[6] if len(cols) > 6 else cols[5])
+        head = cols[0].strip().upper()
+        if head.startswith("!"):
+            key = head[1:]
+            if key in hdrs:
+                hdrs[key] = [c.strip().upper() for c in cols]
+            continue
+
+        row_hdr = hdrs.get(head, [])
+        row_map = {row_hdr[i]: cols[i].strip() for i in range(min(len(row_hdr), len(cols)))}
+        if head == "ACCNT":
+            name = row_map.get("NAME") or (cols[1].strip() if len(cols) > 1 else "")
+            acc_type = (row_map.get("ACCNTTYPE") or (cols[2].strip() if len(cols) > 2 else "")).upper()
+            if name:
+                grp = "Bank Accounts" if "BANK" in acc_type else "Sundry Debtors" if "AR" in acc_type else "Sundry Creditors" if "AP" in acc_type else "Indirect Expenses"
+                ledgers[name] = {"name": name, "parent_group": grp, "gstin": "", "opening_balance": "0.00", "opening_dr_cr": "DR"}
+        elif head == "TRNS":
+            ttype = (row_map.get("TRNSTYPE") or "").upper()
+            v_type = "SALES" if "INVOICE" in ttype else "PAYMENT" if "CHECK" in ttype else "JOURNAL"
+            dt = _normalize_any_date(row_map.get("DATE", ""))
+            acc = row_map.get("NAME") or row_map.get("ACCNT") or "Cash"
+            amt = to_decimal(row_map.get("AMOUNT", "0"))
             cur_vch = {
                 "voucher_type": v_type,
                 "voucher_date": dt,
-                "voucher_no": f"QB-{len(vouchers)+1}",
+                "voucher_no": row_map.get("DOCNUM") or f"QB-{len(vouchers)+1}",
                 "narration": "Imported from QuickBooks IIF",
                 "entries": [
                     {
@@ -236,9 +251,9 @@ def _parse_quickbooks_iif(text: str) -> Dict[str, Any]:
             }
             if acc not in ledgers:
                 ledgers[acc] = {"name": acc, "parent_group": "Bank Accounts", "gstin": "", "opening_balance": "0.00", "opening_dr_cr": "DR"}
-        elif rec_type == "SPL" and cur_vch is not None and len(cols) >= 6:
-            acc = cols[4].strip() or "Sales GST"
-            amt = to_decimal(cols[6] if len(cols) > 6 else cols[5])
+        elif head == "SPL" and cur_vch is not None:
+            acc = row_map.get("ACCNT") or row_map.get("NAME") or "Sales GST"
+            amt = to_decimal(row_map.get("AMOUNT", "0"))
             cur_vch["entries"].append(
                 {
                     "ledger_name": acc,
@@ -246,7 +261,7 @@ def _parse_quickbooks_iif(text: str) -> Dict[str, Any]:
                     "amount": str(abs(amt)),
                 }
             )
-        elif rec_type == "ENDTRNS" and cur_vch is not None:
+        elif head == "ENDTRNS" and cur_vch is not None:
             vouchers.append(cur_vch)
             cur_vch = None
 

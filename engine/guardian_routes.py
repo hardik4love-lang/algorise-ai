@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Header, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Header, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,7 @@ logger = get_logger("algorise.guardian")
 router = APIRouter(prefix="/api/v1/guardian", tags=["Guardian Angel Sentinel"])
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT_DIR / "data"
+DATA_DIR = Path(os.environ.get("ALGORISE_DATA_DIR", str(ROOT_DIR / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TELEMETRY_DB_PATH = DATA_DIR / "guardian_telemetry.db"
 
@@ -43,7 +43,9 @@ TELEGRAM_BOT = AlgoriseTelegramService()
 def _init_guardian_db() -> None:
     """Initializes local SQLite storage for scans, orders, and analytics events."""
     try:
-        with sqlite3.connect(TELEMETRY_DB_PATH) as conn:
+        with sqlite3.connect(TELEMETRY_DB_PATH, timeout=15.0) as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS guardian_scans (
@@ -74,10 +76,15 @@ def _init_guardian_db() -> None:
                     senior_name TEXT,
                     payment_method TEXT,
                     payment_mode TEXT,
-                    status TEXT
+                    status TEXT,
+                    stripe_session_id TEXT DEFAULT ''
                 )
                 """
             )
+            try:
+                conn.execute("ALTER TABLE guardian_orders ADD COLUMN stripe_session_id TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS guardian_events (
@@ -683,6 +690,7 @@ async def create_guardian_order(
     upi_vpa = os.getenv("FOUNDER_UPI_VPA", "").strip()
     payment_mode = "concierge_invoice"
     checkout_url: Optional[str] = None
+    stripe_session_id = ""
     upi_uri: Optional[str] = None
 
     if stripe_key and req.payment_method in ("auto", "card"):
@@ -694,9 +702,11 @@ async def create_guardian_order(
                     data={
                         "mode": "subscription",
                         "customer_email": req.customer_email,
-                        "success_url": f"{req.success_url}{'&' if '?' in req.success_url else '?'}order_id={order_id}&license_key={license_key}",
+                        "success_url": f"{req.success_url}{'&' if '?' in req.success_url else '?'}order_id={order_id}&license_key={license_key}&session_id={{CHECKOUT_SESSION_ID}}",
                         "cancel_url": req.cancel_url,
                         "client_reference_id": order_id,
+                        "metadata[order_id]": order_id,
+                        "metadata[license_key]": license_key,
                         "line_items[0][quantity]": 1,
                         "line_items[0][price_data][currency]": currency.lower(),
                         "line_items[0][price_data][unit_amount]": int(round(amount * 100)),
@@ -705,7 +715,9 @@ async def create_guardian_order(
                     },
                 )
             if stripe_resp.status_code == 200:
-                checkout_url = stripe_resp.json().get("url")
+                stripe_payload = stripe_resp.json()
+                checkout_url = stripe_payload.get("url")
+                stripe_session_id = str(stripe_payload.get("id") or "")
                 if checkout_url:
                     payment_mode = "stripe_live"
         except Exception as exc:
@@ -727,9 +739,9 @@ async def create_guardian_order(
 
     # Persist order + pending license record (activated after payment confirmation)
     try:
-        with sqlite3.connect(TELEMETRY_DB_PATH) as conn:
+        with sqlite3.connect(TELEMETRY_DB_PATH, timeout=15.0) as conn:
             conn.execute(
-                "INSERT INTO guardian_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO guardian_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     order_id,
                     time.time(),
@@ -745,6 +757,7 @@ async def create_guardian_order(
                     req.payment_method,
                     payment_mode,
                     "pending_payment" if payment_mode != "concierge_invoice" else "pending_activation",
+                    stripe_session_id,
                 ),
             )
             conn.execute(
@@ -858,6 +871,158 @@ async def activate_guardian_license(
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="License key not found")
     return {"activated": True, "license_key": clean_key, "status": "active"}
+
+
+def _activate_order_and_license(order_id: str) -> Optional[str]:
+    """Marks a persisted order PAID and activates its associated Guardian license."""
+    clean_order = (order_id or "").strip().upper()
+    if not clean_order:
+        return None
+    with sqlite3.connect(TELEMETRY_DB_PATH, timeout=15.0) as conn:
+        conn.execute(
+            "UPDATE guardian_orders SET status = 'PAID' WHERE order_id = ?",
+            (clean_order,),
+        )
+        conn.execute(
+            "UPDATE guardian_licenses SET status = 'active' WHERE order_id = ?",
+            (clean_order,),
+        )
+        row = conn.execute(
+            "SELECT license_key FROM guardian_licenses WHERE order_id = ?",
+            (clean_order,),
+        ).fetchone()
+        conn.commit()
+    return row[0] if row else None
+
+
+@router.get("/orders/{order_id}/verify-session")
+async def verify_stripe_order_session(
+    order_id: str,
+    session_id: Optional[str] = Query(default=None, max_length=200),
+) -> Dict[str, Any]:
+    """Verifies Stripe Checkout payment status server-side and auto-activates license."""
+    clean_order = order_id.strip().upper()
+    with sqlite3.connect(TELEMETRY_DB_PATH, timeout=15.0) as conn:
+        order_row = conn.execute(
+            "SELECT order_id, status, stripe_session_id FROM guardian_orders WHERE order_id = ?",
+            (clean_order,),
+        ).fetchone()
+        lic_row = conn.execute(
+            "SELECT license_key, status FROM guardian_licenses WHERE order_id = ?",
+            (clean_order,),
+        ).fetchone()
+    if not order_row:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    lic_key = lic_row[0] if lic_row else None
+    lic_status = lic_row[1] if lic_row else "pending_payment"
+    if order_row[1] == "PAID" or lic_status == "active":
+        return {
+            "verified": True,
+            "paid": True,
+            "order_id": clean_order,
+            "license_key": lic_key,
+            "status": "active",
+        }
+
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    sid = (session_id or order_row[2] or "").strip()
+    if not stripe_key or not sid:
+        return {
+            "verified": False,
+            "paid": False,
+            "order_id": clean_order,
+            "license_key": lic_key,
+            "status": lic_status,
+        }
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        resp = await client.get(
+            f"https://api.stripe.com/v1/checkout/sessions/{urllib.parse.quote(sid)}",
+            auth=(stripe_key, ""),
+        )
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="Unable to verify Stripe checkout session")
+    session_obj = resp.json()
+    ref_match = (
+        session_obj.get("client_reference_id") == clean_order
+        or (session_obj.get("metadata") or {}).get("order_id") == clean_order
+    )
+    if ref_match and session_obj.get("payment_status") in ("paid", "no_payment_required"):
+        activated_key = _activate_order_and_license(clean_order) or lic_key
+        return {
+            "verified": True,
+            "paid": True,
+            "order_id": clean_order,
+            "license_key": activated_key,
+            "status": "active",
+        }
+    return {
+        "verified": False,
+        "paid": False,
+        "order_id": clean_order,
+        "license_key": lic_key,
+        "status": lic_status,
+    }
+
+
+def _verify_stripe_webhook_signature(raw_body: bytes, sig_header: str, secret: str) -> None:
+    parts = [p.strip() for p in (sig_header or "").split(",") if "=" in p]
+    ts = ""
+    v1_sigs: List[str] = []
+    for p in parts:
+        k, v = p.split("=", 1)
+        if k == "t":
+            ts = v
+        elif k == "v1":
+            v1_sigs.append(v)
+    if not ts or not v1_sigs:
+        raise HTTPException(status_code=400, detail="Missing Stripe-Signature parameters")
+    try:
+        ts_int = int(ts)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Stripe signature timestamp") from exc
+    if abs(time.time() - ts_int) > 300:
+        raise HTTPException(status_code=400, detail="Expired Stripe webhook timestamp")
+    signed_payload = f"{ts}.".encode("utf-8") + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, sig) for sig in v1_sigs):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+
+
+@router.post("/stripe/webhook")
+async def guardian_stripe_webhook(
+    request: Request,
+    stripe_signature: str = Header("", alias="Stripe-Signature"),
+) -> Dict[str, Any]:
+    """Handles signed Stripe checkout.session.completed webhooks for auto-activation."""
+    secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Stripe webhook secret not configured")
+    raw_body = await request.body()
+    _verify_stripe_webhook_signature(raw_body, stripe_signature, secret)
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Malformed Stripe webhook payload") from exc
+
+    event_type = event.get("type", "")
+    activated_license: Optional[str] = None
+    if event_type == "checkout.session.completed":
+        obj = (event.get("data") or {}).get("object") or {}
+        if obj.get("payment_status") in ("paid", "no_payment_required"):
+            order_id = str(
+                obj.get("client_reference_id")
+                or (obj.get("metadata") or {}).get("order_id")
+                or ""
+            )
+            if order_id:
+                activated_license = _activate_order_and_license(order_id)
+    return {
+        "received": True,
+        "event_type": event_type,
+        "activated_license": activated_license,
+    }
 
 
 @router.get("/package/extension")

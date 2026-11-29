@@ -30,7 +30,7 @@ const AlgorisePayroll = (function() {
       net: 21998.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (NEFT)',
+      paidBy: 'Workspace Admin (NEFT)',
       bankAcc: 'HDFC Bank •••• 4012'
     },
     {
@@ -56,7 +56,7 @@ const AlgorisePayroll = (function() {
       net: 17704.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (NEFT)',
+      paidBy: 'Workspace Admin (NEFT)',
       bankAcc: 'SBI •••• 8821'
     },
     {
@@ -82,7 +82,7 @@ const AlgorisePayroll = (function() {
       net: 18764.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (NEFT)',
+      paidBy: 'Workspace Admin (NEFT)',
       bankAcc: 'Bank of Baroda •••• 1092'
     },
     {
@@ -108,7 +108,7 @@ const AlgorisePayroll = (function() {
       net: 14292.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (Bank Transfer)',
+      paidBy: 'Workspace Admin (Bank Transfer)',
       bankAcc: 'Canara Bank •••• 7731'
     },
     {
@@ -134,7 +134,7 @@ const AlgorisePayroll = (function() {
       net: 13399.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (Bank Transfer)',
+      paidBy: 'Workspace Admin (Bank Transfer)',
       bankAcc: 'Bank of Baroda •••• 9923'
     },
     {
@@ -160,7 +160,7 @@ const AlgorisePayroll = (function() {
       net: 17919.00,
       status: 'Paid',
       paidOn: '28 Oct 2026',
-      paidBy: 'Anil Thakker (NEFT)',
+      paidBy: 'Workspace Admin (NEFT)',
       bankAcc: 'Axis Bank •••• 5518'
     }
   ];
@@ -184,7 +184,7 @@ const AlgorisePayroll = (function() {
     if (item) {
       item.status = 'Paid';
       item.paidOn = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      item.paidBy = paidByMethod || 'Anil Thakker (Bank Transfer)';
+      item.paidBy = paidByMethod || 'Workspace Admin (Bank Transfer)';
       saveRecords(list);
     }
     return list;
@@ -297,7 +297,7 @@ const AlgorisePayroll = (function() {
             <p style="margin: 2px 0 0 0;">System Verified Attendance & Biometric Muster</p>
           </div>
           <div style="text-align: center;">
-            <div style="font-weight: 700; color: #0f172a; margin-bottom: 2px;">Anil Thakker</div>
+            <div style="font-weight: 700; color: #0f172a; margin-bottom: 2px;">Workspace Admin</div>
             <div>Authorized Factory Signatory</div>
             <div style="font-size: 9px; color: #94a3b8;">Process House HRMS &bull; Surat</div>
           </div>

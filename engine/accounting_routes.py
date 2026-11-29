@@ -58,8 +58,31 @@ from engine.accounting_vault import (
     unseal_algobk_envelope,
 )
 from engine.security import verify_api_key
+from engine.config import get_settings
+from engine.client_auth import verify_admin_key
+from engine.accounting_commercial import (
+    PLAN_CATALOG,
+    activate_license_order,
+    create_additional_company,
+    create_license_order,
+    get_company_bootstrap,
+    get_company_entitlement,
+    get_party_statement,
+    get_printable_invoice_payload,
+    list_admin_orders,
+    list_company_orders,
+    list_stock_items_live,
+    login_business_workspace,
+    post_itemized_voucher,
+    register_business_workspace,
+    submit_payment_utr,
+    update_business_settings,
+    upsert_stock_item,
+    verify_tenant_session_key,
+)
 
 router = APIRouter(prefix="/api/v1/accounting", tags=["Algorise BooksOS Accounting"])
+_settings = get_settings()
 
 COMPANY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
 
@@ -82,10 +105,18 @@ async def _authorize_company(company_id: str, x_algorise_key: Optional[str]) -> 
             status_code=401,
             detail="Missing X-Algorise-Key header for non-demo accounting tenant",
         )
+    if verify_tenant_session_key(accounting_store, cid, x_algorise_key):
+        return cid
     valid, _info = await verify_api_key(x_algorise_key)
     if not valid:
         raise HTTPException(status_code=401, detail="Invalid or inactive X-Algorise-Key")
     return cid
+
+
+def _enforce_entitlement(company_id: str, feature: str) -> None:
+    ok, reason = get_company_entitlement(accounting_store, company_id, feature)
+    if not ok:
+        raise HTTPException(status_code=402, detail=reason)
 
 
 class GSTCalculateRequest(BaseModel):
@@ -322,6 +353,7 @@ async def create_voucher(
     company_id: str, req: VoucherCreateRequest, x_algorise_key: Optional[str] = Header(default=None)
 ):
     cid = await _authorize_company(company_id, x_algorise_key)
+    _enforce_entitlement(cid, "voucher")
     try:
         return accounting_store.post_voucher(
             company_id=cid,
@@ -702,6 +734,7 @@ async def push_vault_sync(
     x_algorise_key: Optional[str] = Header(default=None),
 ):
     cid = await _authorize_company(company_id, x_algorise_key)
+    _enforce_entitlement(cid, "cloud_vault")
     try:
         return push_encrypted_vault_blob(
             store=accounting_store,
@@ -733,6 +766,7 @@ async def send_encrypted_gmail_smtp_backup(
     x_algorise_key: Optional[str] = Header(default=None),
 ):
     cid = await _authorize_company(company_id, x_algorise_key)
+    _enforce_entitlement(cid, "cloud_vault")
     try:
         snapshot = export_company_snapshot(accounting_store, cid)
         raw_json = json.dumps(snapshot, separators=(",", ":"), default=str).encode("utf-8")
@@ -773,6 +807,7 @@ async def dispatch_google_oauth_cloud_backup(
     x_algorise_key: Optional[str] = Header(default=None),
 ):
     cid = await _authorize_company(company_id, x_algorise_key)
+    _enforce_entitlement(cid, "cloud_vault")
     try:
         snapshot = export_company_snapshot(accounting_store, cid)
         raw_json = json.dumps(snapshot, separators=(",", ":"), default=str).encode("utf-8")
@@ -810,3 +845,323 @@ async def dispatch_google_oauth_cloud_backup(
         return results
     except AccountingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ============================================================================
+# COMMERCIAL SAAS: WORKSPACE AUTH, INVENTORY, PRINT INVOICE, UPI LICENSING
+# ============================================================================
+
+class WorkspaceRegisterRequest(BaseModel):
+    business_name: str = Field(..., min_length=2, max_length=128)
+    owner_name: str = Field("", max_length=128)
+    email: str = Field(..., min_length=5, max_length=160)
+    pin: str = Field(..., min_length=4, max_length=64)
+    phone: str = Field("", max_length=24)
+    gstin: str = Field("", max_length=15)
+    state_code: str = Field("24", min_length=2, max_length=2)
+    ca_partner_id: str = Field("", max_length=64)
+
+
+class WorkspaceLoginRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    pin: str = Field(..., min_length=4, max_length=64)
+
+
+class WorkspaceBranchRequest(BaseModel):
+    business_name: str = Field(..., min_length=2, max_length=128)
+    gstin: str = Field("", max_length=15)
+    state_code: str = Field("24", min_length=2, max_length=2)
+
+
+class CompanySettingsRequest(BaseModel):
+    business_name: Optional[str] = Field(None, max_length=128)
+    gstin: Optional[str] = Field(None, max_length=15)
+    upi_vpa: Optional[str] = Field(None, max_length=96)
+    invoice_prefix: Optional[str] = Field(None, max_length=24)
+    bank_details: Optional[Dict[str, str]] = None
+
+
+class StockItemRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    hsn_code: str = Field("", max_length=8)
+    gst_rate: float = Field(5.0, ge=0, le=28)
+    base_unit: str = Field("Nos", max_length=24)
+    stock_group: str = Field("Primary", max_length=64)
+    selling_rate: float = Field(0.0, ge=0)
+    purchase_rate: float = Field(0.0, ge=0)
+    opening_qty: float = Field(0.0, ge=0)
+    opening_value: float = Field(0.0, ge=0)
+    godown: str = Field("Main Location", max_length=64)
+
+
+class ItemizedInvoiceLine(BaseModel):
+    item_name: str = Field(..., min_length=1, max_length=128)
+    hsn_code: str = Field("", max_length=8)
+    qty: float = Field(..., gt=0)
+    unit: str = Field("Nos", max_length=24)
+    rate: float = Field(..., gt=0)
+    gst_rate: float = Field(5.0, ge=0, le=28)
+
+
+class ItemizedInvoiceRequest(BaseModel):
+    voucher_type: str = Field("SALES", max_length=16)
+    party_name: str = Field(..., min_length=1, max_length=128)
+    voucher_date: Optional[str] = None
+    voucher_no: Optional[str] = None
+    party_gstin: str = Field("", max_length=15)
+    party_state_code: Optional[str] = None
+    narration: str = Field("", max_length=512)
+    actor: str = Field("accountant", max_length=64)
+    items: List[ItemizedInvoiceLine]
+
+
+class LicenseOrderCreateRequest(BaseModel):
+    plan_tier: str = Field("GROWTH", max_length=24)
+    payment_method: str = Field("UPI_MANUAL", max_length=32)
+    ca_partner_id: str = Field("", max_length=64)
+
+
+class LicenseUtrSubmitRequest(BaseModel):
+    utr_reference: str = Field(..., min_length=6, max_length=64)
+    payer_upi: str = Field("", max_length=96)
+
+
+class AdminOrderActivateRequest(BaseModel):
+    actor: str = Field("founder_admin", max_length=64)
+    ca_partner_id: Optional[str] = Field(None, max_length=64)
+
+
+@router.get("/plans")
+async def get_commercial_plans():
+    return {"plans": PLAN_CATALOG}
+
+
+@router.post("/workspace/register")
+async def register_books_workspace(req: WorkspaceRegisterRequest):
+    try:
+        return register_business_workspace(
+            store=accounting_store,
+            business_name=req.business_name,
+            owner_name=req.owner_name,
+            email=req.email,
+            pin=req.pin,
+            phone=req.phone,
+            gstin=req.gstin,
+            state_code=req.state_code,
+            ca_partner_id=req.ca_partner_id,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/workspace/login")
+async def login_books_workspace(req: WorkspaceLoginRequest):
+    try:
+        return login_business_workspace(accounting_store, req.email, req.pin)
+    except AccountingError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.post("/workspace/companies")
+async def add_workspace_branch(
+    req: WorkspaceBranchRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    if not x_algorise_key:
+        raise HTTPException(status_code=401, detail="Missing X-Algorise-Key header")
+    try:
+        return create_additional_company(
+            store=accounting_store,
+            raw_session_key=x_algorise_key,
+            business_name=req.business_name,
+            gstin=req.gstin,
+            state_code=req.state_code,
+        )
+    except AccountingError as exc:
+        msg = str(exc)
+        status = 402 if "Upgrade" in msg else 400
+        raise HTTPException(status_code=status, detail=msg) from exc
+
+
+@router.get("/companies/{company_id}/bootstrap")
+async def bootstrap_company_workspace(company_id: str, x_algorise_key: Optional[str] = Header(default=None)):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    return get_company_bootstrap(accounting_store, cid)
+
+
+@router.put("/companies/{company_id}/settings")
+async def save_company_billing_settings(
+    company_id: str,
+    req: CompanySettingsRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return update_business_settings(
+            store=accounting_store,
+            company_id=cid,
+            business_name=req.business_name,
+            gstin=req.gstin,
+            upi_vpa=req.upi_vpa,
+            invoice_prefix=req.invoice_prefix,
+            bank_details=req.bank_details,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/companies/{company_id}/stock-items")
+async def list_company_stock_items(company_id: str, x_algorise_key: Optional[str] = Header(default=None)):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    return {"company_id": cid, "stock_items": list_stock_items_live(accounting_store, cid)}
+
+
+@router.post("/companies/{company_id}/stock-items")
+async def create_or_update_stock_item(
+    company_id: str,
+    req: StockItemRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return upsert_stock_item(
+            store=accounting_store,
+            company_id=cid,
+            name=req.name,
+            hsn_code=req.hsn_code,
+            gst_rate=req.gst_rate,
+            base_unit=req.base_unit,
+            stock_group=req.stock_group,
+            selling_rate=req.selling_rate,
+            purchase_rate=req.purchase_rate,
+            opening_qty=req.opening_qty,
+            opening_value=req.opening_value,
+            godown=req.godown,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/companies/{company_id}/invoices/itemized")
+async def post_itemized_gst_invoice(
+    company_id: str,
+    req: ItemizedInvoiceRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return post_itemized_voucher(
+            store=accounting_store,
+            company_id=cid,
+            voucher_type=req.voucher_type,
+            party_name=req.party_name,
+            items=[i.model_dump() for i in req.items],
+            voucher_date=req.voucher_date,
+            voucher_no=req.voucher_no,
+            party_gstin=req.party_gstin,
+            party_state_code=req.party_state_code,
+            narration=req.narration,
+            actor=req.actor,
+        )
+    except AccountingError as exc:
+        msg = str(exc)
+        status = 402 if "Upgrade" in msg else 400
+        raise HTTPException(status_code=status, detail=msg) from exc
+
+
+@router.get("/companies/{company_id}/vouchers/{voucher_id}/print")
+async def get_voucher_print_invoice(
+    company_id: str,
+    voucher_id: str,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return get_printable_invoice_payload(accounting_store, cid, voucher_id)
+    except AccountingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/companies/{company_id}/party-statement")
+async def get_party_khata_statement(
+    company_id: str,
+    ledger_name: str,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return get_party_statement(accounting_store, cid, ledger_name)
+    except AccountingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/companies/{company_id}/billing/orders")
+async def get_company_license_orders(company_id: str, x_algorise_key: Optional[str] = Header(default=None)):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    return {"company_id": cid, "orders": list_company_orders(accounting_store, cid)}
+
+
+@router.post("/companies/{company_id}/billing/orders")
+async def create_company_license_order(
+    company_id: str,
+    req: LicenseOrderCreateRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return create_license_order(
+            store=accounting_store,
+            company_id=cid,
+            plan_tier=req.plan_tier,
+            payment_method=req.payment_method,
+            ca_partner_id=req.ca_partner_id,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/companies/{company_id}/billing/orders/{order_id}/utr")
+async def submit_company_order_utr(
+    company_id: str,
+    order_id: str,
+    req: LicenseUtrSubmitRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return submit_payment_utr(
+            store=accounting_store,
+            company_id=cid,
+            order_id=order_id,
+            utr_reference=req.utr_reference,
+            payer_upi=req.payer_upi,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/admin/billing/orders")
+async def list_founder_billing_orders(
+    status: Optional[str] = None,
+    x_admin_key: Optional[str] = Header(default=None),
+):
+    verify_admin_key(x_admin_key, _settings.admin_secret)
+    return list_admin_orders(accounting_store, status_filter=status)
+
+
+@router.post("/admin/billing/orders/{order_id}/activate")
+async def activate_founder_billing_order(
+    order_id: str,
+    req: AdminOrderActivateRequest,
+    x_admin_key: Optional[str] = Header(default=None),
+):
+    verify_admin_key(x_admin_key, _settings.admin_secret)
+    try:
+        return activate_license_order(
+            store=accounting_store,
+            order_id=order_id,
+            actor=req.actor,
+            ca_id_override=req.ca_partner_id,
+        )
+    except AccountingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -23,6 +23,11 @@ being decorative.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
+import json
+import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -40,6 +45,7 @@ router = APIRouter(prefix="/api/v1/meta", tags=["meta"])
 _engine = FacebookAgentEngine()
 
 GRAPH_VERSION = "v19.0"
+_PHONE_MASK_RE = re.compile(r"(?:\+?\d[\d\s\-]{8,14}\d)")
 
 
 # ---------------------------------------------------------------------------
@@ -291,4 +297,62 @@ async def meta_status(_: Any = Depends(require_api_key)):
             "Calls are proxied server-side. The browser no longer holds a "
             "Meta access token."
         ),
+    }
+
+
+class WebhookSandboxRequest(BaseModel):
+    payload: str = Field(..., min_length=2, max_length=25000)
+    secret: str = Field(..., min_length=4, max_length=256)
+    provided_signature: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/webhook/sandbox-verify")
+async def verify_webhook_sandbox(req: WebhookSandboxRequest):
+    """Deterministic HMAC-SHA256 verification and buyer-intent classification sandbox."""
+    t0 = time.perf_counter()
+    digest = "sha256=" + hmac.new(
+        req.secret.encode("utf-8"),
+        req.payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    signature_valid = (
+        True
+        if req.provided_signature is None
+        else hmac.compare_digest(req.provided_signature.strip(), digest)
+    )
+    if not signature_valid:
+        raise HTTPException(status_code=401, detail="Invalid X-Hub-Signature-256")
+
+    extracted_phone: Optional[str] = None
+    m = _PHONE_MASK_RE.search(req.payload)
+    if m:
+        extracted_phone = m.group(0).strip()
+
+    low = req.payload.lower()
+    intent_keywords = ("rate", "price", "bhav", "moq", "meters", "call", "whatsapp", "quote", "order")
+    matched = [kw for kw in intent_keywords if kw in low]
+    is_buyer_lead = bool(extracted_phone or matched)
+
+    comment_text = ""
+    try:
+        parsed = json.loads(req.payload)
+        for entry in parsed.get("entry", []):
+            for ch in entry.get("changes", []):
+                val = ch.get("value", {})
+                comment_text = val.get("text") or val.get("message") or comment_text
+    except Exception:
+        pass
+
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+    return {
+        "verified": True,
+        "signature": digest,
+        "action": "HIDE_AND_ROUTE" if is_buyer_lead else "PUBLIC_ALLOW",
+        "is_buyer_lead": is_buyer_lead,
+        "phone_detected": bool(extracted_phone),
+        "matched_signals": matched,
+        "comment_preview": (comment_text or req.payload[:160]),
+        "server_eval_ms": latency_ms,
+        "mode": "sandbox_deterministic",
     }

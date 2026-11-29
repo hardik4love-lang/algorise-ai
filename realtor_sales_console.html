@@ -193,7 +193,7 @@
         </div>
 
         <div id="dispatchBanner" class="hidden mt-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono text-center">
-          ✓ Text successfully relayed via Algorise SMS Gateway in 14ms. Delivery receipt confirmed.
+          Saved to FieldCRM Lead Pipeline via live API. <a href="/crm.html" class="underline font-bold">View in FieldCRM &rarr;</a>
         </div>
       </div>
 
@@ -376,6 +376,8 @@ Here is what this document means in plain English, step-by-step:
 
   </main>
 
+  <script src="/config.js"></script>
+  <script src="/assets/algorise-shell.js"></script>
   <script>
     lucide.createIcons();
 
@@ -423,12 +425,30 @@ Here is what this document means in plain English, step-by-step:
       document.getElementById('dispatchBanner').classList.add('hidden');
     }
 
-    function dispatchOutreachSimulation() {
+    async function dispatchOutreachSimulation() {
       const banner = document.getElementById('dispatchBanner');
+      const name = document.getElementById('leadName').value || 'Property Prospect';
+      const loc = document.getElementById('leadLocation').value || 'Surat';
+      try {
+        const res = await window.AlgoriseShell.apiFetch('/field/leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspace_id: 'demo_field_team',
+            company_or_name: name,
+            sector: 'Real Estate Advisory',
+            city: loc,
+            estimated_value_inr: 250000,
+            assigned_rep_code: 'REP-01',
+            next_action: document.getElementById('leadChannel').value.toUpperCase() + ' outreach drafted'
+          })
+        });
+        banner.innerHTML = `Persisted Deal <strong>${window.AlgoriseShell.esc(res.lead.lead_id)}</strong> in FieldCRM. <a href="/crm.html" class="underline font-bold">Open FieldCRM Console &rarr;</a>`;
+      } catch (err) {
+        banner.textContent = `Could not persist to FieldCRM API: ${err.message}`;
+      }
       banner.classList.remove('hidden');
-      setTimeout(() => {
-        banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 100);
+      banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     // Explainer Actions

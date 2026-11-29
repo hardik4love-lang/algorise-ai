@@ -139,9 +139,8 @@
 
     <script src="/config.js"></script>
 <script>
-const API_BASE =
-        (window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) ||
-        '/api/v1';
+const _rawAdminApi = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || '/api/v1').replace(/\/+$/, '');
+const API_BASE = _rawAdminApi.endsWith('/api/v1') ? _rawAdminApi : `${_rawAdminApi}/api/v1`;
 
     // Session only. Not restored from localStorage: an admin secret persisted
     // on the device outlives the session that was authorised to hold it.

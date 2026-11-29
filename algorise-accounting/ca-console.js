@@ -23,6 +23,15 @@
     return (n < 0 ? "-₹" : "₹") + Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function resolveApiBase() {
+    const loc = window.location;
+    if (loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost" || (loc.protocol === "http:" && loc.port === "8000"))) {
+      return `${loc.origin}/api/v1`;
+    }
+    const raw = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || "/api/v1").replace(/\/+$/, "");
+    return raw.endsWith("/api/v1") ? raw : `${raw}/api/v1`;
+  }
+
   function defaultPortfolio() {
     return {
       ca_id: CA_ID,
@@ -203,7 +212,7 @@
   }
 
   async function tryFetchApiPortfolio() {
-    const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
+    const apiBase = resolveApiBase();
     if (!apiBase) return;
     try {
       const resp = await fetch(`${apiBase}/accounting/ca/${CA_ID}/portfolio`);
@@ -236,26 +245,24 @@
     tbody.innerHTML = portfolio.clients
       .map(
         (c) => `<tr>
-        <td class="py-3 pr-3 font-sans">
-          <div class="font-bold text-white">${escapeHtml(c.name)}</div>
-          <div class="text-[11px] mono-nums text-slate-400">${escapeHtml(c.gstin)} · ${escapeHtml(c.last_bridge_sync || "Cloud")}</div>
+        <td>
+          <div style="font-weight:700;">${escapeHtml(c.name)}</div>
+          <div class="num" style="font-size:11px;color:var(--text-muted);">${escapeHtml(c.gstin)} · ${escapeHtml(c.last_bridge_sync || "Cloud")}</div>
         </td>
-        <td class="py-3 pr-3">
-          <div class="font-bold text-brand-cyan">${escapeHtml(c.plan_tier)}</div>
-          <div class="text-[11px] text-emerald-400">CA Share: ${fmtINR(c.ca_rev_share_inr)}/yr</div>
+        <td>
+          <div style="font-weight:700;color:var(--brand);">${escapeHtml(c.plan_tier)}</div>
+          <div class="num" style="font-size:11px;color:var(--success);">CA Share: ${fmtINR(c.ca_rev_share_inr)}/yr</div>
         </td>
-        <td class="py-3 pr-3">
-          <span class="whitespace-nowrap inline-block px-2 py-0.5 rounded ${c.trial_balance_balanced ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"} text-[10px]">
+        <td>
+          <span class="badge ${c.trial_balance_balanced ? "badge-success" : "badge-danger"}">
             ${c.trial_balance_balanced ? "0.00 PARITY" : "VARIANCE"}
           </span>
         </td>
-        <td class="py-3 pr-3 text-right text-amber-300 font-bold">${fmtINR(c.msme_43bh_risk)}</td>
-        <td class="py-3 pr-3 text-center">
-          <span class="text-emerald-400 font-bold">${c.merkle_blocks || 1} Blks ✓</span>
-        </td>
-        <td class="py-3 pr-3 text-center text-white">${c.active_einvoices ?? 0}</td>
-        <td class="py-3 text-right">
-          <button type="button" onclick="window.__ca.inspectClient('${escapeHtml(c.company_id)}')" class="px-2.5 py-1 rounded bg-cyan-500/15 border border-cyan-500/40 text-brand-cyan text-[11px] font-bold hover:bg-cyan-500/25 cursor-pointer">
+        <td class="num text-right" style="font-weight:700;color:var(--warning);">${fmtINR(c.msme_43bh_risk)}</td>
+        <td class="num text-center" style="font-weight:700;color:var(--success);">${c.merkle_blocks || 1} Blks ✓</td>
+        <td class="num text-center">${c.active_einvoices ?? 0}</td>
+        <td class="text-right">
+          <button type="button" onclick="window.__ca.inspectClient('${escapeHtml(c.company_id)}')" class="btn btn-sm">
             Schedule III &amp; GSTR-9
           </button>
         </td>
@@ -276,32 +283,33 @@
     const pnl = data.schedule_iii.profit_and_loss;
     const g9 = data.gstr_9_annual;
 
+    const row = (lbl, val, style = "") => `<div style="display:flex;justify-content:space-between;gap:8px;${style}"><span>${lbl}</span><span class="num">${val}</span></div>`;
     document.getElementById("statutoryCardsGrid").innerHTML = `
-      <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-        <div class="font-extrabold text-brand-cyan uppercase">Schedule III — Equity &amp; Liabilities</div>
-        <div class="flex justify-between"><span>Shareholders' Funds</span><span>${fmtINR(eq.shareholders_funds)}</span></div>
-        <div class="flex justify-between text-amber-300"><span>Trade Payables (MSME 43B(h))</span><span>${fmtINR(eq.trade_payables_msme_micro_small)}</span></div>
-        <div class="flex justify-between"><span>Trade Payables (Others)</span><span>${fmtINR(eq.trade_payables_other)}</span></div>
-        <div class="flex justify-between"><span>Other Current Liabilities / GST</span><span>${fmtINR(eq.other_current_liabilities)}</span></div>
-        <div class="border-t border-slate-700 pt-2 flex justify-between font-extrabold text-emerald-400"><span>Total Equity &amp; Liabilities</span><span>${fmtINR(eq.total)}</span></div>
+      <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:8px;font-size:12px;">
+        <div style="font-weight:700;color:var(--brand);text-transform:uppercase;font-size:11px;">Schedule III — Equity &amp; Liabilities</div>
+        ${row("Shareholders' Funds", fmtINR(eq.shareholders_funds))}
+        ${row("Trade Payables (MSME 43B(h))", fmtINR(eq.trade_payables_msme_micro_small), "color:var(--warning);font-weight:600;")}
+        ${row("Trade Payables (Others)", fmtINR(eq.trade_payables_other))}
+        ${row("Other Current Liabilities / GST", fmtINR(eq.other_current_liabilities))}
+        ${row("Total Equity &amp; Liabilities", fmtINR(eq.total), "border-top:1px solid var(--border);padding-top:8px;font-weight:700;color:var(--success);")}
       </div>
 
-      <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-        <div class="font-extrabold text-brand-cyan uppercase">Schedule III — Assets &amp; P&amp;L</div>
-        <div class="flex justify-between"><span>Trade Receivables</span><span>${fmtINR(as.trade_receivables)}</span></div>
-        <div class="flex justify-between"><span>Cash &amp; Cash Equivalents</span><span>${fmtINR(as.cash_and_cash_equivalents)}</span></div>
-        <div class="flex justify-between"><span>Other Current Assets (ITC)</span><span>${fmtINR(as.other_current_assets)}</span></div>
-        <div class="flex justify-between"><span>Revenue from Operations</span><span>${fmtINR(pnl.revenue_from_operations)}</span></div>
-        <div class="border-t border-slate-700 pt-2 flex justify-between font-extrabold text-emerald-400"><span>Profit Before Tax (Total Assets ${fmtINR(as.total)})</span><span>${fmtINR(pnl.profit_before_tax)}</span></div>
+      <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:8px;font-size:12px;">
+        <div style="font-weight:700;color:var(--brand);text-transform:uppercase;font-size:11px;">Schedule III — Assets &amp; P&amp;L</div>
+        ${row("Trade Receivables", fmtINR(as.trade_receivables))}
+        ${row("Cash &amp; Cash Equivalents", fmtINR(as.cash_and_cash_equivalents))}
+        ${row("Other Current Assets (ITC)", fmtINR(as.other_current_assets))}
+        ${row("Revenue from Operations", fmtINR(pnl.revenue_from_operations))}
+        ${row(`Profit Before Tax (Assets ${fmtINR(as.total)})`, fmtINR(pnl.profit_before_tax), "border-top:1px solid var(--border);padding-top:8px;font-weight:700;color:var(--success);")}
       </div>
 
-      <div class="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2">
-        <div class="font-extrabold text-emerald-400 uppercase">GSTR-9 Annual Return Summary</div>
-        <div class="flex justify-between"><span>Table 4 Outward Taxable</span><span>${fmtINR(g9.table_4_outward_supplies.taxable_value)}</span></div>
-        <div class="flex justify-between"><span>Total Output GST Liability</span><span>${fmtINR(g9.table_4_outward_supplies.total_output_tax)}</span></div>
-        <div class="flex justify-between"><span>Table 6 Input Tax Credit (ITC)</span><span>${fmtINR(g9.table_6_itc_availed.total_itc)}</span></div>
-        <div class="flex justify-between text-amber-300"><span>Excess ITC Carryforward</span><span>${fmtINR(g9.excess_itc_carryforward)}</span></div>
-        <div class="border-t border-slate-700 pt-2 flex justify-between font-extrabold text-brand-cyan"><span>Net Cash Tax Payable</span><span>${fmtINR(g9.net_cash_tax_payable)}</span></div>
+      <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:8px;font-size:12px;">
+        <div style="font-weight:700;color:var(--success);text-transform:uppercase;font-size:11px;">GSTR-9 Annual Return Summary</div>
+        ${row("Table 4 Outward Taxable", fmtINR(g9.table_4_outward_supplies.taxable_value))}
+        ${row("Total Output GST Liability", fmtINR(g9.table_4_outward_supplies.total_output_tax))}
+        ${row("Table 6 Input Tax Credit (ITC)", fmtINR(g9.table_6_itc_availed.total_itc))}
+        ${row("Excess ITC Carryforward", fmtINR(g9.excess_itc_carryforward), "color:var(--warning);")}
+        ${row("Net Cash Tax Payable", fmtINR(g9.net_cash_tax_payable), "border-top:1px solid var(--border);padding-top:8px;font-weight:700;color:var(--brand);")}
       </div>
     `;
   }
@@ -310,7 +318,7 @@
     async inspectClient(companyId) {
       const client = portfolio.clients.find((c) => c.company_id === companyId);
       if (!client) return;
-      const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
+      const apiBase = resolveApiBase();
       if (apiBase) {
         try {
           const resp = await fetch(`${apiBase}/accounting/companies/${companyId}/schedule-iii-gstr9`);
@@ -333,13 +341,13 @@
   window.verifyAllClientsMerkle = async function () {
     const banner = document.getElementById("batchMerkleBanner");
     banner.classList.remove("hidden");
-    const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
+    const apiBase = resolveApiBase();
     if (apiBase) {
       try {
         const resp = await fetch(`${apiBase}/accounting/ca/${CA_ID}/verify-all-merkle`);
         if (resp.ok) {
           const data = await resp.json();
-          banner.innerHTML = `<strong class="text-emerald-400">MCA RULE 11(g) BATCH VERIFICATION PASSED:</strong> Verified ${data.clients_passed}/${data.clients_checked} SME ledgers at ${escapeHtml(data.checked_at)}. Zero tamper events.`;
+          banner.innerHTML = `<strong style="color:var(--success);">MCA RULE 11(g) BATCH VERIFICATION PASSED:</strong> Verified ${data.clients_passed}/${data.clients_checked} SME ledgers at ${escapeHtml(data.checked_at)}. Zero tamper events.`;
           return;
         }
       } catch (_err) {
@@ -347,7 +355,7 @@
       }
     }
     const totalBlocks = portfolio.clients.reduce((s, c) => s + Number(c.merkle_blocks || 1), 0);
-    banner.innerHTML = `<strong class="text-emerald-400">MCA RULE 11(g) BATCH VERIFICATION PASSED:</strong> All ${portfolio.clients.length} client ledgers (${totalBlocks} SHA-256 Merkle blocks) verified intact.`;
+    banner.innerHTML = `<strong style="color:var(--success);">MCA RULE 11(g) BATCH VERIFICATION PASSED:</strong> All ${portfolio.clients.length} client ledgers (${totalBlocks} SHA-256 Merkle blocks) verified intact.`;
   };
 
   window.openOnboardClientModal = function () {
@@ -365,7 +373,7 @@
     const revShare = (fee * 0.25).toFixed(2);
     const newId = "demo_ca_" + Math.random().toString(16).slice(2, 8);
 
-    const apiBase = window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase;
+    const apiBase = resolveApiBase();
     if (apiBase) {
       try {
         await fetch(`${apiBase}/accounting/ca/${CA_ID}/clients`, {
@@ -420,6 +428,15 @@
   };
 
   document.addEventListener("DOMContentLoaded", async () => {
+    document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dlg = document.getElementById(btn.getAttribute("data-close-dialog")) || btn.closest("dialog");
+        if (dlg && dlg.open) dlg.close("cancel");
+      });
+    });
+    document.querySelectorAll("dialog.erp-dialog").forEach((dlg) => {
+      dlg.addEventListener("close", () => { dlg.returnValue = ""; });
+    });
     portfolio = loadLocalPortfolio();
     await tryFetchApiPortfolio();
     renderPortfolio();

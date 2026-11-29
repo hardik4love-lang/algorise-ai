@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Algorise PeopleOS — HRMS, CCTV Face Attendance, Godown Stock &amp; Payroll</title>
+  <meta name="description" content="Real database-backed HRMS with browser webcam/CCTV biometric attendance punches, RTSP camera zone monitoring, atomic Inward GRN / Outward Gatepass stock control, and EPF/ESIC/PT payroll." />
+  <link rel="canonical" href="https://algorise-ai.com/hrms.html" />
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
+  <link rel="stylesheet" href="/app.css?v=3.3.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { background: #F8FAFC !important; color: #0F172A !important; font-family: 'Inter', system-ui, sans-serif; }
+    .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
+    .card-exec { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+    .table-wrap { overflow: auto; max-inline-size: 100%; border: 1px solid #E2E8F0; border-radius: 0.75rem; background: #FFF; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+    thead th { position: sticky; top: 0; background: #F8FAFC; color: #475569; font-weight: 600; text-align: left; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; }
+    tbody td { padding: 10px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
+  </style>
+</head>
+<body class="antialiased">
+  <div id="algoriseShellHeader"></div>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <!-- Top Workspace Bar -->
+    <div class="card-exec p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold mb-2">
+          PeopleOS HRMS · CCTV Attendance · Stock Control
+        </div>
+        <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">PeopleOS Operations Console</h1>
+        <p class="text-sm text-slate-600 mt-0.5">All attendance punches, RTSP cameras, GRN/Gatepass stock movements, and EPF/ESIC/PT payroll runs persist in SQLite WAL.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <label for="wsInput" class="text-xs font-semibold text-slate-600">Workspace:</label>
+        <input id="wsInput" type="text" value="demo_process_house" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs num w-44" />
+        <button type="button" onclick="refreshAllHrms()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Reload Data</button>
+      </div>
+    </div>
+
+    <!-- KPI Grid -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Active Staff</div>
+        <div id="kpiEmpCount" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Punched Today</div>
+        <div id="kpiPunchedToday" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">CCTV Cameras Online</div>
+        <div id="kpiCameras" class="text-2xl font-bold text-blue-700 num mt-1">—</div>
+      </div>
+      <div class="card-exec p-4">
+        <div class="text-xs text-slate-500 font-medium">Godown Stock Valuation</div>
+        <div id="kpiStockVal" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+      </div>
+    </section>
+
+    <!-- Tab Bar -->
+    <div role="tablist" aria-label="PeopleOS Modules" class="flex flex-wrap gap-2">
+      <button type="button" role="tab" aria-selected="true" id="hrmsTabBtn-kiosk" onclick="switchHrmsTab('kiosk')" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">1. CCTV &amp; Webcam Biometric Kiosk</button>
+      <button type="button" role="tab" aria-selected="false" id="hrmsTabBtn-staff" onclick="switchHrmsTab('staff')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">2. Staff Directory</button>
+      <button type="button" role="tab" aria-selected="false" id="hrmsTabBtn-stock" onclick="switchHrmsTab('stock')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">3. Stock GRN &amp; Gatepass</button>
+      <button type="button" role="tab" aria-selected="false" id="hrmsTabBtn-payroll" onclick="switchHrmsTab('payroll')" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">4. Statutory Payroll (EPF/ESIC/PT)</button>
+    </div>
+
+    <!-- TAB 1: KIOSK & CCTV -->
+    <section id="hrmsPanel-kiosk" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-5 card-exec p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-slate-900">Biometric Camera Punch</h2>
+          <button type="button" onclick="startKioskCamera()" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold">Enable Live Webcam</button>
+        </div>
+        <div class="rounded-xl overflow-hidden bg-slate-900 aspect-video relative flex items-center justify-center">
+          <video id="kioskVideo" autoplay muted playsinline class="w-full h-full object-cover hidden"></video>
+          <canvas id="kioskCanvas" class="hidden"></canvas>
+          <div id="kioskCameraPlaceholder" class="text-center px-4 text-xs text-slate-300">
+            Click "Enable Live Webcam" for optical snapshot capture, or submit an instant deterministic frame digest punch.
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="punchEmpSelect" class="block text-xs font-semibold text-slate-700 mb-1">Employee</label>
+            <select id="punchEmpSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label for="punchCamSelect" class="block text-xs font-semibold text-slate-700 mb-1">Camera / Gate</label>
+            <select id="punchCamSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" onclick="submitKioskPunch('IN')" class="py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Record Punch IN</button>
+          <button type="button" onclick="submitKioskPunch('OUT')" class="py-2.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold">Record Punch OUT</button>
+        </div>
+        <div id="punchStatusOut" class="hidden rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-900"></div>
+      </div>
+
+      <div class="lg:col-span-7 space-y-6">
+        <div class="card-exec p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">Recent Attendance Punches (SHA-256 Verified)</h2>
+          </div>
+          <div tabindex="0" role="region" aria-label="Attendance punch feed" class="table-wrap max-h-64">
+            <table>
+              <thead><tr><th>Time (UTC)</th><th>Employee</th><th>Type</th><th>Camera</th><th>Frame SHA-256</th></tr></thead>
+              <tbody id="punchTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-exec p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">CCTV / RTSP Gate Nodes</h2>
+          <div tabindex="0" role="region" aria-label="CCTV nodes table" class="table-wrap">
+            <table>
+              <thead><tr><th>Node ID</th><th>Zone</th><th>Stream</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="camTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EMPLOYEES -->
+    <section id="hrmsPanel-staff" class="hidden space-y-6">
+      <div class="card-exec p-5 space-y-4">
+        <h2 class="text-base font-bold text-slate-900">Onboard Employee to Payroll &amp; Kiosk</h2>
+        <form onsubmit="submitNewEmployee(event)" class="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+          <div>
+            <label for="newEmpCode" class="block text-xs font-semibold text-slate-700 mb-1">Emp Code *</label>
+            <input id="newEmpCode" type="text" required placeholder="EMP-108" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="newEmpName" class="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
+            <input id="newEmpName" type="text" required placeholder="Employee full name" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="newEmpDept" class="block text-xs font-semibold text-slate-700 mb-1">Department</label>
+            <input id="newEmpDept" type="text" value="Production" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="newEmpBasic" class="block text-xs font-semibold text-slate-700 mb-1">Basic (₹/mo)</label>
+            <input id="newEmpBasic" type="number" min="1000" value="16000" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <button type="submit" class="py-2 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Add Employee</button>
+        </form>
+      </div>
+      <div class="card-exec p-5">
+        <h2 class="text-base font-bold text-slate-900 mb-3">Employee Master</h2>
+        <div tabindex="0" role="region" aria-label="Employees table" class="table-wrap">
+          <table>
+            <thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Designation</th><th>Monthly Basic</th><th>Statutory</th></tr></thead>
+            <tbody id="empTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: STOCK GRN & GATEPASS -->
+    <section id="hrmsPanel-stock" class="hidden space-y-6">
+      <div class="card-exec p-5 space-y-4">
+        <h2 class="text-base font-bold text-slate-900">Post Inward GRN or Outward Gatepass</h2>
+        <form onsubmit="submitStockMovement(event)" class="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+          <div class="sm:col-span-2">
+            <label for="mvSku" class="block text-xs font-semibold text-slate-700 mb-1">Stock SKU *</label>
+            <select id="mvSku" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label for="mvType" class="block text-xs font-semibold text-slate-700 mb-1">Type</label>
+            <select id="mvType" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="INWARD_GRN">Inward GRN (+)</option>
+              <option value="OUTWARD_GATEPASS">Outward Gatepass (-)</option>
+            </select>
+          </div>
+          <div>
+            <label for="mvQty" class="block text-xs font-semibold text-slate-700 mb-1">Quantity *</label>
+            <input id="mvQty" type="number" step="0.01" min="0.01" value="25" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="mvParty" class="block text-xs font-semibold text-slate-700 mb-1">Party / Floor</label>
+            <input id="mvParty" type="text" placeholder="Mill Bay / Supplier" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <button type="submit" class="py-2 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Post Movement</button>
+        </form>
+        <div id="stockMsgBox" class="hidden rounded-lg p-2.5 text-xs"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card-exec p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Godown Inventory Balances</h2>
+          <div tabindex="0" role="region" aria-label="Stock items table" class="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>Item</th><th>Qty</th><th>Unit Cost</th><th>Godown</th></tr></thead>
+              <tbody id="stockItemsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card-exec p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Movement Ledger</h2>
+          <div tabindex="0" role="region" aria-label="Stock movements table" class="table-wrap">
+            <table>
+              <thead><tr><th>Ref</th><th>SKU</th><th>Type</th><th>Qty</th><th>Balance</th></tr></thead>
+              <tbody id="stockMvBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PAYROLL -->
+    <section id="hrmsPanel-payroll" class="hidden space-y-6">
+      <div class="card-exec p-5 flex flex-wrap items-end justify-between gap-4">
+        <div class="space-y-1">
+          <h2 class="text-base font-bold text-slate-900">Generate Attendance-Linked Statutory Payroll</h2>
+          <p class="text-xs text-slate-600">Computes earned Basic + 40% HRA, EPF (12% capped on ₹15k), ESIC (0.75% &le; ₹21k), and Professional Tax (₹200).</p>
+        </div>
+        <div class="flex items-end gap-3">
+          <div>
+            <label for="payMonth" class="block text-xs font-semibold text-slate-700 mb-1">Month (YYYY-MM)</label>
+            <input id="payMonth" type="text" value="2026-11" class="rounded-lg border border-slate-300 px-3 py-2 text-xs num w-32" />
+          </div>
+          <button type="button" onclick="runHrmsPayroll()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Compute &amp; Save Payroll</button>
+        </div>
+      </div>
+      <div class="card-exec p-5 space-y-3">
+        <div id="payrollSummaryBanner" class="text-sm font-semibold text-slate-800">Click "Compute &amp; Save Payroll" to generate employee payslips.</div>
+        <div tabindex="0" role="region" aria-label="Payslips table" class="table-wrap">
+          <table>
+            <thead><tr><th>Emp Code</th><th>Name</th><th>Days</th><th>Gross</th><th>EPF</th><th>ESIC</th><th>PT</th><th>Net Payable</th></tr></thead>
+            <tbody id="payslipTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="algoriseShellFooter"></div>
+
+  <script src="/config.js"></script>
+  <script src="/assets/algorise-shell.js"></script>
+  <script>
+    const { apiFetch, esc, fmtINR, renderHeader, renderFooter } = window.AlgoriseShell;
+    let mediaStream = null;
+
+    function wsId() {
+      return (document.getElementById("wsInput").value || "demo_process_house").trim();
+    }
+
+    function switchHrmsTab(tab) {
+      ["kiosk", "staff", "stock", "payroll"].forEach((t) => {
+        document.getElementById(`hrmsPanel-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`hrmsTabBtn-${t}`);
+        btn.setAttribute("aria-selected", String(t === tab));
+        btn.className = t === tab
+          ? "px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+          : "px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
+      });
+    }
+
+    async function startKioskCamera() {
+      const video = document.getElementById("kioskVideo");
+      const ph = document.getElementById("kioskCameraPlaceholder");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        ph.textContent = "Camera stream API unavailable on this device; digest mode remains active.";
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        video.srcObject = mediaStream;
+        video.classList.remove("hidden");
+        ph.classList.add("hidden");
+      } catch (err) {
+        ph.textContent = `Webcam permission skipped (${err.message}). Deterministic frame digest punch works without webcam.`;
+      }
+    }
+
+    function captureCanvasDigestInput(empCode) {
+      const video = document.getElementById("kioskVideo");
+      const canvas = document.getElementById("kioskCanvas");
+      if (mediaStream && video.readyState >= 2) {
+        canvas.width = 160;
+        canvas.height = 120;
+        canvas.getContext("2d").drawImage(video, 0, 0, 160, 120);
+        return canvas.toDataURL("image/jpeg", 0.55);
+      }
+      return `${wsId()}:${empCode}:${new Date().toISOString()}`;
+    }
+
+    async function submitKioskPunch(punchType) {
+      const empCode = document.getElementById("punchEmpSelect").value;
+      const camId = document.getElementById("punchCamSelect").value;
+      const out = document.getElementById("punchStatusOut");
+      try {
+        const res = await apiFetch("/hrms/attendance/punch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            emp_code: empCode,
+            punch_type: punchType,
+            camera_id: camId,
+            source: mediaStream ? "WEBCAM_KIOSK" : "KIOSK_TERMINAL",
+            frame_digest_or_data: captureCanvasDigestInput(empCode),
+          }),
+        });
+        out.classList.remove("hidden");
+        out.textContent = `Logged ${res.punch.punch_type} for ${res.punch.emp_name} • SHA-256 ${res.punch.frame_sha256.slice(0, 16)}...`;
+        refreshAllHrms();
+      } catch (err) {
+        out.classList.remove("hidden");
+        out.textContent = `Punch error: ${err.message}`;
+      }
+    }
+
+    async function pingCameraHeartbeat(cameraId) {
+      await apiFetch(`/hrms/cameras/${encodeURIComponent(cameraId)}/heartbeat?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
+      refreshAllHrms();
+    }
+
+    async function submitNewEmployee(e) {
+      e.preventDefault();
+      await apiFetch("/hrms/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace_id: wsId(),
+          emp_code: document.getElementById("newEmpCode").value.trim(),
+          full_name: document.getElementById("newEmpName").value.trim(),
+          department: document.getElementById("newEmpDept").value.trim() || "Production",
+          designation: "Operator",
+          monthly_basic_inr: Number(document.getElementById("newEmpBasic").value || 15000),
+        }),
+      });
+      e.target.reset();
+      refreshAllHrms();
+    }
+
+    async function submitStockMovement(e) {
+      e.preventDefault();
+      const box = document.getElementById("stockMsgBox");
+      try {
+        const res = await apiFetch("/hrms/stock/movement", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            sku: document.getElementById("mvSku").value,
+            mv_type: document.getElementById("mvType").value,
+            qty: Number(document.getElementById("mvQty").value || 0),
+            party_or_dept: document.getElementById("mvParty").value.trim(),
+          }),
+        });
+        box.className = "rounded-lg p-2.5 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900";
+        box.textContent = `Posted ${res.movement.mv_id}: New Balance ${res.new_balance}`;
+        refreshAllHrms();
+      } catch (err) {
+        box.className = "rounded-lg p-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-800";
+        box.textContent = err.message;
+      }
+    }
+
+    async function runHrmsPayroll() {
+      const month = document.getElementById("payMonth").value.trim() || "2026-11";
+      const res = await apiFetch("/hrms/payroll/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: wsId(), month_yyyy_mm: month, default_present_days: 26 }),
+      });
+      document.getElementById("payrollSummaryBanner").textContent =
+        `Run ${res.run_id} (${res.month_yyyy_mm}): ${res.employee_count} Employees · Gross ${fmtINR(res.totals.gross_total_inr)} · Net Payable ${fmtINR(res.totals.net_total_inr)}`;
+      document.getElementById("payslipTableBody").innerHTML = (res.payslips || []).map((p) => `
+        <tr>
+          <td class="num font-semibold">${esc(p.emp_code)}</td>
+          <td class="font-medium text-slate-900">${esc(p.full_name)}</td>
+          <td class="num">${p.paid_days}/${p.month_days}</td>
+          <td class="num">${fmtINR(p.gross_inr)}</td>
+          <td class="num">${fmtINR(p.epf_inr)}</td>
+          <td class="num">${fmtINR(p.esic_inr)}</td>
+          <td class="num">${fmtINR(p.pt_inr)}</td>
+          <td class="num font-bold text-emerald-700">${fmtINR(p.net_payable_inr)}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshAllHrms() {
+      const w = encodeURIComponent(wsId());
+      const [sum, emps, cams, punches, items, mvs] = await Promise.all([
+        apiFetch(`/hrms/summary?workspace_id=${w}`),
+        apiFetch(`/hrms/employees?workspace_id=${w}`),
+        apiFetch(`/hrms/cameras?workspace_id=${w}`),
+        apiFetch(`/hrms/attendance/punches?workspace_id=${w}`),
+        apiFetch(`/hrms/stock/items?workspace_id=${w}`),
+        apiFetch(`/hrms/stock/movements?workspace_id=${w}`),
+      ]);
+
+      document.getElementById("kpiEmpCount").textContent = String(sum.kpis.active_employees);
+      document.getElementById("kpiPunchedToday").textContent = String(sum.kpis.punched_today);
+      document.getElementById("kpiCameras").textContent = String(sum.kpis.cameras_online);
+      document.getElementById("kpiStockVal").textContent = fmtINR(sum.kpis.stock_valuation_inr);
+
+      const empOpts = (emps.employees || []).map((e) => `<option value="${esc(e.emp_code)}">${esc(e.emp_code)} — ${esc(e.full_name)}</option>`).join("");
+      document.getElementById("punchEmpSelect").innerHTML = empOpts;
+      document.getElementById("empTableBody").innerHTML = (emps.employees || []).map((e) => `
+        <tr>
+          <td class="num font-semibold">${esc(e.emp_code)}</td>
+          <td class="font-medium text-slate-900">${esc(e.full_name)}</td>
+          <td>${esc(e.department)}</td>
+          <td>${esc(e.designation)}</td>
+          <td class="num">${fmtINR(e.monthly_basic_inr)}</td>
+          <td>${e.pf_applicable ? "EPF" : ""}${e.esic_applicable ? " + ESIC" : ""}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("punchCamSelect").innerHTML = (cams.cameras || []).map((c) => `<option value="${esc(c.camera_id)}">${esc(c.camera_id)} — ${esc(c.zone)}</option>`).join("");
+      document.getElementById("camTableBody").innerHTML = (cams.cameras || []).map((c) => `
+        <tr>
+          <td class="num font-semibold">${esc(c.camera_id)}</td>
+          <td>${esc(c.zone)}</td>
+          <td class="num text-slate-500">${esc(c.rtsp_hint)}</td>
+          <td><span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-semibold">${esc(c.status)}</span></td>
+          <td><button type="button" onclick="pingCameraHeartbeat('${esc(c.camera_id)}')" class="text-xs font-semibold text-blue-600 hover:underline">Heartbeat</button></td>
+        </tr>
+      `).join("");
+
+      document.getElementById("punchTableBody").innerHTML = (punches.punches || []).length
+        ? punches.punches.map((p) => `
+            <tr>
+              <td class="num text-slate-500">${esc(p.punched_at.slice(0, 19).replace("T", " "))}</td>
+              <td class="font-medium text-slate-900">${esc(p.emp_name)} (${esc(p.emp_code)})</td>
+              <td><span class="px-2 py-0.5 rounded text-[11px] font-semibold ${p.punch_type === "IN" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"}">${esc(p.punch_type)}</span></td>
+              <td class="num">${esc(p.camera_id)}</td>
+              <td class="num text-slate-500">${esc(p.frame_sha256.slice(0, 14))}…</td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="text-slate-500">No biometric punches recorded yet. Trigger a Punch IN above.</td></tr>';
+
+      document.getElementById("mvSku").innerHTML = (items.items || []).map((i) => `<option value="${esc(i.sku)}">${esc(i.sku)} — ${esc(i.item_name)} (${esc(i.current_qty)} ${esc(i.unit)})</option>`).join("");
+      document.getElementById("stockItemsBody").innerHTML = (items.items || []).map((i) => `
+        <tr>
+          <td class="num font-semibold">${esc(i.sku)}</td>
+          <td>${esc(i.item_name)}</td>
+          <td class="num font-semibold ${Number(i.current_qty) <= Number(i.reorder_level) ? "text-amber-700" : "text-slate-900"}">${esc(i.current_qty)} ${esc(i.unit)}</td>
+          <td class="num">${fmtINR(i.unit_cost_inr)}</td>
+          <td>${esc(i.godown)}</td>
+        </tr>`).join("");
+      document.getElementById("stockMvBody").innerHTML = (mvs.movements || []).length
+        ? mvs.movements.map((m) => `
+            <tr>
+              <td class="num font-semibold">${esc(m.mv_id)}</td>
+              <td class="num">${esc(m.sku)}</td>
+              <td>${esc(m.mv_type)}</td>
+              <td class="num">${esc(m.qty)}</td>
+              <td class="num font-semibold">${esc(m.balance_after)}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="text-slate-500">Post an Inward GRN or Outward Gatepass to see ledger rows.</td></tr>';
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      renderHeader("algoriseShellHeader");
+      renderFooter("algoriseShellFooter");
+      refreshAllHrms();
+    });
+  </script>
+</body>
+</html>

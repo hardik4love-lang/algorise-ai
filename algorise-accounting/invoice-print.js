@@ -1,0 +1,188 @@
+/**
+ * Algorise BooksOS — Clean A4 Tax Invoice & Party Khata PDF Print Renderer
+ * Renders high-contrast black-on-white GST invoices + UPI QR onto #printSheetContainer.
+ */
+(function (root) {
+  "use strict";
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function inr(val) {
+    return "₹" + Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function openTaxInvoiceModal(payload) {
+    const dlg = document.getElementById("printSheetDialog");
+    const box = document.getElementById("printSheetContent");
+    if (!dlg || !box) return;
+
+    const seller = payload.seller || {};
+    const buyer = payload.buyer || {};
+    const bank = seller.bank_details || {};
+    const totals = payload.totals || {};
+    const rows = (payload.items || [])
+      .map(
+        (it, idx) => `<tr>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:center;">${idx + 1}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;font-weight:600;">${esc(it.item_name)}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:center;">${esc(it.hsn_code || "-")}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:right;">${esc(it.qty)} ${esc(it.unit || "")}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:right;">${inr(it.rate)}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:right;">${inr(it.taxable_value)}</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:right;">${esc(it.gst_rate)}%</td>
+          <td style="padding:6px;border:1px solid #CBD5E1;text-align:right;font-weight:700;">${inr(it.line_total)}</td>
+        </tr>`
+      )
+      .join("");
+
+    const bankHtml = bank.account_no
+      ? `<div><strong>Bank:</strong> ${esc(bank.bank_name || "")} · <strong>A/C:</strong> ${esc(bank.account_no)} · <strong>IFSC:</strong> ${esc(bank.ifsc || "")}</div>`
+      : `<div><strong>Payment Mode:</strong> Bank NEFT / UPI (${esc(seller.upi_vpa || "Configure in Business Settings")})</div>`;
+
+    const irnHtml = payload.einvoice
+      ? `<div style="margin-top:6px;padding:6px;border:1px solid #CBD5E1;font-size:10px;background:#F8FAFC;">
+           <strong>e-Invoice IRN:</strong> ${esc(payload.einvoice.irn)} · <strong>Ack:</strong> ${esc(payload.einvoice.ack_no)}
+           ${payload.einvoice.ewb_no ? ` · <strong>E-Way Bill:</strong> ${esc(payload.einvoice.ewb_no)}` : ""}
+         </div>`
+      : "";
+
+    box.innerHTML = `
+      <div style="background:#FFFFFF;color:#0F172A;padding:24px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.45;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0F172A;padding-bottom:12px;">
+          <div>
+            <div style="font-size:18px;font-weight:800;color:#0F172A;">${esc(seller.name || "Your Business Name")}</div>
+            <div style="font-size:11px;color:#334155;">GSTIN: <strong>${esc(seller.gstin || "Unregistered")}</strong> · State Code: ${esc(seller.state_code || "24")}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:16px;font-weight:800;letter-spacing:0.04em;">${esc(payload.document_title || "TAX INVOICE")}</div>
+            <div><strong>Invoice No:</strong> ${esc(payload.voucher_no)}</div>
+            <div><strong>Date:</strong> ${esc(payload.voucher_date)}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;margin-top:12px;padding:10px;border:1px solid #CBD5E1;background:#F8FAFC;">
+          <div>
+            <div style="font-size:10px;text-transform:uppercase;color:#475569;font-weight:700;">Billed To</div>
+            <div style="font-size:13px;font-weight:700;">${esc(buyer.name || "Cash / Counter Party")}</div>
+            <div>GSTIN: ${esc(buyer.gstin || "Consumer / Unregistered")}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:10px;text-transform:uppercase;color:#475569;font-weight:700;">Place of Supply</div>
+            <div>State Code ${esc((buyer.gstin || "").slice(0, 2) || seller.state_code || "24")}</div>
+          </div>
+        </div>
+
+        ${irnHtml}
+
+        <table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:11px;">
+          <thead>
+            <tr style="background:#F1F5F9;">
+              <th style="padding:6px;border:1px solid #CBD5E1;">#</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:left;">Description of Goods / Services</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;">HSN/SAC</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:right;">Qty</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:right;">Rate</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:right;">Taxable</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:right;">GST%</th>
+              <th style="padding:6px;border:1px solid #CBD5E1;text-align:right;">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:14px;gap:16px;">
+          <div style="flex:1;">
+            <div style="font-size:11px;"><strong>Amount Chargeable (in words):</strong></div>
+            <div style="font-weight:700;margin-bottom:8px;">${esc(totals.amount_in_words || "")}</div>
+            <div style="font-size:11px;padding:8px;border:1px solid #CBD5E1;">
+              ${bankHtml}
+              ${payload.upi_uri ? `<div style="margin-top:4px;"><strong>Pay Instant via UPI QR:</strong> Scan on GPay / PhonePe / Paytm</div>` : ""}
+            </div>
+            ${payload.upi_uri ? `<canvas id="invoiceQrCanvas" style="margin-top:8px;border:1px solid #CBD5E1;"></canvas>` : ""}
+          </div>
+          <div style="width:240px;border:1px solid #CBD5E1;padding:10px;font-size:11px;">
+            <div style="display:flex;justify-content:space-between;padding:2px 0;"><span>Taxable Value</span><span>${inr(totals.taxable_value)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:2px 0;"><span>CGST</span><span>${inr(totals.cgst)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:2px 0;"><span>SGST</span><span>${inr(totals.sgst)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:2px 0;"><span>IGST</span><span>${inr(totals.igst)}</span></div>
+            <div style="display:flex;justify-content:space-between;padding:6px 0 2px;margin-top:4px;border-top:2px solid #0F172A;font-size:13px;font-weight:800;">
+              <span>Grand Total</span><span>${inr(totals.grand_total)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;margin-top:20px;padding-top:10px;border-top:1px solid #CBD5E1;font-size:10px;color:#475569;">
+          <div>Subject to local jurisdiction. Generated by Algorise BooksOS.</div>
+          <div style="text-align:right;font-weight:700;color:#0F172A;">For ${esc(seller.name || "")}<br/><br/>Authorised Signatory</div>
+        </div>
+      </div>
+    `;
+
+    if (!dlg.open) dlg.showModal();
+    if (payload.upi_uri && root.BooksQR) {
+      const c = document.getElementById("invoiceQrCanvas");
+      if (c) root.BooksQR.drawToCanvas(c, payload.upi_uri, 128);
+    }
+  }
+
+  function openPartyStatementModal(companyName, stmt) {
+    const dlg = document.getElementById("printSheetDialog");
+    const box = document.getElementById("printSheetContent");
+    if (!dlg || !box) return;
+
+    const led = stmt.ledger || {};
+    const rows = (stmt.transactions || [])
+      .map(
+        (t) => `<tr>
+          <td style="padding:5px;border:1px solid #CBD5E1;">${esc(t.date)}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;">${esc(t.voucher_type)}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;">${esc(t.voucher_no)}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;">${esc(t.narration || t.bill_ref || "-")}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;text-align:right;">${Number(t.debit) > 0 ? inr(t.debit) : "-"}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;text-align:right;">${Number(t.credit) > 0 ? inr(t.credit) : "-"}</td>
+          <td style="padding:5px;border:1px solid #CBD5E1;text-align:right;font-weight:700;">${inr(t.running_balance)} ${esc(t.balance_side)}</td>
+        </tr>`
+      )
+      .join("");
+
+    box.innerHTML = `
+      <div style="background:#FFFFFF;color:#0F172A;padding:24px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;">
+        <div style="border-bottom:2px solid #0F172A;padding-bottom:8px;margin-bottom:10px;display:flex;justify-content:space-between;">
+          <div>
+            <div style="font-size:16px;font-weight:800;">${esc(companyName)}</div>
+            <div style="font-size:12px;">Ledger Account Statement: <strong>${esc(led.name)}</strong> (${esc(led.parent_group || "")})</div>
+            ${led.gstin ? `<div style="font-size:11px;color:#334155;">Party GSTIN: ${esc(led.gstin)}</div>` : ""}
+          </div>
+          <div style="text-align:right;">
+            <div><strong>Opening:</strong> ${inr(stmt.opening_balance)} ${esc(stmt.opening_side)}</div>
+            <div style="font-size:13px;font-weight:800;">Closing: ${inr(stmt.closing_balance)} ${esc(stmt.closing_side)}</div>
+          </div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          <thead>
+            <tr style="background:#F1F5F9;">
+              <th style="padding:5px;border:1px solid #CBD5E1;">Date</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;">Type</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;">Vch No</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;text-align:left;">Particulars</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;text-align:right;">Debit</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;text-align:right;">Credit</th>
+              <th style="padding:5px;border:1px solid #CBD5E1;text-align:right;">Balance</th>
+            </tr>
+          </thead>
+          <tbody>${rows || '<tr><td colspan="7" style="padding:10px;text-align:center;">No transactions recorded yet.</td></tr>'}</tbody>
+        </table>
+      </div>
+    `;
+    if (!dlg.open) dlg.showModal();
+  }
+
+  root.BooksPrint = { openTaxInvoiceModal, openPartyStatementModal };
+})(typeof window !== "undefined" ? window : globalThis);
