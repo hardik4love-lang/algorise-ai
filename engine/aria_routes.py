@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -27,11 +28,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from aria.model_router import FreeModelRouter
 from engine.aria_agent_orchestrator import AriaInfluencerOrchestrator
 from engine.aria_content_studio import AriaAutonomousContentStudio
+from engine.aria_video_renderer import render_aria_reel_mp4
 from engine.aria_youtube_influencer import AriaYouTubeInfluencerEngine
 from engine.logging import get_logger
 from engine.security import verify_api_key
@@ -44,6 +47,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("ALGORISE_DATA_DIR", str(ROOT_DIR / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ARIA_DB_PATH = DATA_DIR / "aria_studio.db"
+ARIA_REELS_DIR = DATA_DIR / "aria_reels"
+ARIA_REELS_DIR.mkdir(parents=True, exist_ok=True)
+SAFE_REEL_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(?:mp4|mp3|jpg)$")
 
 _yt_engine = AriaYouTubeInfluencerEngine()
 _studio_engine = AriaAutonomousContentStudio()
@@ -115,6 +121,11 @@ def _init_aria_db() -> None:
                 safety_score REAL NOT NULL DEFAULT 0.99,
                 status TEXT NOT NULL DEFAULT 'SAFETY_APPROVED',
                 scheduled_for TEXT DEFAULT '',
+                video_url TEXT DEFAULT '',
+                audio_url TEXT DEFAULT '',
+                poster_url TEXT DEFAULT '',
+                duration_sec REAL DEFAULT 0.0,
+                voice_engine TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             );
 
@@ -129,6 +140,17 @@ def _init_aria_db() -> None:
             );
             """
         )
+        for col_ddl in (
+            "ALTER TABLE aria_content_calendar ADD COLUMN video_url TEXT DEFAULT ''",
+            "ALTER TABLE aria_content_calendar ADD COLUMN audio_url TEXT DEFAULT ''",
+            "ALTER TABLE aria_content_calendar ADD COLUMN poster_url TEXT DEFAULT ''",
+            "ALTER TABLE aria_content_calendar ADD COLUMN duration_sec REAL DEFAULT 0.0",
+            "ALTER TABLE aria_content_calendar ADD COLUMN voice_engine TEXT DEFAULT ''",
+        ):
+            try:
+                conn.execute(col_ddl)
+            except sqlite3.OperationalError:
+                pass
 
 
 _init_aria_db()
@@ -275,8 +297,8 @@ def _ensure_aria_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
         conn.execute(
             """
             INSERT INTO aria_content_calendar
-            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SCHEDULED', 'Daily 19:00 IST', ?)
+            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, video_url, audio_url, poster_url, duration_sec, voice_engine, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SCHEDULED', 'Daily 19:00 IST', '/assets/kailasa_viral_reel_aria.mp4', '/assets/kailasa_aria_voiceover.mp3', '', 28.0, 'edge-tts:en-US-JennyNeural', ?)
             """,
             (
                 f"CNT-{uuid.uuid4().hex[:8].upper()}",
@@ -300,8 +322,8 @@ def _ensure_aria_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
         conn.execute(
             """
             INSERT INTO aria_content_calendar
-            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SAFETY_APPROVED', 'Daily 20:30 IST', ?)
+            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, video_url, audio_url, poster_url, duration_sec, voice_engine, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SAFETY_APPROVED', 'Daily 20:30 IST', '/assets/reels/aria_shruhi_couture_reel.mp4', '/assets/reels/aria_shruhi_couture_reel.mp3', '/assets/reels/aria_shruhi_couture_reel.jpg', 19.6, 'edge-tts:en-IN-NeerjaNeural', ?)
             """,
             (
                 f"CNT-{uuid.uuid4().hex[:8].upper()}",
@@ -362,6 +384,7 @@ class InfluencerGenerateRequest(BaseModel):
     language: str = Field("English", max_length=32)
     cta_url: str = Field("https://algorise-ai.com/marketer.html", max_length=300)
     scheduled_for: str = Field("Tomorrow 19:30 IST", max_length=64)
+    product_image_b64: Optional[str] = Field(default=None, max_length=3_000_000)
 
 
 class CalendarPatchRequest(BaseModel):
@@ -497,6 +520,22 @@ async def get_aria_overview(
     orch_status = _orchestrator.get_orchestration_status()
     hosted_reels = [
         {
+            "id": "aria_shruhi_couture",
+            "title": "Aria × Shruhi Couture Showcase (Hinglish Neural Voice)",
+            "video_url": "/assets/reels/aria_shruhi_couture_reel.mp4",
+            "audio_url": "/assets/reels/aria_shruhi_couture_reel.mp3",
+            "poster_url": "/assets/reels/aria_shruhi_couture_reel.jpg",
+            "channel": "Instagram Reels & WhatsApp Commerce",
+        },
+        {
+            "id": "aria_enterprise_pitch",
+            "title": "Algorise 6-Suite Enterprise Pitch (Aria Presenter)",
+            "video_url": "/assets/reels/aria_enterprise_pitch_reel.mp4",
+            "audio_url": "/assets/reels/aria_enterprise_pitch_reel.mp3",
+            "poster_url": "/assets/reels/aria_enterprise_pitch_reel.jpg",
+            "channel": "YouTube Shorts & LinkedIn Video",
+        },
+        {
             "id": "kailasa_aria",
             "title": "Kailasa Temple Top-Down Marvel (Aria Narration)",
             "video_url": "/assets/kailasa_viral_reel_aria.mp4",
@@ -625,8 +664,8 @@ async def generate_influencer_package(
             detail=f"Blocked by Aria Brand Safety Gate: {'; '.join(flags)}",
         )
 
-    lang_tag = f"[{lang}] " if lang.lower() != "english" else ""
-    hook = f"{lang_tag}How {brand} turns {topic} into measurable customer growth without wasting budget."
+    lang_prefix = f"Namaste! " if lang.lower() in ("hinglish", "hindi", "gujarati") else ""
+    hook = f"{lang_prefix}How {brand} turns {topic} into verified buyer conversions."
     hook_score = 72
     if len(hook) <= 135:
         hook_score += 8
@@ -637,9 +676,9 @@ async def generate_influencer_package(
     hook_score = min(98, hook_score)
     retention_pct = round(54.0 + (hook_score * 0.34), 1)
     script = (
-        f"{hook} Most teams handle {topic} manually and lose high-intent buyers inside public comments or delayed spreadsheets. "
-        f"With {brand} powered by Algorise AI, inquiries trigger sub-second protection, automated WhatsApp follow-ups, "
-        f"and verified tracking end-to-end. Click the link in bio or visit {req.cta_url} to see it live."
+        f"{hook} Stop losing high-intent inquiries to manual spreadsheets. "
+        f"{brand} with Algorise AI captures leads automatically and follows up instantly on WhatsApp. "
+        f"Visit {req.cta_url} to launch live."
     )
     storyboard = [
         {"scene": "00:00-00:05", "visual": "Bold kinetic hook caption + brand showcase", "voice": hook},
@@ -657,13 +696,32 @@ async def generate_influencer_package(
     now = datetime.now(timezone.utc).isoformat()
     title = f"{brand}: {topic[:55]} | Aria AI"
 
+    fast_cap_raw = os.getenv("ARIA_MAX_RENDER_SEC", "").strip()
+    max_dur = float(fast_cap_raw) if fast_cap_raw else None
+    rendered = await render_aria_reel_mp4(
+        content_id=cid,
+        brand_name=brand,
+        topic=topic,
+        script_text=script,
+        cta_url=req.cta_url.strip(),
+        language=lang,
+        out_dir=ARIA_REELS_DIR,
+        product_image_b64=req.product_image_b64,
+        max_duration_sec=max_dur,
+    )
+    video_url = f"/api/v1/aria/reels/{cid}.mp4"
+    audio_url = f"/api/v1/aria/reels/{cid}.mp3"
+    poster_url = f"/api/v1/aria/reels/{cid}.jpg"
+    duration_sec = float(rendered["duration_sec"])
+    voice_engine = str(rendered["voice_engine"])
+
     with _connect() as conn:
         _ensure_aria_workspace(conn, req.workspace_id)
         conn.execute(
             """
             INSERT INTO aria_content_calendar
-            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'SAFETY_APPROVED', ?, ?)
+            (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, video_url, audio_url, poster_url, duration_sec, voice_engine, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'SAFETY_APPROVED', ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 cid,
@@ -679,6 +737,11 @@ async def generate_influencer_package(
                 f"Try live at {req.cta_url}",
                 score,
                 req.scheduled_for.strip(),
+                video_url,
+                audio_url,
+                poster_url,
+                duration_sec,
+                voice_engine,
                 now,
             ),
         )
@@ -689,8 +752,28 @@ async def generate_influencer_package(
         "safety_score": score,
         "viral_hook_score": hook_score,
         "estimated_retention_pct": retention_pct,
+        "video_url": video_url,
+        "audio_url": audio_url,
+        "poster_url": poster_url,
+        "duration_sec": duration_sec,
+        "voice_engine": voice_engine,
+        "resolution": rendered["resolution"],
         "content": dict(row),
     }
+
+
+@router.get("/reels/{filename}")
+async def get_generated_reel_asset(filename: str) -> FileResponse:
+    """Stream synthesized 9:16 H.264 MP4 reels, MP3 neural voiceovers, and poster JPGs."""
+    if not SAFE_REEL_FILENAME_RE.match(filename):
+        raise HTTPException(status_code=400, detail="Invalid reel asset filename")
+    base_dir = ARIA_REELS_DIR.resolve()
+    target = (base_dir / filename).resolve()
+    if target.parent != base_dir or not target.is_file():
+        raise HTTPException(status_code=404, detail="Reel asset not found")
+    ext = target.suffix.lower()
+    media_type = "video/mp4" if ext == ".mp4" else ("audio/mpeg" if ext == ".mp3" else "image/jpeg")
+    return FileResponse(path=target, media_type=media_type, filename=filename)
 
 
 @router.patch("/calendar/{content_id}")

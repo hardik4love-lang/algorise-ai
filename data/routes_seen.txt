@@ -55,6 +55,7 @@
 /api/v1/aria/calendar/{content_id}
 /api/v1/aria/influencer/generate
 /api/v1/aria/overview
+/api/v1/aria/reels/{filename}
 /api/v1/aria/tasks
 /api/v1/aria/tasks/{task_id}
 /api/v1/attribution/funnel

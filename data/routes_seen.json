@@ -1,6 +1,6 @@
 {
-  "flat_count": 159,
-  "nested_count": 159,
+  "flat_count": 160,
+  "nested_count": 160,
   "openapi_paths": [
     "/api/v1/accounting/admin/billing/orders",
     "/api/v1/accounting/admin/billing/orders/{order_id}/activate",
@@ -59,6 +59,7 @@
     "/api/v1/aria/calendar/{content_id}",
     "/api/v1/aria/influencer/generate",
     "/api/v1/aria/overview",
+    "/api/v1/aria/reels/{filename}",
     "/api/v1/aria/tasks",
     "/api/v1/aria/tasks/{task_id}",
     "/api/v1/attribution/funnel",
@@ -216,6 +217,7 @@
     "/api/v1/aria/calendar/{content_id}",
     "/api/v1/aria/influencer/generate",
     "/api/v1/aria/overview",
+    "/api/v1/aria/reels/{filename}",
     "/api/v1/aria/tasks",
     "/api/v1/aria/tasks/{task_id}",
     "/api/v1/attribution/funnel",
