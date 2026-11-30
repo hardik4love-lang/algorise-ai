@@ -14,6 +14,7 @@ Replaces synthetic text mockups with real multi-scene HD vertical reels:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import math
@@ -22,7 +23,6 @@ import re
 import shutil
 import struct
 import subprocess
-import tempfile
 import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -41,9 +41,14 @@ PRESENTER_PATH = STUDIO_ASSETS_DIR / "aria_presenter.jpg"
 SCENE_COUTURE_PATH = STUDIO_ASSETS_DIR / "scene_couture.jpg"
 SCENE_ENTERPRISE_PATH = STUDIO_ASSETS_DIR / "scene_enterprise.jpg"
 
-VIDEO_WIDTH = 720
-VIDEO_HEIGHT = 1280
-VIDEO_FPS = 20
+VIDEO_WIDTH = 480
+VIDEO_HEIGHT = 854
+VIDEO_FPS = 12
+_SCALE = VIDEO_WIDTH / 720.0
+
+
+def _sc(val: float) -> int:
+    return int(round(val * _SCALE))
 
 VOICE_BY_LANGUAGE: Dict[str, Tuple[str, str]] = {
     "english": ("en-US-JennyNeural", "+4%"),
@@ -200,14 +205,14 @@ def _build_circular_avatar(presenter_master: Image.Image, size: int = 152) -> Tu
 def _build_scrim_overlay() -> Image.Image:
     scrim = Image.new("RGBA", (VIDEO_WIDTH, VIDEO_HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(scrim)
-    # Top subtle vignette for header pill
-    for y in range(150):
-        alpha = int(145 * (1.0 - y / 150.0))
+    top_h = _sc(150)
+    for y in range(top_h):
+        alpha = int(145 * (1.0 - y / max(1, top_h)))
         draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(8, 12, 24, alpha))
-    # Bottom cinema scrim for crisp white captions + CTA
-    start_y = VIDEO_HEIGHT - 510
+    bot_span = _sc(510)
+    start_y = VIDEO_HEIGHT - bot_span
     for y in range(start_y, VIDEO_HEIGHT):
-        ratio = (y - start_y) / 510.0
+        ratio = (y - start_y) / max(1, bot_span)
         alpha = int(215 * (ratio ** 0.85))
         draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(7, 11, 22, alpha))
     return scrim
@@ -245,49 +250,49 @@ def _wrap_caption(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFon
     return lines
 
 
-async def render_aria_reel_mp4(
+def _encode_video_sync(
+    ffmpeg_exe: str,
     content_id: str,
     brand_name: str,
     topic: str,
     script_text: str,
     cta_url: str,
-    language: str,
     out_dir: Path,
-    product_image_b64: Optional[str] = None,
-    max_duration_sec: Optional[float] = None,
-) -> Dict[str, Any]:
-    """Synthesize neural narration MP3 and encode real 720x1280 H.264/AAC MP4 reel."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    ffmpeg_exe = _resolve_ffmpeg()
-    mp3_path = out_dir / f"{content_id}.mp3"
-    mp4_path = out_dir / f"{content_id}.mp4"
-    poster_path = out_dir / f"{content_id}.jpg"
-
-    _, total_dur, voice_engine = await _synthesize_voice_track(ffmpeg_exe, script_text, language, mp3_path)
-    if max_duration_sec is not None:
-        total_dur = min(total_dur, float(max_duration_sec))
-
+    mp3_path: Path,
+    mp4_path: Path,
+    poster_path: Path,
+    total_dur: float,
+    product_image_b64: Optional[str],
+) -> None:
     presenter_master, product_master = _load_scene_bases(topic, product_image_b64)
-    pip_avatar, pip_mask = _build_circular_avatar(presenter_master, size=154)
+    pip_sz = _sc(154)
+    pip_avatar, pip_mask = _build_circular_avatar(presenter_master, size=pip_sz)
     scrim = _build_scrim_overlay()
     cues = _segment_script_cues(script_text, total_dur)
 
-    font_tag = _load_font(20, True)
-    font_brand = _load_font(28, True)
-    font_cap = _load_font(34, True)
-    font_cta = _load_font(20, True)
-    font_small = _load_font(18, False)
+    font_tag = _load_font(max(12, _sc(20)), True)
+    font_brand = _load_font(max(14, _sc(28)), True)
+    font_cap = _load_font(max(17, _sc(34)), True)
+    font_cta = _load_font(max(12, _sc(20)), True)
+    font_small = _load_font(max(11, _sc(18)), False)
+
+    # Pre-wrap every caption cue once instead of computing textbbox per frame
+    scratch_draw = ImageDraw.Draw(scrim)
+    wrapped_cues = [
+        (cs, ce, ctxt, _wrap_caption(scratch_draw, ctxt, font_cap, VIDEO_WIDTH - _sc(72)))
+        for cs, ce, ctxt in cues
+    ]
 
     total_frames = max(12, int(math.ceil(total_dur * VIDEO_FPS)))
-
-    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp_vid:
-        tmp_mp4 = Path(tmp_vid.name)
-    tmp_err = tmp_mp4.with_suffix(".ffmpeg.log")
+    tmp_mp4 = out_dir / f".{content_id}.tmp.mp4"
+    tmp_err = out_dir / f".{content_id}.ffmpeg.log"
 
     try:
+        # Cap threads=1 & zerolatency with bounded bitrate so Render executes quickly in <30MB RSS.
         ffmpeg_cmd = [
             ffmpeg_exe,
             "-y",
+            "-threads", "1",
             "-f", "rawvideo",
             "-vcodec", "rawvideo",
             "-s", f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}",
@@ -297,15 +302,18 @@ async def render_aria_reel_mp4(
             "-i", str(mp3_path),
             "-c:v", "libx264",
             "-preset", "ultrafast",
-            "-crf", "23",
+            "-tune", "zerolatency",
+            "-x264-params", "ref=1:bframes=0:rc-lookahead=0:threads=1",
+            "-crf", "26",
+            "-maxrate", "850k",
+            "-bufsize", "1700k",
             "-pix_fmt", "yuv420p",
             "-c:a", "aac",
-            "-b:a", "128k",
+            "-b:a", "96k",
             "-movflags", "+faststart",
             "-shortest",
             str(tmp_mp4),
         ]
-        # File-backed stderr prevents Windows/Linux OS pipe deadlocks when streaming raw frames.
         with open(tmp_err, "wb") as err_file:
             proc = subprocess.Popen(
                 ffmpeg_cmd,
@@ -316,11 +324,14 @@ async def render_aria_reel_mp4(
             assert proc.stdin is not None
 
             poster_saved = False
+            pad_x = _sc(24)
+            cta_host = cta_url.replace("https://", "").replace("http://", "").rstrip("/")
+            clean_cta = f"{brand_name[:20]} · {cta_host}"[:52]
+
             for f_idx in range(total_frames):
                 t = f_idx / VIDEO_FPS
                 pct = min(1.0, t / max(0.2, total_dur))
 
-                # Scene timing: Hook (Aria Studio 0->0.34), Showcase (Product/B-Roll + Aria PiP 0.34->0.84), Finale CTA (0.84->1.0)
                 if pct < 0.32:
                     frame_rgb = _ken_burns_crop(presenter_master, pct / 0.32, reverse=False)
                     show_pip = False
@@ -339,72 +350,65 @@ async def render_aria_reel_mp4(
                     frame_rgb = _ken_burns_crop(presenter_master, 0.5 + scene_p * 0.5, reverse=True)
                     show_pip = False
 
-                # Blend scrim directly onto RGB in-place to avoid per-frame full-frame RGBA allocations
                 frame_rgb.paste(scrim, (0, 0), scrim)
                 d = ImageDraw.Draw(frame_rgb, "RGBA")
 
-                # Top status pill & reel timeline progress
-                d.rectangle([24, 18, VIDEO_WIDTH - 24, 24], fill=(255, 255, 255, 55))
-                d.rectangle([24, 18, 24 + int((VIDEO_WIDTH - 48) * pct), 24], fill=(16, 185, 129, 255))
+                bar_top, bar_bot = _sc(18), _sc(24)
+                d.rectangle([pad_x, bar_top, VIDEO_WIDTH - pad_x, bar_bot], fill=(255, 255, 255, 55))
+                d.rectangle([pad_x, bar_top, pad_x + int((VIDEO_WIDTH - pad_x * 2) * pct), bar_bot], fill=(16, 185, 129, 255))
 
-                d.rounded_rectangle([24, 40, 355, 80], radius=20, fill=(11, 17, 32, 215), outline=(16, 185, 129, 200), width=2)
-                dot_col = (16, 185, 129, 255) if (f_idx // 8) % 2 == 0 else (56, 189, 248, 255)
-                d.ellipse([40, 53, 54, 67], fill=dot_col)
-                d.text((64, 49), "ARIA AI INFLUENCER · 9:16", fill=(248, 250, 252), font=font_tag)
+                d.rounded_rectangle([pad_x, _sc(40), _sc(355), _sc(80)], radius=_sc(20), fill=(11, 17, 32, 215), outline=(16, 185, 129, 200), width=2)
+                dot_col = (16, 185, 129, 255) if (f_idx // 6) % 2 == 0 else (56, 189, 248, 255)
+                d.ellipse([_sc(40), _sc(53), _sc(54), _sc(67)], fill=dot_col)
+                d.text((_sc(64), _sc(49)), "ARIA AI INFLUENCER · 9:16", fill=(248, 250, 252), font=font_tag)
 
-                # Floating Circular Talking Presenter Cam during product/scene showcase
                 if show_pip:
-                    px, py = VIDEO_WIDTH - 186, 98
-                    pulse = int(4 + 4 * abs(math.sin(t * 10.0)))
-                    d.ellipse([px - pulse, py - pulse, px + 154 + pulse, py + 154 + pulse], fill=(16, 185, 129, 220))
+                    px, py = VIDEO_WIDTH - _sc(186), _sc(98)
+                    pulse = max(2, int(_sc(4) + _sc(4) * abs(math.sin(t * 10.0))))
+                    d.ellipse([px - pulse, py - pulse, px + pip_sz + pulse, py + pip_sz + pulse], fill=(16, 185, 129, 220))
                     frame_rgb.paste(pip_avatar, (px, py), pip_mask)
                     d = ImageDraw.Draw(frame_rgb, "RGBA")
-                    d.rounded_rectangle([px + 18, py + 144, px + 136, py + 170], radius=10, fill=(15, 23, 42, 235))
-                    d.text((px + 33, py + 148), "ARIA LIVE", fill=(52, 211, 153), font=font_small)
+                    d.rounded_rectangle([px + _sc(18), py + pip_sz - _sc(10), px + _sc(136), py + pip_sz + _sc(16)], radius=_sc(10), fill=(15, 23, 42, 235))
+                    d.text((px + _sc(33), py + pip_sz - _sc(6)), "ARIA LIVE", fill=(52, 211, 153), font=font_small)
 
-                # Brand Spotlight Header above captions
-                d.text((32, VIDEO_HEIGHT - 418), brand_name[:32].upper(), fill=(52, 211, 153), font=font_brand)
+                d.text((_sc(32), VIDEO_HEIGHT - _sc(418)), brand_name[:32].upper(), fill=(52, 211, 153), font=font_brand)
 
-                # Timed spoken captions with emerald/gold speech progress
-                cur_text, s_t, e_t = cues[0][2], cues[0][0], cues[0][1]
-                for cs, ce, ctxt in cues:
+                cur_text, s_t, e_t, lines = wrapped_cues[0][2], wrapped_cues[0][0], wrapped_cues[0][1], wrapped_cues[0][3]
+                for cs, ce, ctxt, clines in wrapped_cues:
                     if cs <= t <= ce + 0.05:
-                        cur_text, s_t, e_t = ctxt, cs, ce
+                        cur_text, s_t, e_t, lines = ctxt, cs, ce, clines
                         break
                 turn_prog = min(1.0, (t - s_t) / max(0.25, e_t - s_t))
-                lines = _wrap_caption(d, cur_text, font_cap, VIDEO_WIDTH - 72)
                 char_total = max(1, len(cur_text))
                 lit_chars = int(char_total * min(1.0, turn_prog + 0.12))
                 acc = 0
-                cy = VIDEO_HEIGHT - 368
+                cy = VIDEO_HEIGHT - _sc(368)
                 for ln in lines[:4]:
                     col = (253, 224, 71) if acc < lit_chars else (255, 255, 255)
-                    d.text((34, cy + 2), ln, fill=(0, 0, 0), font=font_cap)
-                    d.text((32, cy), ln, fill=col, font=font_cap)
+                    d.text((_sc(34), cy + 2), ln, fill=(0, 0, 0), font=font_cap)
+                    d.text((_sc(32), cy), ln, fill=col, font=font_cap)
                     acc += len(ln) + 1
-                    cy += 44
+                    cy += _sc(44)
 
-                # Live speech equalizer bars
+                eq_base = VIDEO_HEIGHT - _sc(122)
                 for b in range(22):
-                    bh = int(10 + 30 * abs(math.sin(t * 11.5 + b * 0.55)))
-                    bx = 32 + b * 29
+                    bh = int(_sc(10) + _sc(30) * abs(math.sin(t * 11.5 + b * 0.55)))
+                    bx = _sc(32 + b * 29)
+                    bw = max(6, _sc(16))
                     bar_col = (56, 189, 248, 235) if b % 2 == 0 else (16, 185, 129, 235)
-                    d.rounded_rectangle([bx, VIDEO_HEIGHT - 122 - bh, bx + 16, VIDEO_HEIGHT - 122], radius=4, fill=bar_col)
+                    d.rounded_rectangle([bx, eq_base - bh, bx + bw, eq_base], radius=3, fill=bar_col)
 
-                # Bottom CTA Glass Bar
                 cta_fill = (37, 99, 235, 245) if pct >= 0.84 else (15, 23, 42, 230)
-                d.rounded_rectangle([24, VIDEO_HEIGHT - 98, VIDEO_WIDTH - 24, VIDEO_HEIGHT - 30], radius=16, fill=cta_fill, outline=(96, 165, 250, 210), width=2)
-                cta_host = cta_url.replace("https://", "").replace("http://", "").rstrip("/")
-                clean_cta = f"{brand_name[:20]} · {cta_host}"
-                d.text((38, VIDEO_HEIGHT - 76), clean_cta[:54], fill=(255, 255, 255), font=font_cta)
+                d.rounded_rectangle([pad_x, VIDEO_HEIGHT - _sc(98), VIDEO_WIDTH - pad_x, VIDEO_HEIGHT - _sc(30)], radius=_sc(16), fill=cta_fill, outline=(96, 165, 250, 210), width=2)
+                d.text((_sc(38), VIDEO_HEIGHT - _sc(76)), clean_cta, fill=(255, 255, 255), font=font_cta)
 
                 if not poster_saved and f_idx >= min(6, total_frames - 1):
-                    frame_rgb.save(poster_path, format="JPEG", quality=88)
+                    frame_rgb.save(poster_path, format="JPEG", quality=86)
                     poster_saved = True
                 proc.stdin.write(frame_rgb.tobytes())
 
             proc.stdin.close()
-            ret = proc.wait(timeout=60)
+            ret = proc.wait(timeout=90)
         if ret != 0:
             stderr_out = tmp_err.read_text(encoding="utf-8", errors="replace") if tmp_err.exists() else ""
             raise RuntimeError(f"FFmpeg reel encode failed ({ret}): {stderr_out[-400:]}")
@@ -416,6 +420,45 @@ async def render_aria_reel_mp4(
                     p.unlink()
                 except OSError:
                     pass
+
+
+async def render_aria_reel_mp4(
+    content_id: str,
+    brand_name: str,
+    topic: str,
+    script_text: str,
+    cta_url: str,
+    language: str,
+    out_dir: Path,
+    product_image_b64: Optional[str] = None,
+    max_duration_sec: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Synthesize neural narration MP3 and encode real 9:16 H.264/AAC MP4 reel."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg_exe = _resolve_ffmpeg()
+    mp3_path = out_dir / f"{content_id}.mp3"
+    mp4_path = out_dir / f"{content_id}.mp4"
+    poster_path = out_dir / f"{content_id}.jpg"
+
+    _, total_dur, voice_engine = await _synthesize_voice_track(ffmpeg_exe, script_text, language, mp3_path)
+    if max_duration_sec is not None:
+        total_dur = min(total_dur, float(max_duration_sec))
+
+    await asyncio.to_thread(
+        _encode_video_sync,
+        ffmpeg_exe,
+        content_id,
+        brand_name,
+        topic,
+        script_text,
+        cta_url,
+        out_dir,
+        mp3_path,
+        mp4_path,
+        poster_path,
+        total_dur,
+        product_image_b64,
+    )
 
     return {
         "video_path": str(mp4_path),

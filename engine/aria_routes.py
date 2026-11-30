@@ -675,10 +675,10 @@ async def generate_influencer_package(
         hook_score += 5
     hook_score = min(98, hook_score)
     retention_pct = round(54.0 + (hook_score * 0.34), 1)
+    cta_domain = req.cta_url.replace("https://", "").replace("http://", "").split("/")[0] or "algorise-ai.com"
     script = (
-        f"{hook} Stop losing high-intent inquiries to manual spreadsheets. "
-        f"{brand} with Algorise AI captures leads automatically and follows up instantly on WhatsApp. "
-        f"Visit {req.cta_url} to launch live."
+        f"{hook} Stop losing buyers to slow replies. "
+        f"{brand} automates WhatsApp follow-up and live tracking at {cta_domain}."
     )
     storyboard = [
         {"scene": "00:00-00:05", "visual": "Bold kinetic hook caption + brand showcase", "voice": hook},
@@ -698,17 +698,21 @@ async def generate_influencer_package(
 
     fast_cap_raw = os.getenv("ARIA_MAX_RENDER_SEC", "").strip()
     max_dur = float(fast_cap_raw) if fast_cap_raw else None
-    rendered = await render_aria_reel_mp4(
-        content_id=cid,
-        brand_name=brand,
-        topic=topic,
-        script_text=script,
-        cta_url=req.cta_url.strip(),
-        language=lang,
-        out_dir=ARIA_REELS_DIR,
-        product_image_b64=req.product_image_b64,
-        max_duration_sec=max_dur,
-    )
+    try:
+        rendered = await render_aria_reel_mp4(
+            content_id=cid,
+            brand_name=brand,
+            topic=topic,
+            script_text=script,
+            cta_url=req.cta_url.strip(),
+            language=lang,
+            out_dir=ARIA_REELS_DIR,
+            product_image_b64=req.product_image_b64,
+            max_duration_sec=max_dur,
+        )
+    except Exception as exc:
+        logger.error("aria_video_render_failed", content_id=cid, error=str(exc))
+        raise HTTPException(status_code=500, detail=f"Aria video synthesis failed: {exc}") from exc
     video_url = f"/api/v1/aria/reels/{cid}.mp4"
     audio_url = f"/api/v1/aria/reels/{cid}.mp3"
     poster_url = f"/api/v1/aria/reels/{cid}.jpg"
