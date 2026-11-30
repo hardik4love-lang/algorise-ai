@@ -43,7 +43,7 @@ server = [
     "opentelemetry-instrumentation-sqlalchemy==0.66b2",
     "opentelemetry-sdk==1.45.2",
     "passlib[bcrypt]==1.7.4",
-    "pillow==12.3.0",
+    "pillow==13.0.0",
     "prometheus-client==0.26.0",
     "pydantic==2.14.1",
     "pydantic-settings==2.16.1",
