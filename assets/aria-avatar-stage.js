@@ -53,7 +53,7 @@ export async function mountAriaAvatar(containerId, statusElId) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await head.showAvatar({
-          url: "/assets/vendor/talkinghead/avaturn.glb",
+          url: "/assets/vendor/talkinghead/avaturn.glb?v=2",
           body: "F",
           avatarMood: "happy",
           lipsyncLang: "en",
@@ -62,7 +62,7 @@ export async function mountAriaAvatar(containerId, statusElId) {
         break;
       } catch (e) {
         lastErr = e;
-        await new Promise((r) => setTimeout(r, 700));
+        await new Promise((r) => setTimeout(r, 1200));
       }
     }
     if (!loaded) throw lastErr || new Error("Avatar load failed");
