@@ -52,12 +52,20 @@ export async function mountAriaAvatar(containerId, statusElId) {
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        await head.showAvatar({
-          url: "/assets/vendor/talkinghead/avaturn.glb?v=2",
-          body: "F",
-          avatarMood: "happy",
-          lipsyncLang: "en",
-        });
+        await head.showAvatar(
+          {
+            url: "/assets/vendor/talkinghead/avaturn.glb?v=3",
+            body: "F",
+            avatarMood: "happy",
+            lipsyncLang: "en",
+          },
+          (ev) => {
+            if (st && ev && ev.lengthComputable && ev.total > 0) {
+              const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+              st.textContent = `Loading 3D Aria · ${pct}%`;
+            }
+          }
+        );
         loaded = true;
         break;
       } catch (e) {
