@@ -210,13 +210,13 @@
           <div id="ariaHostedReelsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="rounded-xl border border-slate-200 p-3 space-y-2">
               <div class="text-xs font-semibold text-slate-900">Aria × Shruhi Couture Showcase</div>
-              <video controls preload="metadata" poster="/assets/reels/aria_shruhi_couture_reel.jpg" class="w-full rounded-lg bg-black max-h-64">
+              <video controls preload="none" poster="/assets/reels/aria_shruhi_couture_reel.jpg" class="w-full rounded-lg bg-black max-h-64">
                 <source src="/assets/reels/aria_shruhi_couture_reel.mp4" type="video/mp4" />
               </video>
             </div>
             <div class="rounded-xl border border-slate-200 p-3 space-y-2">
               <div class="text-xs font-semibold text-slate-900">Algorise 6-Suite Enterprise Pitch</div>
-              <video controls preload="metadata" poster="/assets/reels/aria_enterprise_pitch_reel.jpg" class="w-full rounded-lg bg-black max-h-64">
+              <video controls preload="none" poster="/assets/reels/aria_enterprise_pitch_reel.jpg" class="w-full rounded-lg bg-black max-h-64">
                 <source src="/assets/reels/aria_enterprise_pitch_reel.mp4" type="video/mp4" />
               </video>
             </div>
@@ -235,7 +235,7 @@
         </div>
 
         <div id="stageWrapMp4" class="relative w-full max-w-[300px]">
-          <video id="ariaRealVideoPlayer" controls playsinline preload="metadata" poster="/assets/reels/aria_shruhi_couture_reel.jpg" class="w-full aspect-[9/16] rounded-2xl border border-slate-300 shadow-lg bg-slate-950 object-cover">
+          <video id="ariaRealVideoPlayer" controls playsinline preload="none" poster="/assets/reels/aria_shruhi_couture_reel.jpg" class="w-full aspect-[9/16] rounded-2xl border border-slate-300 shadow-lg bg-slate-950 object-cover">
             <source id="ariaRealVideoSrc" src="/assets/reels/aria_shruhi_couture_reel.mp4" type="video/mp4" />
           </video>
           <div id="stRenderLoader" class="hidden absolute inset-0 rounded-2xl bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center text-white space-y-3">
@@ -457,6 +457,8 @@
           window.AriaAvatarBridge.resumeAriaAvatar("ariaAssistantAvatar");
           window.AriaAvatarBridge.pauseAriaAvatar("ariaStudioAvatar");
         } else if (tab === "studio") {
+          const vp = document.getElementById("ariaRealVideoPlayer");
+          if (vp && vp.preload === "none") vp.preload = "metadata";
           window.AriaAvatarBridge.pauseAriaAvatar("ariaAssistantAvatar");
           const d3Wrap = document.getElementById("stageWrap3d");
           if (d3Wrap && !d3Wrap.classList.contains("hidden")) {
@@ -746,7 +748,7 @@
           <div class="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50/40">
             <div class="text-xs font-semibold text-slate-900">${esc(r.title)}</div>
             <div class="text-[11px] text-slate-500">${esc(r.channel || "9:16 Short Reel")}</div>
-            <video controls preload="metadata" ${r.poster_url ? `poster="${esc(r.poster_url)}"` : ""} class="w-full rounded-lg bg-black max-h-60">
+            <video controls preload="none" ${r.poster_url ? `poster="${esc(r.poster_url)}"` : ""} class="w-full rounded-lg bg-black max-h-60">
               <source src="${esc(r.video_url)}" type="video/mp4" />
             </video>
           </div>`).join("");

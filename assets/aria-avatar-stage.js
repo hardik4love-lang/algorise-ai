@@ -48,12 +48,24 @@ export async function mountAriaAvatar(containerId, statusElId) {
       avatarSpeakingEyeContact: 0.92,
       avatarSpeakingHeadMove: 0.72,
     });
-    await head.showAvatar({
-      url: "/assets/vendor/talkinghead/avaturn.glb",
-      body: "F",
-      avatarMood: "happy",
-      lipsyncLang: "en",
-    });
+    let loaded = false;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await head.showAvatar({
+          url: "/assets/vendor/talkinghead/avaturn.glb",
+          body: "F",
+          avatarMood: "happy",
+          lipsyncLang: "en",
+        });
+        loaded = true;
+        break;
+      } catch (e) {
+        lastErr = e;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    }
+    if (!loaded) throw lastErr || new Error("Avatar load failed");
     head.lookAtCamera(60000);
     instances.set(containerId, head);
     if (st) st.textContent = "Aria 3D Live · Ready";
