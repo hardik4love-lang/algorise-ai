@@ -88,3 +88,5 @@ scripts/notify_complete.py
 !algorise-payroll/extension.zip
 !engine/packages/guardian_angel_extension_v3.2.0.zip
 !algorise-payroll/**/*.png
+!assets/vendor/three/build/
+!assets/vendor/three/build/**
