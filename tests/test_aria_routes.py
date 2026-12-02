@@ -157,3 +157,20 @@ def test_aria_influencer_generation_safety_and_calendar(aria_client):
     # Production workspace without X-Algorise-Key returns 401
     unauth = aria_client.get("/api/v1/aria/overview?workspace_id=prod_client_99")
     assert unauth.status_code == 401
+
+
+def test_aria_tts_word_boundary_synthesis(aria_client):
+    tts = aria_client.post(
+        "/api/v1/aria/tts",
+        json={
+            "workspace_id": "demo_aria_brand",
+            "text": "Namaste! PeopleOS attendance is live across all factory cameras.",
+            "language": "Hinglish",
+        },
+    )
+    assert tts.status_code == 200
+    body = tts.json()
+    assert len(body["audio_b64"]) > 200
+    assert len(body["words"]) >= 4
+    assert len(body["wtimes"]) == len(body["words"])
+    assert body["duration_ms"] >= 500

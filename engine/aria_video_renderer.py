@@ -38,8 +38,11 @@ logger = get_logger("algorise.aria_video")
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STUDIO_ASSETS_DIR = ROOT_DIR / "assets" / "aria_studio"
 PRESENTER_PATH = STUDIO_ASSETS_DIR / "aria_presenter.jpg"
+PRESENTER_LOOP_PATH = STUDIO_ASSETS_DIR / "aria_presenter_loop.mp4"
 SCENE_COUTURE_PATH = STUDIO_ASSETS_DIR / "scene_couture.jpg"
 SCENE_ENTERPRISE_PATH = STUDIO_ASSETS_DIR / "scene_enterprise.jpg"
+BROLL_COUTURE_LOOP_PATH = STUDIO_ASSETS_DIR / "broll_couture_loop.mp4"
+BROLL_ENTERPRISE_LOOP_PATH = STUDIO_ASSETS_DIR / "broll_enterprise_loop.mp4"
 
 VIDEO_WIDTH = 480
 VIDEO_HEIGHT = 854
@@ -62,6 +65,12 @@ def _resolve_ffmpeg() -> str:
     env_bin = os.environ.get("FFMPEG_PATH", "").strip()
     if env_bin and Path(env_bin).exists():
         return env_bin
+    try:
+        bundled = imageio_ffmpeg.get_ffmpeg_exe()
+        if bundled and Path(bundled).exists():
+            return bundled
+    except Exception:
+        pass
     sys_bin = shutil.which("ffmpeg")
     if sys_bin:
         return sys_bin
@@ -120,20 +129,35 @@ async def _synthesize_voice_track(
     script_text: str,
     language: str,
     mp3_out: Path,
-) -> Tuple[Path, float, str]:
+) -> Tuple[Path, float, str, Dict[str, Any]]:
     voice, rate = VOICE_BY_LANGUAGE.get(language.strip().lower(), VOICE_BY_LANGUAGE["english"])
     spoken_text = re.sub(r"^\s*\[[^\]]{1,32}\]\s*", "", script_text or "").strip() or "Algorise Aria AI Production"
     try:
-        comm = edge_tts.Communicate(spoken_text, voice=voice, rate=rate)
-        await comm.save(str(mp3_out))
-        if mp3_out.exists() and mp3_out.stat().st_size > 1000:
-            dur = _probe_audio_duration(ffmpeg_exe, mp3_out)
-            return mp3_out, dur, f"edge-tts:{voice}"
+        comm = edge_tts.Communicate(spoken_text, voice=voice, rate=rate, boundary="WordBoundary")
+        audio_bytes = bytearray()
+        words: List[str] = []
+        wtimes: List[int] = []
+        wdurations: List[int] = []
+        async for ev in comm.stream():
+            if ev.get("type") == "audio":
+                audio_bytes.extend(ev["data"])
+            elif ev.get("type") == "WordBoundary":
+                words.append(str(ev.get("text", "")))
+                wtimes.append(int(round(int(ev.get("offset", 0)) / 10_000)))
+                wdurations.append(int(round(int(ev.get("duration", 0)) / 10_000)))
+        if len(audio_bytes) > 1000:
+            mp3_out.write_bytes(bytes(audio_bytes))
+            if wtimes and wdurations:
+                dur = max(3.0, (wtimes[-1] + wdurations[-1] + 450) / 1000.0)
+            else:
+                dur = _probe_audio_duration(ffmpeg_exe, mp3_out)
+            return mp3_out, dur, f"edge-tts:{voice}", {"words": words, "wtimes": wtimes, "wdurations": wdurations}
     except Exception as exc:
         logger.warning("aria_tts_fallback", error=str(exc), voice=voice)
 
     wav_out = mp3_out.with_suffix(".wav")
-    _write_fallback_wav(wav_out, duration_sec=4.5)
+    fallback_dur = 4.5
+    _write_fallback_wav(wav_out, duration_sec=fallback_dur)
     subprocess.run(
         [ffmpeg_exe, "-y", "-i", str(wav_out), "-c:a", "libmp3lame", "-b:a", "128k", str(mp3_out)],
         check=True,
@@ -141,7 +165,69 @@ async def _synthesize_voice_track(
         stderr=subprocess.DEVNULL,
         timeout=30,
     )
-    return mp3_out, 4.5, "offline_fallback_synth"
+    toks = [w for w in spoken_text.split() if w][:60] or ["Aria", "AI"]
+    step_ms = int((fallback_dur * 900) / len(toks))
+    return (
+        mp3_out,
+        fallback_dur,
+        "offline_fallback_synth",
+        {
+            "words": toks,
+            "wtimes": [i * step_ms for i in range(len(toks))],
+            "wdurations": [max(80, step_ms - 25) for _ in toks],
+        },
+    )
+
+
+async def synthesize_tts_with_boundaries(text: str, language: str = "English") -> Dict[str, Any]:
+    """Synthesize real Edge-TTS neural MP3 + WordBoundary cues in memory for live 3D TalkingHead."""
+    ffmpeg_exe = _resolve_ffmpeg()
+    voice, rate = VOICE_BY_LANGUAGE.get(language.strip().lower(), VOICE_BY_LANGUAGE["english"])
+    spoken_text = re.sub(r"^\s*\[[^\]]{1,32}\]\s*", "", text or "").strip() or "Hello, I am Aria AI."
+    try:
+        comm = edge_tts.Communicate(spoken_text, voice=voice, rate=rate, boundary="WordBoundary")
+        audio_bytes = bytearray()
+        words: List[str] = []
+        wtimes: List[int] = []
+        wdurations: List[int] = []
+        async for ev in comm.stream():
+            if ev.get("type") == "audio":
+                audio_bytes.extend(ev["data"])
+            elif ev.get("type") == "WordBoundary":
+                words.append(str(ev.get("text", "")))
+                wtimes.append(int(round(int(ev.get("offset", 0)) / 10_000)))
+                wdurations.append(int(round(int(ev.get("duration", 0)) / 10_000)))
+        if len(audio_bytes) > 600:
+            dur_ms = (wtimes[-1] + wdurations[-1] + 250) if wtimes else 3000
+            return {
+                "audio_b64": base64.b64encode(bytes(audio_bytes)).decode("ascii"),
+                "mime_type": "audio/mpeg",
+                "words": words,
+                "wtimes": wtimes,
+                "wdurations": wdurations,
+                "duration_ms": dur_ms,
+                "voice_engine": f"edge-tts:{voice}",
+            }
+    except Exception as exc:
+        logger.warning("aria_tts_inline_fallback", error=str(exc), voice=voice)
+
+    # Fallback minimal WAV tone + even timing cues so offline environments remain deterministic
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        wav_p = td_path / "tts.wav"
+        mp3_p = td_path / "tts.mp3"
+        _, dur_s, eng, cues = await _synthesize_voice_track(ffmpeg_exe, spoken_text, language, mp3_p)
+        raw_mp3 = mp3_p.read_bytes() if mp3_p.exists() else wav_p.read_bytes()
+    return {
+        "audio_b64": base64.b64encode(raw_mp3).decode("ascii"),
+        "mime_type": "audio/mpeg",
+        "words": cues["words"],
+        "wtimes": cues["wtimes"],
+        "wdurations": cues["wdurations"],
+        "duration_ms": int(dur_s * 1000),
+        "voice_engine": eng,
+    }
 
 
 def _fit_vertical_cover(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -202,20 +288,28 @@ def _build_circular_avatar(presenter_master: Image.Image, size: int = 152) -> Tu
     return face, mask
 
 
-def _build_scrim_overlay() -> Image.Image:
-    scrim = Image.new("RGBA", (VIDEO_WIDTH, VIDEO_HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(scrim)
+def _build_scrim_strips(brand_name: str, font_tag: ImageFont.ImageFont, font_brand: ImageFont.ImageFont) -> Tuple[Image.Image, Image.Image, int]:
     top_h = _sc(150)
+    top_scrim = Image.new("RGBA", (VIDEO_WIDTH, top_h), (0, 0, 0, 0))
+    td = ImageDraw.Draw(top_scrim, "RGBA")
     for y in range(top_h):
         alpha = int(145 * (1.0 - y / max(1, top_h)))
-        draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(8, 12, 24, alpha))
+        td.line([(0, y), (VIDEO_WIDTH, y)], fill=(8, 12, 24, alpha))
+    pad_x = _sc(24)
+    td.rectangle([pad_x, _sc(18), VIDEO_WIDTH - pad_x, _sc(24)], fill=(255, 255, 255, 55))
+    td.rounded_rectangle([pad_x, _sc(40), _sc(380), _sc(80)], radius=_sc(20), fill=(11, 17, 32, 215), outline=(16, 185, 129, 200), width=2)
+    td.text((_sc(64), _sc(49)), "ARIA AI INFLUENCER · 9:16", fill=(248, 250, 252), font=font_tag)
+
     bot_span = _sc(510)
-    start_y = VIDEO_HEIGHT - bot_span
-    for y in range(start_y, VIDEO_HEIGHT):
-        ratio = (y - start_y) / max(1, bot_span)
+    bot_top = VIDEO_HEIGHT - bot_span
+    bot_scrim = Image.new("RGBA", (VIDEO_WIDTH, bot_span), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bot_scrim, "RGBA")
+    for y in range(bot_span):
+        ratio = y / max(1, bot_span)
         alpha = int(215 * (ratio ** 0.85))
-        draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(7, 11, 22, alpha))
-    return scrim
+        bd.line([(0, y), (VIDEO_WIDTH, y)], fill=(7, 11, 22, alpha))
+    bd.text((_sc(32), bot_span - _sc(418)), brand_name[:32].upper(), fill=(52, 211, 153), font=font_brand)
+    return top_scrim, bot_scrim, bot_top
 
 
 def _segment_script_cues(script_text: str, total_dur: float) -> List[Tuple[float, float, str]]:
@@ -250,6 +344,68 @@ def _wrap_caption(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFon
     return lines
 
 
+class _LoopFrameReader:
+    """Streams looped MP4 video frames via low-memory single-thread ffmpeg pipe (~1.2MB RSS)."""
+
+    def __init__(self, ffmpeg_exe: str, video_path: Path, width: int, height: int, fps: int, crop_head: bool = False):
+        self.width = width
+        self.height = height
+        self.frame_bytes = width * height * 3
+        vf = (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}:0:(ih-{height})*0.08,fps={fps}"
+            if crop_head
+            else f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps}"
+        )
+        self.proc = subprocess.Popen(
+            [
+                ffmpeg_exe,
+                "-threads", "1",
+                "-stream_loop", "-1",
+                "-i", str(video_path),
+                "-vf", vf,
+                "-f", "rawvideo",
+                "-pix_fmt", "rgb24",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def read_frame(self) -> Optional[Image.Image]:
+        if not self.proc.stdout:
+            return None
+        buf = self.proc.stdout.read(self.frame_bytes)
+        if len(buf) < self.frame_bytes:
+            return None
+        return Image.frombytes("RGB", (self.width, self.height), buf)
+
+    def close(self) -> None:
+        try:
+            if self.proc.stdout:
+                self.proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            self.proc.terminate()
+            self.proc.wait(timeout=3)
+        except Exception:
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+
+
+def _select_broll_loop(topic: str) -> Optional[Path]:
+    low = (topic or "").lower()
+    couture_hit = any(k in low for k in ("shruhi", "banarasi", "bridal", "couture", "saree", "sharara", "suit", "festive", "ethnic", "fashion", "kurti", "boutique", "drop", "6xl"))
+    candidate = BROLL_COUTURE_LOOP_PATH if couture_hit else BROLL_ENTERPRISE_LOOP_PATH
+    if candidate.exists():
+        return candidate
+    if BROLL_ENTERPRISE_LOOP_PATH.exists():
+        return BROLL_ENTERPRISE_LOOP_PATH
+    return None
+
+
 def _encode_video_sync(
     ffmpeg_exe: str,
     content_id: str,
@@ -263,32 +419,57 @@ def _encode_video_sync(
     poster_path: Path,
     total_dur: float,
     product_image_b64: Optional[str],
+    product_video_b64: Optional[str] = None,
 ) -> None:
     presenter_master, product_master = _load_scene_bases(topic, product_image_b64)
     pip_sz = _sc(154)
     pip_avatar, pip_mask = _build_circular_avatar(presenter_master, size=pip_sz)
-    scrim = _build_scrim_overlay()
-    cues = _segment_script_cues(script_text, total_dur)
 
     font_tag = _load_font(max(12, _sc(20)), True)
     font_brand = _load_font(max(14, _sc(28)), True)
     font_cap = _load_font(max(17, _sc(34)), True)
     font_cta = _load_font(max(12, _sc(20)), True)
     font_small = _load_font(max(11, _sc(18)), False)
+    top_scrim, bot_scrim, bot_top = _build_scrim_strips(brand_name, font_tag, font_brand)
 
     # Pre-wrap every caption cue once instead of computing textbbox per frame
-    scratch_draw = ImageDraw.Draw(scrim)
+    scratch_draw = ImageDraw.Draw(bot_scrim)
     wrapped_cues = [
         (cs, ce, ctxt, _wrap_caption(scratch_draw, ctxt, font_cap, VIDEO_WIDTH - _sc(72)))
-        for cs, ce, ctxt in cues
+        for cs, ce, ctxt in _segment_script_cues(script_text, total_dur)
     ]
 
     total_frames = max(12, int(math.ceil(total_dur * VIDEO_FPS)))
     tmp_mp4 = out_dir / f".{content_id}.tmp.mp4"
     tmp_err = out_dir / f".{content_id}.ffmpeg.log"
+    tmp_upload_vid = out_dir / f".{content_id}.upload.mp4"
+
+    presenter_reader: Optional[_LoopFrameReader] = None
+    pip_reader: Optional[_LoopFrameReader] = None
+    broll_reader: Optional[_LoopFrameReader] = None
+
+    if PRESENTER_LOOP_PATH.exists():
+        presenter_reader = _LoopFrameReader(ffmpeg_exe, PRESENTER_LOOP_PATH, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+        pip_reader = _LoopFrameReader(ffmpeg_exe, PRESENTER_LOOP_PATH, pip_sz, pip_sz, VIDEO_FPS, crop_head=True)
+
+    # Prefer uploaded user real video -> else pre-recorded live app B-roll loop -> else image upload Ken Burns
+    broll_source: Optional[Path] = None
+    if product_video_b64:
+        try:
+            raw_b64 = product_video_b64.split(",", 1)[1] if "," in product_video_b64 else product_video_b64
+            tmp_upload_vid.write_bytes(base64.b64decode(raw_b64))
+            if tmp_upload_vid.stat().st_size > 1000:
+                broll_source = tmp_upload_vid
+        except Exception as exc:
+            logger.warning("aria_product_vid_decode_skip", error=str(exc))
+            broll_source = None
+    if broll_source is None and not product_image_b64:
+        broll_source = _select_broll_loop(topic)
+    if broll_source is not None:
+        broll_reader = _LoopFrameReader(ffmpeg_exe, broll_source, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
 
     try:
-        # Cap threads=1 & zerolatency with bounded bitrate so Render executes quickly in <30MB RSS.
+        # Cap threads=1 & zerolatency with bounded bitrate so Render executes quickly in <35MB RSS.
         ffmpeg_cmd = [
             ffmpeg_exe,
             "-y",
@@ -332,46 +513,34 @@ def _encode_video_sync(
                 t = f_idx / VIDEO_FPS
                 pct = min(1.0, t / max(0.2, total_dur))
 
-                if pct < 0.32:
-                    frame_rgb = _ken_burns_crop(presenter_master, pct / 0.32, reverse=False)
+                if pct < 0.30 or pct >= 0.84:
+                    live_pres = presenter_reader.read_frame() if presenter_reader else None
+                    frame_rgb = live_pres if live_pres is not None else _ken_burns_crop(presenter_master, pct, reverse=(pct >= 0.84))
                     show_pip = False
-                elif pct < 0.37:
-                    alpha = (pct - 0.32) / 0.05
-                    fr_a = _ken_burns_crop(presenter_master, 1.0, reverse=False)
-                    fr_b = _ken_burns_crop(product_master, 0.0, reverse=True)
-                    frame_rgb = Image.blend(fr_a, fr_b, alpha)
-                    show_pip = alpha > 0.5
-                elif pct < 0.84:
-                    scene_p = (pct - 0.37) / 0.47
-                    frame_rgb = _ken_burns_crop(product_master, scene_p, reverse=True)
-                    show_pip = True
                 else:
-                    scene_p = (pct - 0.84) / 0.16
-                    frame_rgb = _ken_burns_crop(presenter_master, 0.5 + scene_p * 0.5, reverse=True)
-                    show_pip = False
+                    live_broll = broll_reader.read_frame() if broll_reader else None
+                    frame_rgb = live_broll if live_broll is not None else _ken_burns_crop(product_master, (pct - 0.30) / 0.54, reverse=True)
+                    show_pip = True
 
-                frame_rgb.paste(scrim, (0, 0), scrim)
-                d = ImageDraw.Draw(frame_rgb, "RGBA")
-
-                bar_top, bar_bot = _sc(18), _sc(24)
-                d.rectangle([pad_x, bar_top, VIDEO_WIDTH - pad_x, bar_bot], fill=(255, 255, 255, 55))
-                d.rectangle([pad_x, bar_top, pad_x + int((VIDEO_WIDTH - pad_x * 2) * pct), bar_bot], fill=(16, 185, 129, 255))
-
-                d.rounded_rectangle([pad_x, _sc(40), _sc(355), _sc(80)], radius=_sc(20), fill=(11, 17, 32, 215), outline=(16, 185, 129, 200), width=2)
-                dot_col = (16, 185, 129, 255) if (f_idx // 6) % 2 == 0 else (56, 189, 248, 255)
-                d.ellipse([_sc(40), _sc(53), _sc(54), _sc(67)], fill=dot_col)
-                d.text((_sc(64), _sc(49)), "ARIA AI INFLUENCER · 9:16", fill=(248, 250, 252), font=font_tag)
+                frame_rgb.paste(top_scrim, (0, 0), top_scrim)
+                frame_rgb.paste(bot_scrim, (0, bot_top), bot_scrim)
 
                 if show_pip:
                     px, py = VIDEO_WIDTH - _sc(186), _sc(98)
                     pulse = max(2, int(_sc(4) + _sc(4) * abs(math.sin(t * 10.0))))
+                    d = ImageDraw.Draw(frame_rgb, "RGBA")
                     d.ellipse([px - pulse, py - pulse, px + pip_sz + pulse, py + pip_sz + pulse], fill=(16, 185, 129, 220))
-                    frame_rgb.paste(pip_avatar, (px, py), pip_mask)
+                    live_pip = pip_reader.read_frame() if pip_reader else None
+                    frame_rgb.paste(live_pip if live_pip is not None else pip_avatar, (px, py), pip_mask)
                     d = ImageDraw.Draw(frame_rgb, "RGBA")
                     d.rounded_rectangle([px + _sc(18), py + pip_sz - _sc(10), px + _sc(136), py + pip_sz + _sc(16)], radius=_sc(10), fill=(15, 23, 42, 235))
                     d.text((px + _sc(33), py + pip_sz - _sc(6)), "ARIA LIVE", fill=(52, 211, 153), font=font_small)
+                else:
+                    d = ImageDraw.Draw(frame_rgb, "RGBA")
 
-                d.text((_sc(32), VIDEO_HEIGHT - _sc(418)), brand_name[:32].upper(), fill=(52, 211, 153), font=font_brand)
+                d.rectangle([pad_x, _sc(18), pad_x + int((VIDEO_WIDTH - pad_x * 2) * pct), _sc(24)], fill=(16, 185, 129, 255))
+                dot_col = (16, 185, 129, 255) if (f_idx // 6) % 2 == 0 else (56, 189, 248, 255)
+                d.ellipse([_sc(40), _sc(53), _sc(54), _sc(67)], fill=dot_col)
 
                 cur_text, s_t, e_t, lines = wrapped_cues[0][2], wrapped_cues[0][0], wrapped_cues[0][1], wrapped_cues[0][3]
                 for cs, ce, ctxt, clines in wrapped_cues:
@@ -414,7 +583,13 @@ def _encode_video_sync(
             raise RuntimeError(f"FFmpeg reel encode failed ({ret}): {stderr_out[-400:]}")
         shutil.move(str(tmp_mp4), str(mp4_path))
     finally:
-        for p in (tmp_mp4, tmp_err):
+        if presenter_reader:
+            presenter_reader.close()
+        if pip_reader:
+            pip_reader.close()
+        if broll_reader:
+            broll_reader.close()
+        for p in (tmp_mp4, tmp_err, tmp_upload_vid):
             if p.exists():
                 try:
                     p.unlink()
@@ -431,16 +606,17 @@ async def render_aria_reel_mp4(
     language: str,
     out_dir: Path,
     product_image_b64: Optional[str] = None,
+    product_video_b64: Optional[str] = None,
     max_duration_sec: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Synthesize neural narration MP3 and encode real 9:16 H.264/AAC MP4 reel."""
+    """Synthesize neural narration MP3 + WordBoundary cues and encode moving 9:16 H.264/AAC MP4 reel."""
     out_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg_exe = _resolve_ffmpeg()
     mp3_path = out_dir / f"{content_id}.mp3"
     mp4_path = out_dir / f"{content_id}.mp4"
     poster_path = out_dir / f"{content_id}.jpg"
 
-    _, total_dur, voice_engine = await _synthesize_voice_track(ffmpeg_exe, script_text, language, mp3_path)
+    _, total_dur, voice_engine, tts_cues = await _synthesize_voice_track(ffmpeg_exe, script_text, language, mp3_path)
     if max_duration_sec is not None:
         total_dur = min(total_dur, float(max_duration_sec))
 
@@ -458,6 +634,7 @@ async def render_aria_reel_mp4(
         poster_path,
         total_dur,
         product_image_b64,
+        product_video_b64,
     )
 
     return {
@@ -468,4 +645,5 @@ async def render_aria_reel_mp4(
         "voice_engine": voice_engine,
         "resolution": f"{VIDEO_WIDTH}x{VIDEO_HEIGHT}",
         "fps": VIDEO_FPS,
+        "tts_cues": tts_cues,
     }

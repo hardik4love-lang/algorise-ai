@@ -281,7 +281,7 @@ SECURITY_HEADERS = {
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com; "
         "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; "
         "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com; "
-        "connect-src 'self' https://algorise-ai-backend.onrender.com https://cdn.jsdelivr.net https://api.stripe.com; "
+        "connect-src 'self' blob: https://algorise-ai-backend.onrender.com https://cdn.jsdelivr.net https://api.stripe.com; "
         "worker-src 'self' blob:; "
         "media-src 'self' blob:;"
     ),

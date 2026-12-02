@@ -1,6 +1,6 @@
 {
-  "flat_count": 160,
-  "nested_count": 160,
+  "flat_count": 161,
+  "nested_count": 161,
   "openapi_paths": [
     "/api/v1/accounting/admin/billing/orders",
     "/api/v1/accounting/admin/billing/orders/{order_id}/activate",
@@ -62,6 +62,7 @@
     "/api/v1/aria/reels/{filename}",
     "/api/v1/aria/tasks",
     "/api/v1/aria/tasks/{task_id}",
+    "/api/v1/aria/tts",
     "/api/v1/attribution/funnel",
     "/api/v1/attribution/outcome",
     "/api/v1/attribution/pending",
@@ -220,6 +221,7 @@
     "/api/v1/aria/reels/{filename}",
     "/api/v1/aria/tasks",
     "/api/v1/aria/tasks/{task_id}",
+    "/api/v1/aria/tts",
     "/api/v1/attribution/funnel",
     "/api/v1/attribution/outcome",
     "/api/v1/attribution/pending",

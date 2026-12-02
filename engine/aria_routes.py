@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from aria.model_router import FreeModelRouter
 from engine.aria_agent_orchestrator import AriaInfluencerOrchestrator
 from engine.aria_content_studio import AriaAutonomousContentStudio
-from engine.aria_video_renderer import render_aria_reel_mp4
+from engine.aria_video_renderer import render_aria_reel_mp4, synthesize_tts_with_boundaries
 from engine.aria_youtube_influencer import AriaYouTubeInfluencerEngine
 from engine.logging import get_logger
 from engine.security import verify_api_key
@@ -376,6 +376,12 @@ class AriaTaskPatchRequest(BaseModel):
     status: str = Field(..., max_length=24)
 
 
+class AriaTtsRequest(BaseModel):
+    workspace_id: str = Field("demo_aria_brand", min_length=2, max_length=64)
+    text: str = Field(..., min_length=1, max_length=2400)
+    language: str = Field("English", max_length=32)
+
+
 class InfluencerGenerateRequest(BaseModel):
     workspace_id: str = Field("demo_aria_brand", min_length=2, max_length=64)
     brand_name: str = Field("Shruhi Collections", min_length=2, max_length=120)
@@ -385,6 +391,7 @@ class InfluencerGenerateRequest(BaseModel):
     cta_url: str = Field("https://algorise-ai.com/marketer.html", max_length=300)
     scheduled_for: str = Field("Tomorrow 19:30 IST", max_length=64)
     product_image_b64: Optional[str] = Field(default=None, max_length=3_000_000)
+    product_video_b64: Optional[str] = Field(default=None, max_length=14_000_000)
 
 
 class CalendarPatchRequest(BaseModel):
@@ -646,6 +653,15 @@ async def update_aria_task(
     return {"updated": True, "task": dict(row)}
 
 
+@router.post("/tts")
+async def synthesize_aria_speech(
+    req: AriaTtsRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(req.workspace_id, x_algorise_key)
+    return await synthesize_tts_with_boundaries(req.text.strip(), req.language.strip())
+
+
 @router.post("/influencer/generate")
 async def generate_influencer_package(
     req: InfluencerGenerateRequest,
@@ -708,6 +724,7 @@ async def generate_influencer_package(
             language=lang,
             out_dir=ARIA_REELS_DIR,
             product_image_b64=req.product_image_b64,
+            product_video_b64=req.product_video_b64,
             max_duration_sec=max_dur,
         )
     except Exception as exc:
@@ -762,6 +779,7 @@ async def generate_influencer_package(
         "duration_sec": duration_sec,
         "voice_engine": voice_engine,
         "resolution": rendered["resolution"],
+        "tts_cues": rendered.get("tts_cues", {"words": [], "wtimes": [], "wdurations": []}),
         "content": dict(row),
     }
 
