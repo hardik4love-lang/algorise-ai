@@ -316,14 +316,14 @@ def get_cors_config() -> Dict[str, Any]:
         )
         origins = [
             'https://algorise-ai.com', 'https://www.algorise-ai.com', 'https://api.algorise-ai.com',
-            'https://shruhicollections.in', 'https://www.shruhicollections.in',
+            
             'https://hardik4love-lang.github.io', 'https://algorise.ai', 'https://app.algorise.ai',
             'https://algorise-ai-backend.onrender.com',
         ]
     else:
         origins = [
             'https://algorise-ai.com', 'https://www.algorise-ai.com', 'https://api.algorise-ai.com',
-            'https://shruhicollections.in', 'https://www.shruhicollections.in',
+            
             'https://hardik4love-lang.github.io', 'https://algorise.ai', 'https://app.algorise.ai',
             'http://localhost:3000', 'http://localhost:8000', 'http://127.0.0.1:8000',
             'http://localhost:8090', 'http://localhost:8095', 'http://localhost:5173',

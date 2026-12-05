@@ -67,11 +67,11 @@ async def run_facebook_agent_sweep():
                 # never assumed.
                 page_id = c_cfg["fb_page_id"]
                 token = _safe_decrypt(c_cfg["fb_access_token"])
-                is_shruhi = client_id == "client_srt_shruhi" or "61586357894191" in str(page_id)
+                is_demo = client_id == "client_demo_merchant"
 
                 if not page_id:
                     return
-                if not is_shruhi and (not token or not token.startswith("EAA")):
+                if not is_demo and (not token or not token.startswith("EAA")):
                     return
 
                 # Dynamic sector lookup
@@ -106,7 +106,7 @@ async def run_facebook_agent_sweep():
                             "leads": [],
                         }
 
-                    if run_res.get("status") == "token_required" and not is_shruhi:
+                    if run_res.get("status") == "token_required" and not is_demo:
                         return
 
                     # Dedicated isolated database transaction per client
@@ -137,7 +137,7 @@ async def run_facebook_agent_sweep():
                                 "No Meta access token configured; no sweep was "
                                 "performed and no comments were read."
                             )
-                        elif is_shruhi:
+                        elif is_demo:
                             job_log = (
                                 f"Sweep completed on the configured pages: scanned "
                                 f"{_scanned}, replies {_replied}, leads {_leads_found}."

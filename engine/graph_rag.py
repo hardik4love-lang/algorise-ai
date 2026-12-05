@@ -62,7 +62,7 @@ class AlgoriseGraphRAG:
         try:
             from engine.client_agent_ops import load_client_config
 
-            config = load_client_config("client_srt_shruhi")
+            config = load_client_config("client_demo_merchant")
             settings = config.get("settings", {}) or {}
             rules = settings.get("agent_rules", {}) or {}
             merchant_node_id = f"merchant_{config.get('client_id', 'default')}"

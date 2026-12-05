@@ -28,7 +28,7 @@
         <div class="space-y-4 max-w-2xl">
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-semibold">
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>Meta Graph API v21.0 · WhatsApp Cloud Handoff · Proven with Shruhi Collections</span>
+            <span>Meta Graph API v21.0 · WhatsApp Cloud Handoff · Multi-Tenant Meta Commerce</span>
           </div>
           <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
             Stop Competitors From Stealing Buyers in Your Meta Ad Comments.
@@ -56,7 +56,7 @@
           </div>
           <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4">
             <div class="text-[11px] text-slate-400 font-medium">Flagship Showcase</div>
-            <div class="text-lg font-bold text-white mt-1">Shruhi Couture</div>
+            <div class="text-lg font-bold text-white mt-1">Demo Couture</div>
             <div class="text-[11px] text-blue-300 mt-0.5">Sizes S to 6XL · 59 SKUs</div>
           </div>
           <div class="rounded-xl bg-slate-800/80 border border-slate-700 p-4">
@@ -125,7 +125,7 @@
                   <div class="flex items-center gap-2">
                     <span class="w-7 h-7 rounded-full bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center">SC</span>
                     <div>
-                      <div class="text-xs font-bold text-slate-900">shruhicollections_official</div>
+                      <div class="text-xs font-bold text-slate-900">demo_atelier_official</div>
                       <div class="text-[10px] text-slate-500">Sponsored Meta Reel Ad</div>
                     </div>
                   </div>
@@ -169,7 +169,7 @@
               </div>
 
               <div class="pt-2 border-t border-emerald-200/80 flex items-center justify-between gap-2">
-                <a href="/shruhi.html" class="text-xs font-semibold text-emerald-800 hover:underline">Open Full Shruhi Catalog Storefront &rarr;</a>
+                <a href="/dashboard.html" class="text-xs font-semibold text-emerald-800 hover:underline">Open Merchant Console &rarr;</a>
                 <a href="/dashboard.html" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold">Open Client Portal</a>
               </div>
             </div>
@@ -177,20 +177,20 @@
         </div>
       </section>
 
-      <!-- 2. SHRUHI COLLECTIONS LIVE REEL + INTERACTIVE ROI DEFENSE CALCULATOR -->
+      <!-- 2. DEMO CLIENT LIVE REEL + INTERACTIVE ROI DEFENSE CALCULATOR -->
       <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Real Live Deployment Showcase -->
         <div class="lg:col-span-5 card-panel p-6 space-y-4">
           <div class="flex items-center justify-between">
             <div>
-              <h2 class="text-base font-bold text-slate-900">2. Flagship Production Rollout: Shruhi Collections</h2>
+              <h2 class="text-base font-bold text-slate-900">2. Flagship Production Rollout: Demo Textile Atelier</h2>
               <p class="text-xs text-slate-500">Live 2-Page Meta Commerce + 59 Curvy Couture SKUs (M-6XL)</p>
             </div>
             <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">LIVE CLIENT</span>
           </div>
           <div class="rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex justify-center">
-            <video controls muted playsinline preload="metadata" class="w-full max-w-[260px] aspect-[9/16] object-cover">
-              <source src="/assets/shruhi-viral-sales-reel-2026.mp4" type="video/mp4" />
+            <video controls muted playsinline preload="metadata" poster="/assets/reels/aria_enterprise_pitch_reel.jpg" class="w-full max-w-[260px] aspect-[9/16] object-cover">
+              <source src="/assets/reels/aria_enterprise_pitch_reel.mp4" type="video/mp4" />
             </video>
           </div>
           <div class="grid grid-cols-2 gap-3 text-xs">
@@ -300,7 +300,7 @@
 
     function buildReplyText(action, lang) {
       if (action !== "HIDE_AND_ROUTE") {
-        if (lang === "gujarati") return "Aabhar! New festive drops @shruhicollections_official par check karo.";
+        if (lang === "gujarati") return "Aabhar! New festive drops @demo_atelier_official par check karo.";
         return "Thank you so much for the love! New festive arrivals are live in our bio.";
       }
       if (lang === "gujarati") return "Namaste! Aapni details safe rakhva mate comment hide kari che — catalog ane rate WhatsApp / DM par mokli didha che.";
@@ -319,7 +319,7 @@
         <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(item.note)}</div>
         <div class="text-[11px] text-slate-700 font-medium">Available Sizes: <span class="num text-blue-700">${AlgoriseShell.esc(item.sizes)}</span></div>
         <div class="pt-1 flex gap-2">
-          <a href="/shruhi.html" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">View Product Card</a>
+          <a href="/dashboard.html" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">View Product Card</a>
           <span class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">GST Invoice Included</span>
         </div>`;
     }
@@ -351,7 +351,7 @@
             <div class="text-[11px] text-slate-600">Auto-extracted from customer comment (${AlgoriseShell.esc(res.detected_language || "English")}) &middot; Lead Score ${Math.round(res.lead_score || 0)}/100</div>
             <div class="text-[11px] text-slate-700 font-medium">Available Sizes: <span class="num text-blue-700">${AlgoriseShell.esc(res.matched_sku.sizes)}</span></div>
             <div class="pt-1 flex gap-2">
-              <a href="/shruhi.html" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">View Product Card</a>
+              <a href="/dashboard.html" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">View Product Card</a>
               <span class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">GST Invoice Included</span>
             </div>`;
         }
@@ -376,7 +376,7 @@
           : buildReplyText(res.action, lang);
 
         const signals = (res.matched_signals && res.matched_signals.length) ? res.matched_signals.join(", ") : "phone_or_intent";
-        const skuName = (res.matched_sku && res.matched_sku.name) ? res.matched_sku.name : "Shruhi Couture";
+        const skuName = (res.matched_sku && res.matched_sku.name) ? res.matched_sku.name : "Demo Couture";
         const specsStr = (res.extracted_specs && res.extracted_specs.length) ? ` · Specs: ${res.extracted_specs.join(", ")}` : "";
         document.getElementById("mktTestOut").innerHTML = `
           <div class="flex items-center justify-between gap-2">

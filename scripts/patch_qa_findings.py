@@ -14,10 +14,10 @@ sub_routes_content = sub_routes_path.read_text(encoding="utf-8")
 if "await _ensure_seeded_client(payload.client_id)" in sub_routes_content:
     sub_routes_content = sub_routes_content.replace(
         "await _ensure_seeded_client(payload.client_id)",
-        "await _ensure_seeded_client(\"client_srt_shruhi\")"
+        "await _ensure_seeded_client(\"client_demo_merchant\")"
     )
     sub_routes_path.write_text(sub_routes_content, encoding="utf-8")
-    print("[SUCCESS] Patched engine/subscription_routes.py: payload.client_id -> 'client_srt_shruhi'")
+    print("[SUCCESS] Patched engine/subscription_routes.py: payload.client_id -> 'client_demo_merchant'")
 else:
     print("[INFO] engine/subscription_routes.py already patched or target not found")
 

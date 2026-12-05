@@ -60,9 +60,9 @@ def test_the_token_route_is_not_blocked_by_the_seeder(production_client):
     response = production_client.post(
         "/api/v1/auth/facebook/manual-token",
         json={
-            "client_id": "client_srt_shruhi",
+            "client_id": "client_demo_merchant",
             "pin": "2026",
-            "page_id": "61586357894191",
+            "page_id": "100000000000001",
             "page_name": "Route Check",
             "access_token": "EAA_ROUTE_CHECK_TOKEN_1234567890",
         },
@@ -75,28 +75,28 @@ def test_the_token_route_is_not_blocked_by_the_seeder(production_client):
 def test_the_client_login_route_is_not_blocked(production_client):
     response = production_client.post(
         "/api/v1/auth/client-login",
-        json={"client_id": "client_srt_shruhi", "pin": "2026"},
+        json={"client_id": "client_demo_merchant", "pin": "2026"},
     )
     assert not _is_seeder_blocked(response)
 
 
 def test_the_dashboard_route_is_not_blocked(production_client):
     response = production_client.get(
-        "/api/v1/client/client_srt_shruhi/dashboard?pin=2026"
+        "/api/v1/client/client_demo_merchant/dashboard?pin=2026"
     )
     assert not _is_seeder_blocked(response)
 
 
 def test_the_rules_route_is_not_blocked(production_client):
     response = production_client.get(
-        "/api/v1/client/client_srt_shruhi/rules?pin=2026"
+        "/api/v1/client/client_demo_merchant/rules?pin=2026"
     )
     assert not _is_seeder_blocked(response)
 
 
 def test_the_meta_pages_route_is_not_blocked(production_client):
     response = production_client.get(
-        "/api/v1/client/client_srt_shruhi/meta-pages?pin=2026"
+        "/api/v1/client/client_demo_merchant/meta-pages?pin=2026"
     )
     assert not _is_seeder_blocked(response)
 
@@ -109,13 +109,13 @@ def test_no_handler_calls_the_seeder_directly():
     lines = source.splitlines()
     direct = []
     for number, line in enumerate(lines, start=1):
-        if "ensure_shruhi_surat_pro_client()" not in line:
+        if "ensure_demo_surat_pro_client()" not in line:
             continue
         # The definition of the wrapper and its single call inside the
         # wrapper are allowed.
         if "async def " in line:
             continue
-        if "await ensure_shruhi_surat_pro_client()" in line:
+        if "await ensure_demo_surat_pro_client()" in line:
             continue
         direct.append((number, line.strip()))
 

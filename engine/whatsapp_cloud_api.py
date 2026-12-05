@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone, timedelta
 
 from engine.config import get_settings
-from engine.facebook_agent import SHRUHI_CATALOG, SHRUHI_CATALOG_COUNT
+from engine.facebook_agent import DEMO_TEXTILE_CATALOG, DEMO_TEXTILE_CATALOG_COUNT
 from engine.merchant_context import MerchantContext
 
 settings = get_settings()
@@ -28,7 +28,7 @@ WHATSAPP_TOKEN = os.getenv("WHATSAPP_CLOUD_TOKEN", "dev_whatsapp_cloud_token_sim
 WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
 # The business number the concierge answers on. It is deployment
 # configuration, not a constant in the code.
-OFFICIAL_SHRUHI_WHATSAPP = os.getenv("WHATSAPP_BUSINESS_NUMBER", "")
+OFFICIAL_BUSINESS_WHATSAPP = os.getenv("WHATSAPP_BUSINESS_NUMBER", "")
 HUMAN_TAKEOVER_PAUSE_HOURS = 12
 
 
@@ -73,7 +73,7 @@ class WhatsAppCloudAPIService:
             return False
         return True
 
-    def generate_shruhi_whatsapp_ai_reply(
+    def generate_whatsapp_ai_reply(
         self,
         customer_phone: str,
         incoming_text: str,
@@ -89,7 +89,7 @@ class WhatsAppCloudAPIService:
         """
         ctx = merchant or MerchantContext(
             business_name=os.getenv("WHATSAPP_BUSINESS_NAME", "our store"),
-            whatsapp_number=OFFICIAL_SHRUHI_WHATSAPP,
+            whatsapp_number=OFFICIAL_BUSINESS_WHATSAPP,
             domain=os.getenv("WHATSAPP_BUSINESS_DOMAIN", ""),
         )
         text = (incoming_text or "").strip()
@@ -103,7 +103,7 @@ class WhatsAppCloudAPIService:
             self.resume_ai_mode(customer_phone)
             return (
                 f"🤖 *{ctx.business_name} 24/7 AI Concierge Resumed!* "
-                f"How may we assist you with our {SHRUHI_CATALOG_COUNT}+ "
+                f"How may we assist you with our {DEMO_TEXTILE_CATALOG_COUNT}+ "
                 f"verified designs today?"
             )
 
@@ -111,7 +111,7 @@ class WhatsAppCloudAPIService:
             return None
 
         # Match specific product from 29-outfit catalog
-        for item in SHRUHI_CATALOG:
+        for item in DEMO_TEXTILE_CATALOG:
             if any(k in lower for k in item["keys"]):
                 return (
                     f"Namaste! 🙏 Welcome to *{ctx.business_name}* (Official Online Store: {ctx.domain or 'our store'})\n\n"
@@ -131,7 +131,7 @@ class WhatsAppCloudAPIService:
                 "• *KAVYA Royal Bandhani Couture:* ₹3,250 (M to 6XL)\n"
                 "• *B-2876 Curvy Festive Edition:* ₹2,650 (3XL to 6XL)\n"
                 "• *GALAXY Silk Co-ord & Suit:* ₹2,450 (S to 5XL)\n\n"
-                f"🛍️ Browse all {SHRUHI_CATALOG_COUNT}+ designs at: "
+                f"🛍️ Browse all {DEMO_TEXTILE_CATALOG_COUNT}+ designs at: "
                 f"{ctx.domain or 'our store'}\n"
                 "Reply with your preferred design code or size to book immediately!"
             )
@@ -139,7 +139,7 @@ class WhatsAppCloudAPIService:
         return (
             f"નમસ્તે / Namaste! 🙏 Welcome to *{ctx.business_name}* "
             f"(Official WhatsApp: *{ctx.whatsapp_display}*)\n\n"
-            f"✨ *{SHRUHI_CATALOG_COUNT}+ Verified 4K Designer Ethnic, "
+            f"✨ *{DEMO_TEXTILE_CATALOG_COUNT}+ Verified 4K Designer Ethnic, "
             f"Festive & Curvy Couture Outfits*\n"
             "• *Sizes:* S, M, L, XL, 2XL, 3XL, 4XL, 5XL & 6XL\n"
             "• *Boutique Price Range:* ₹850 – ₹3,550\n"
@@ -200,7 +200,7 @@ class WhatsAppCloudAPIService:
         self,
         recipient_phone: str,
         document_url: str,
-        filename: str = "Shruhi_Collections_4K_Catalog.pdf",
+        filename: str = "Merchant_4K_Catalog.pdf",
         caption: Optional[str] = None
     ) -> Dict[str, Any]:
         """Sends PDF catalog or invoice directly to prospect."""
@@ -213,7 +213,7 @@ class WhatsAppCloudAPIService:
             "document": {
                 "link": document_url,
                 "filename": filename,
-                "caption": caption or "Shruhi Collections: 29+ 4K Designer Outfits (Sizes S to 6XL) • www.shruhicollections.in"
+                "caption": caption or "Verified 4K Designer Catalog"
             }
         }
 

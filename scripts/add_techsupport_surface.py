@@ -1,8 +1,8 @@
 with open('scripts/build.py', 'r', encoding='utf-8') as f:
     content = f.read()
 
-target = '"shruhi.html",'
-replacement = '"shruhi.html",\n    "techsupport.html",'
+target = '"dashboard.html",'
+replacement = '"dashboard.html",\n    "techsupport.html",'
 
 if target in content and '"techsupport.html"' not in content:
     content = content.replace(target, replacement, 1)

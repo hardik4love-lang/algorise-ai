@@ -88,7 +88,7 @@ def test_aria_influencer_generation_safety_and_calendar(aria_client):
         "/api/v1/aria/influencer/generate",
         json={
             "workspace_id": "demo_aria_brand",
-            "brand_name": "Shruhi Collections",
+            "brand_name": "Demo Textile Atelier",
             "topic": "Banarasi Festive Drop S to 6XL",
             "platform": "INSTAGRAM_REELS",
             "language": "Hinglish",

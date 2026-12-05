@@ -253,7 +253,7 @@ def _load_scene_bases(topic: str, product_image_b64: Optional[str]) -> Tuple[Ima
 
     if product_src is None:
         low = (topic or "").lower()
-        couture_hit = any(k in low for k in ("shruhi", "banarasi", "bridal", "couture", "saree", "sharara", "suit", "festive", "ethnic", "fashion", "kurti", "boutique", "drop", "6xl"))
+        couture_hit = any(k in low for k in ("banarasi", "bridal", "couture", "saree", "sharara", "suit", "festive", "ethnic", "fashion", "kurti", "boutique", "drop", "6xl"))
         candidate = SCENE_COUTURE_PATH if couture_hit else SCENE_ENTERPRISE_PATH
         if candidate.exists():
             product_src = Image.open(candidate)
@@ -397,7 +397,7 @@ class _LoopFrameReader:
 
 def _select_broll_loop(topic: str) -> Optional[Path]:
     low = (topic or "").lower()
-    couture_hit = any(k in low for k in ("shruhi", "banarasi", "bridal", "couture", "saree", "sharara", "suit", "festive", "ethnic", "fashion", "kurti", "boutique", "drop", "6xl"))
+    couture_hit = any(k in low for k in ("banarasi", "bridal", "couture", "saree", "sharara", "suit", "festive", "ethnic", "fashion", "kurti", "boutique", "drop", "6xl"))
     candidate = BROLL_COUTURE_LOOP_PATH if couture_hit else BROLL_ENTERPRISE_LOOP_PATH
     if candidate.exists():
         return candidate

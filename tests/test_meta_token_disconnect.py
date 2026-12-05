@@ -49,9 +49,9 @@ def test_a_token_can_be_removed(production_client):
     response = production_client.post(
         "/api/v1/auth/facebook/manual-token",
         json={
-            "client_id": "client_srt_shruhi",
+            "client_id": "client_demo_merchant",
             "pin": "2026",
-            "page_id": "61586357894191",
+            "page_id": "100000000000001",
             "page_name": "Disconnect Test",
             "access_token": "EAA_DISCONNECT_TEST_1234567890",
         },
@@ -61,7 +61,7 @@ def test_a_token_can_be_removed(production_client):
     # Remove it.
     response = production_client.post(
         "/api/v1/auth/facebook/disconnect",
-        json={"client_id": "client_srt_shruhi", "pin": "2026"},
+        json={"client_id": "client_demo_merchant", "pin": "2026"},
     )
     assert response.status_code == 200, response.text
     assert response.json()["fb_connected"] is False
@@ -76,7 +76,7 @@ def test_a_token_can_be_removed(production_client):
     async def read_token():
         async with db_manager.session() as session:
             result = await session.execute(
-                select(Client).where(Client.id == "client_srt_shruhi")
+                select(Client).where(Client.id == "client_demo_merchant")
             )
             row = result.scalars().first()
             return row.fb_access_token if row else None
@@ -89,9 +89,9 @@ def test_an_empty_token_is_rejected(production_client):
     response = production_client.post(
         "/api/v1/auth/facebook/manual-token",
         json={
-            "client_id": "client_srt_shruhi",
+            "client_id": "client_demo_merchant",
             "pin": "2026",
-            "page_id": "61586357894191",
+            "page_id": "100000000000001",
             "page_name": "Empty",
             "access_token": "",
         },

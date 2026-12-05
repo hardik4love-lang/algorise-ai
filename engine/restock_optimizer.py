@@ -1,7 +1,7 @@
 """
 Algorise Autonomous Restock & Margin Optimizer
 ==============================================
-Operationalized for Shruhi Collections Surat Digital Flagship.
+Operationalized for D2C Textile Catalogs.
 Bridges Sector 3 Retail Agent Intelligence (RestockIQ + DynamicPrice)
 to live catalog metadata, calculating:
 - Real-time gross margins per edition (Showroom Anchor vs Loom Direct Price)
@@ -230,7 +230,7 @@ class RestockMarginOptimizer(BaseAlgoriseBot):
                     flow_id="restock_optimization",
                     step_id="price_guardrail",
                     bot_name=self.name,
-                    client_id="client_srt_shruhi",
+                    client_id="client_demo_merchant",
                     payload={"id": p.id, "price": p.price},
                     error=f"Price ₹{p.price} violates financial bounds (1 to 50,000 INR)",
                 )
@@ -291,7 +291,7 @@ class RestockMarginOptimizer(BaseAlgoriseBot):
         cp = PipelineCheckpoint(
             flow_id="restock_optimization_cycle",
             execution_id=f"restock_{int(time.time()*1000)}",
-            client_id="client_srt_shruhi",
+            client_id="client_demo_merchant",
             last_completed_step="export_manifest",
             next_step_id=None,
             context_snapshot={

@@ -97,7 +97,7 @@ def find_page(user_token: str, page_id: str = "", name_hint: str = "") -> Derive
 
     Prefers an explicit id; otherwise matches on a name hint, case and
     whitespace insensitive, because Facebook returns inconsistent spacing on
-    Page names ("Shruhi collections" vs "Shruhi Collections").
+    Page names ("Example Store" vs "example store").
     """
     pages = list_pages(user_token)
     if not pages:

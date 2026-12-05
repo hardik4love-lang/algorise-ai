@@ -1,0 +1,39 @@
+{
+  "client_id": "client_demo_merchant",
+  "name": "Demo Textile Atelier (Surat)",
+  "tier": "Surat Business Pro",
+  "phone": "+91 98765 43210",
+  "email": "demo@example.com",
+  "city": "Surat",
+  "fb_page_id": "100000000000001",
+  "fb_page_name": "Demo Textile Atelier (ID: 100000000000001)",
+  "settings": {
+    "area": "Surat",
+    "domain": "https://demo.example",
+    "connected_pages_limit": 3,
+    "marketing_groups_joined": 0,
+    "sub_005s_shield": true,
+    "languages": [
+      "Surati Gujarati",
+      "Hindi",
+      "English"
+    ],
+    "hero_bots_included": 100,
+    "agent_rules": {
+      "sensitivity_score": 94.0,
+      "broker_shield_enabled": true,
+      "telegram_alerts_enabled": false,
+      "whatsapp_auto_dispatch": true,
+      "sector": "textile",
+      "custom_greeting": "Namaste! Welcome to Demo Textile Atelier.",
+      "catalog_items": []
+    }
+  },
+  "subscription": {
+    "plan_tier": "pro",
+    "plan_name": "SURAT PRO TIER (₹29,999 / MONTH)",
+    "monthly_price": 29999.0,
+    "setup_fee": 0.0,
+    "advance_amount": 5999.0
+  }
+}

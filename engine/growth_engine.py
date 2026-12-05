@@ -3,7 +3,7 @@ Algorise Growth Engine — Autonomous eCommerce & SEO Optimization Agent
 ======================================================================
 Governed by the Agentic Flywheel Model:
 Bridges algorise-ai agentic systems hardening (Circuit Breaker, Checkpointing,
-Safety Guardrails, DLQ) with shruhi-collections commercial scaling (SEO, Schema,
+Safety Guardrails, DLQ) with commercial scaling (SEO, Schema,
 Semantic Clustering, Merchant Feeds).
 """
 
@@ -43,7 +43,7 @@ class ProductRecord(BaseModel):
     highlights: List[str] = Field(default_factory=list)
     image: str = ""
     gallery: List[str] = Field(default_factory=list)
-    whatsapp_phone: str = "919054241725"
+    whatsapp_phone: str = ""
     is_plus_size: bool = False
     is_mens: bool = False
 
@@ -101,7 +101,7 @@ class CatalogParser:
                 return [it.strip() for it in items]
 
             code = extract_str("code", p_id.upper())
-            name = extract_str("name", f"Shruhi Edition {code}")
+            name = extract_str("name", f"Demo Edition {code}")
             line_grp = extract_str("lineGroup", "BOUTIQUE")
             cat = extract_str("category", "suit-sets")
             cat_label = extract_str("categoryLabel", "Ethnic Ensemble")
@@ -112,11 +112,11 @@ class CatalogParser:
             fabric = extract_str("fabric", "Surat Loom Silk Blend")
             silhouette = extract_str("silhouette", "Straight Silhouette")
             tagline = extract_str("tagline", "")
-            desc = extract_str("description", f"Shruhi Collections Surat loom-direct {name}.")
+            desc = extract_str("description", f"Demo Storefront loom-direct {name}.")
             highlights = extract_list("highlights")
             image = extract_str("image", "")
             gallery = extract_list("gallery")
-            wa_phone = extract_str("whatsappPhone", "919054241725")
+            wa_phone = extract_str("whatsappPhone", "")
             is_plus = extract_bool("isPlusSize", False)
             is_mens = cat == "mens-shirts" or "MS-" in code
 
@@ -148,7 +148,7 @@ class CatalogParser:
 
 class CatalogGrowthAgent(BaseAlgoriseBot):
     """
-    Autonomous eCommerce Growth & SEO Engine for Shruhi Collections.
+    Autonomous eCommerce Growth & SEO Engine for Demo Storefront.
     Executes automated audits, schema graph generation, keyword clustering,
     and Google Merchant Feed exports with circuit breaker resilience.
     """
@@ -221,7 +221,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
             "audit_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         }
 
-    def generate_schema_graph(self, catalog_path: str, base_url: str = "https://www.shruhicollections.in") -> Dict[str, Any]:
+    def generate_schema_graph(self, catalog_path: str, base_url: str = "https://demo.example") -> Dict[str, Any]:
         """Generates full Schema.org JSON-LD ItemList & Product graph."""
         products = CatalogParser.parse_file(catalog_path)
         items = []
@@ -240,7 +240,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                     "sku": p.code,
                     "brand": {
                         "@type": "Brand",
-                        "name": "Shruhi Collections Surat"
+                        "name": "Demo Storefront"
                     },
                     "category": p.category_label,
                     "color": p.color_name,
@@ -253,7 +253,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                         "itemCondition": "https://schema.org/NewCondition",
                         "seller": {
                             "@type": "Organization",
-                            "name": "Shruhi Collections"
+                            "name": "Demo Storefront"
                         }
                     }
                 }
@@ -263,7 +263,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
         return {
             "@context": "https://schema.org",
             "@type": "ItemList",
-            "name": "Shruhi Collections Surat Loom Direct 4K Digital Flagship",
+            "name": "Demo Storefront Digital Flagship",
             "numberOfItems": len(items),
             "itemListElement": items
         }
@@ -286,35 +286,35 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                 clusters["curvy_couture_plus_size"].append({
                     "keyword": f"plus size {p.name.lower()} 3xl 4xl 5xl 6xl",
                     "code": p.code,
-                    "target_url": "https://www.shruhicollections.in/collections/curvy-couture.html",
+                    "target_url": "https://demo.example/collections/curvy-couture.html",
                     "search_intent": "Commercial High-Intent"
                 })
             elif p.is_mens:
                 clusters["mens_luxury_shirts"].append({
                     "keyword": f"mens {p.fabric.lower()} shirt {p.code.lower()} surat",
                     "code": p.code,
-                    "target_url": "https://www.shruhicollections.in/collections/mens-luxury-shirts.html",
+                    "target_url": "https://demo.example/collections/mens-luxury-shirts.html",
                     "search_intent": "Direct Purchase Intent"
                 })
             elif "banarasi" in p.name.lower() or "zari" in p.fabric.lower() or p.price >= 2500:
                 clusters["festive_banarasi_couture"].append({
                     "keyword": f"festive {p.fabric.lower()} suit surat wholesale",
                     "code": p.code,
-                    "target_url": "https://www.shruhicollections.in/collections/festive-couture.html",
+                    "target_url": "https://demo.example/collections/festive-couture.html",
                     "search_intent": "Celebratory / Wedding Commercial"
                 })
             elif "coord" in p.name.lower() or "co-ord" in p.name.lower():
                 clusters["cotton_coord_casuals"].append({
                     "keyword": f"designer co-ord set {p.color_name.lower()} surat loom",
                     "code": p.code,
-                    "target_url": "https://www.shruhicollections.in/",
+                    "target_url": "https://demo.example/",
                     "search_intent": "Casual Chic Organic"
                 })
             else:
                 clusters["chanderi_slub_silk_sets"].append({
                     "keyword": f"{p.fabric.lower()} kurti pant set {p.color_name.lower()}",
                     "code": p.code,
-                    "target_url": "https://www.shruhicollections.in/",
+                    "target_url": "https://demo.example/",
                     "search_intent": "Everyday Luxury Ethnic"
                 })
 
@@ -323,7 +323,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
             "clusters": clusters
         }
 
-    def generate_google_merchant_feed(self, catalog_path: str, base_url: str = "https://www.shruhicollections.in") -> str:
+    def generate_google_merchant_feed(self, catalog_path: str, base_url: str = "https://demo.example") -> str:
         """Generates Google Merchant Center TSV feed format."""
         products = CatalogParser.parse_file(catalog_path)
         headers = [
@@ -346,7 +346,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                 img,
                 "in_stock",
                 f"{p.price} INR",
-                "Shruhi Collections",
+                "Demo Storefront",
                 "new",
                 "Apparel & Accessories > Clothing > Traditional & Ceremonial Clothing",
                 p.category_label
@@ -359,7 +359,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
         self,
         catalog_path: str,
         storefront_root: str,
-        base_url: str = "https://www.shruhicollections.in"
+        base_url: str = "https://demo.example"
     ) -> List[str]:
         """Generates static HTML Product Detail Pages (PDP) for all 59 catalog editions."""
         products = CatalogParser.parse_file(catalog_path)
@@ -387,11 +387,11 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                 f"<li>Direct Surat Weaver Loom Price: ₹{p.price:,}</li><li>Sizes Available: {', '.join(p.sizes)}</li>"
             )
 
-            img_src = f"../{p.image.lstrip('/')}" if p.image else "../01_SHRUHI_MEERA_4K.jpg"
-            img_abs = f"{base_url}/{p.image.lstrip('/')}" if p.image else f"{base_url}/01_SHRUHI_MEERA_4K.jpg"
+            img_src = f"../{p.image.lstrip('/')}" if p.image else "../01_DEMO_4K.jpg"
+            img_abs = f"{base_url}/{p.image.lstrip('/')}" if p.image else f"{base_url}/01_DEMO_4K.jpg"
 
-            wa_num = p.whatsapp_phone or "919054241725"
-            wa_msg = f"Hello Shruhi Collections! I would like to reserve: {p.code} — {p.name} (MRP ₹{p.price:,}) from: {base_url}/products/{p.id}.html"
+            wa_num = p.whatsapp_phone or ""
+            wa_msg = f"Hello Demo Storefront! I would like to reserve: {p.code} — {p.name} (MRP ₹{p.price:,}) from: {base_url}/products/{p.id}.html"
             wa_link = f"https://wa.me/{wa_num}?text={urllib.parse.quote(wa_msg)}"
 
             html = f"""<!DOCTYPE html>
@@ -399,10 +399,10 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>{p.name} | Surat Loom Direct MRP ₹{p.price:,} | Shruhi Collections</title>
+  <title>{p.name} | Surat Loom Direct MRP ₹{p.price:,} | Demo Storefront</title>
   <meta name="description" content="{p.description[:155]}" />
   <meta name="keywords" content="{p.name}, {p.code}, {p.fabric}, {p.color_name}, surat loom direct, plus size suits, mens shirts" />
-  <meta name="author" content="Shruhi Collections Surat" />
+  <meta name="author" content="Demo Storefront" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <link rel="canonical" href="{base_url}/products/{p.id}.html" />
 
@@ -451,7 +451,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
         "sku": "{p.code}",
         "color": "{p.color_name}",
         "material": "{p.fabric}",
-        "brand": {{ "@type": "Brand", "name": "Shruhi Collections Surat" }},
+        "brand": {{ "@type": "Brand", "name": "Demo Storefront" }},
         "aggregateRating": {{
           "@type": "AggregateRating",
           "ratingValue": "4.92",
@@ -465,7 +465,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
           "priceValidUntil": "2027-12-31",
           "itemCondition": "https://schema.org/NewCondition",
           "availability": "https://schema.org/InStock",
-          "seller": {{ "@type": "Organization", "name": "Shruhi Collections" }}
+          "seller": {{ "@type": "Organization", "name": "Demo Storefront" }}
         }}
       }}
     ]
@@ -492,7 +492,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
     <div class="nav-container">
       <a href="../index.html" class="nav-brand">
         <span class="brand-sub">SURAT ATELIER</span>
-        <span class="brand-main">SHRUHI COLLECTIONS</span>
+        <span class="brand-main">DEMO STOREFRONT</span>
       </a>
       <div class="nav-links">
         <a href="../index.html">Flagship Store</a>
@@ -590,7 +590,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
 
   <!-- Footer -->
   <footer class="footer-block" style="padding: 2.5rem 1.5rem; text-align: center; font-size: 0.82rem; color: #8c827a; background: #1b0a0e;">
-    <p>&copy; 2026 Shruhi Collections. All Rights Reserved. Surat Loom Direct Digital Flagship.</p>
+    <p>&copy; 2026 Demo Storefront. All Rights Reserved. Surat Loom Direct Digital Flagship.</p>
   </footer>
 </body>
 </html>
@@ -606,7 +606,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
         self,
         storefront_root: str,
         products: List[ProductRecord],
-        base_url: str = "https://www.shruhicollections.in"
+        base_url: str = "https://demo.example"
     ) -> bool:
         """Injects individual product detail URLs into sitemap.xml."""
         sitemap_path = os.path.join(storefront_root, "sitemap.xml")
@@ -654,8 +654,8 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
         # Default paths if not specified
         if not catalog_path or not os.path.exists(catalog_path):
             candidates = [
-                os.path.join(os.path.dirname(__file__), "..", "..", "shruhi-collections", "catalog-data.js"),
-                r"C:\Users\om\.gemini\antigravity\scratch\shruhi-collections\catalog-data.js"
+                os.path.join(os.path.dirname(__file__), "..", "..", "storefront", "catalog-data.js"),
+                r"storefront/catalog-data.js"
             ]
             for c in candidates:
                 if os.path.exists(c):
@@ -723,7 +723,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                     cp = PipelineCheckpoint(
                         flow_id="growth_flow",
                         execution_id=task.task_id,
-                        client_id="shruhi",
+                        client_id="demo",
                         last_completed_step="flywheel_sync_complete",
                         next_step_id=None,
                         context_snapshot={
@@ -762,7 +762,7 @@ class CatalogGrowthAgent(BaseAlgoriseBot):
                 flow_id="growth_flow",
                 step_id=action,
                 bot_name=self.name,
-                client_id="shruhi",
+                client_id="demo",
                 payload=task.input_payload,
                 error=exc,
             )

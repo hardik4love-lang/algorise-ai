@@ -135,7 +135,7 @@ class AriaInfluencerOrchestrator:
                 for s in self.subagents.values()
             ],
             "influencer_pipeline": {
-                "flagship_reel": "assets/shruhi-viral-sales-reel-2026.mp4",
+                "flagship_reel": "assets/reels/aria_enterprise_pitch_reel.mp4",
                 "resolution": "4K Ultra-HD 60fps",
                 "status": "READY_FOR_POST_DIWALI_BROADCAST"
             }

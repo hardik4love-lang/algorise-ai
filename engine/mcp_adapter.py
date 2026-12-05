@@ -80,7 +80,7 @@ class AlgoriseMCPAdapter:
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "client_id": {"type": "string", "description": "Client ID (defaults to active client)", "default": "client_srt_shruhi"},
+                        "client_id": {"type": "string", "description": "Client ID (defaults to active client)", "default": "client_demo_merchant"},
                     },
                 },
             },
@@ -163,13 +163,13 @@ class AlgoriseMCPAdapter:
             }
 
         if tool_name == "algorise_catalog_search":
-            from engine.facebook_agent import SHRUHI_CATALOG
+            from engine.facebook_agent import DEMO_TEXTILE_CATALOG
             kw = (arguments.get("keyword") or "").lower()
             max_p = arguments.get("max_price")
             sz = (arguments.get("size") or "").lower()
 
             matches = []
-            for item in SHRUHI_CATALOG:
+            for item in DEMO_TEXTILE_CATALOG:
                 text_blob = f"{item['name']} {item['price']} {item['sizes']} {' '.join(item.get('keys', []))}".lower()
                 if kw and kw not in text_blob:
                     continue
@@ -204,7 +204,7 @@ class AlgoriseMCPAdapter:
         if tool_name == "algorise_attribution_funnel":
             from engine.attribution import build_funnel
             from engine.database import sync_session
-            cid = arguments.get("client_id", "client_srt_shruhi")
+            cid = arguments.get("client_id", "client_demo_merchant")
             session = sync_session()
             try:
                 funnel = build_funnel(session, client_id=cid)

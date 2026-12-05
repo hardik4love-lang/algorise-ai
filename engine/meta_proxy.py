@@ -339,7 +339,7 @@ async def verify_webhook_sandbox(req: WebhookSandboxRequest):
     eval_text = comment_text or req.payload
     lead_score, lead_tier, lead_intent = _engine.classify_lead_intent(eval_text)
     poach_hits = _engine.detect_poaching_risk(eval_text)
-    matched_sku = _engine.match_shruhi_product(eval_text)
+    matched_sku = _engine.match_catalog_product(eval_text)
 
     low = eval_text.lower()
     matched = [kw for kw in ("rate", "price", "bhav", "moq", "meters", "call", "whatsapp", "quote", "order", "ketla", "malse", "size", "pcs", "cod") if kw in low]

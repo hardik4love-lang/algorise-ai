@@ -39,7 +39,6 @@ SURFACES = [
     "hrms.html",
     "crm.html",
     "dashboard.html",
-    "shruhi.html",
     "techsupport.html",
     "creator_studio.html",
     "realtor_sales_console.html",

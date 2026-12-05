@@ -5,7 +5,7 @@ Unifies Aria's previously disconnected capabilities into a single persistent Fas
 mounted at /api/v1/aria/*:
 1. Executive Assistant Copilot:
    - Cross-suite live operational queries across PeopleOS HRMS, FieldCRM GPS,
-     Guardian Angel, BooksOS, and Shruhi Meta LeadShield.
+     Guardian Angel, BooksOS, and Meta LeadShield.
    - Persistent multi-turn conversation memory and executive action tasks.
    - Daily founder briefing generator with optional Telegram dispatch.
 2. Autonomous AI Influencer & Creator Studio:
@@ -272,7 +272,7 @@ def _ensure_aria_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
         """,
         (
             workspace_id,
-            "Algorise AI & Shruhi Collections" if workspace_id.startswith("demo_") else f"Brand Workspace ({workspace_id})",
+            "Algorise AI Demo Workspace" if workspace_id.startswith("demo_") else f"Brand Workspace ({workspace_id})",
             "Aria Executive AI",
             "Executive, data-grounded, multilingual commerce & creator storytelling",
             "English, Hindi, Gujarati",
@@ -315,7 +315,7 @@ def _ensure_aria_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
                 now,
             ),
         )
-        shruhi_script = (
+        demo_script = (
             "Wholesale buyers ask why top Surat boutiques never lose Meta ad inquiries to brokers. "
             "With Algorise LeadShield + Aria catalog automation, phone comments hide cleanly and verified WhatsApp quotes go out in seconds across S to 6XL."
         )
@@ -323,23 +323,23 @@ def _ensure_aria_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
             """
             INSERT INTO aria_content_calendar
             (content_id, workspace_id, title, topic, platform, language, hook, script, storyboard_json, tags_json, pinned_cta, safety_cleared, safety_score, status, scheduled_for, video_url, audio_url, poster_url, duration_sec, voice_engine, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SAFETY_APPROVED', 'Daily 20:30 IST', '/assets/reels/aria_shruhi_couture_reel.mp4', '/assets/reels/aria_shruhi_couture_reel.mp3', '/assets/reels/aria_shruhi_couture_reel.jpg', 19.6, 'edge-tts:en-IN-NeerjaNeural', ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0.99, 'SAFETY_APPROVED', 'Daily 20:30 IST', '/assets/reels/aria_enterprise_pitch_reel.mp4', '/assets/reels/aria_enterprise_pitch_reel.mp3', '/assets/reels/aria_enterprise_pitch_reel.jpg', 19.6, 'edge-tts:en-IN-NeerjaNeural', ?)
             """,
             (
                 f"CNT-{uuid.uuid4().hex[:8].upper()}",
                 workspace_id,
-                "Shruhi Boutique Festive Drop & Zero Lead Leakage | Aria Reel",
+                "Boutique Festive Drop & Zero Lead Leakage | Aria Reel",
                 "Boutique AI Commerce & LeadShield",
                 "INSTAGRAM_REELS",
                 "Hinglish",
                 "Stop losing half your Facebook & Instagram ad comments to competitor scrapers.",
-                shruhi_script,
+                demo_script,
                 json.dumps([
                     {"timestamp": "00:00-00:08", "chapter": "Hook", "focus": "Show live boutique reel & buyer inquiries"},
                     {"timestamp": "00:08-00:25", "chapter": "LeadShield Action", "focus": "Mask buyer phone & route private WhatsApp catalog"},
                 ]),
                 json.dumps(["SuratTextiles", "AIInfluencer", "LeadShield", "AlgoriseAI"]),
-                "Pre-book sizes S to 6XL directly via https://algorise-ai.com/shruhi.html",
+                "Pre-book sizes S to 6XL directly via https://algorise-ai.com/marketer.html",
                 now,
             ),
         )
@@ -384,7 +384,7 @@ class AriaTtsRequest(BaseModel):
 
 class InfluencerGenerateRequest(BaseModel):
     workspace_id: str = Field("demo_aria_brand", min_length=2, max_length=64)
-    brand_name: str = Field("Shruhi Collections", min_length=2, max_length=120)
+    brand_name: str = Field("Demo Textile Atelier", min_length=2, max_length=120)
     topic: str = Field(..., min_length=3, max_length=240)
     platform: str = Field("INSTAGRAM_REELS", max_length=32)
     language: str = Field("English", max_length=32)
@@ -461,7 +461,7 @@ def _generate_assistant_reply(
         )
         return {"intent": "executive_brief", "reply": reply, "meta": {"metrics": metrics}}
 
-    if any(k in low for k in ("reel", "video", "youtube", "instagram", "script", "influencer", "viral", "shruhi")):
+    if any(k in low for k in ("reel", "video", "youtube", "instagram", "script", "influencer", "viral", "couture")):
         reply = (
             "Aria Creator Studio can immediately produce a brand-safe Reel/Short script with storyboard chapters, controversy clearance, hashtags, and canvas video preview. "
             "Switch to the AI Influencer Studio tab above (or submit a topic like 'Banarasi Bridal Drop' or 'BooksOS GST Automation') and I will queue it straight to your publishing calendar."
@@ -527,11 +527,11 @@ async def get_aria_overview(
     orch_status = _orchestrator.get_orchestration_status()
     hosted_reels = [
         {
-            "id": "aria_shruhi_couture",
-            "title": "Aria × Shruhi Couture Showcase (Hinglish Neural Voice)",
-            "video_url": "/assets/reels/aria_shruhi_couture_reel.mp4",
-            "audio_url": "/assets/reels/aria_shruhi_couture_reel.mp3",
-            "poster_url": "/assets/reels/aria_shruhi_couture_reel.jpg",
+            "id": "aria_textile_couture",
+            "title": "Aria × Textile Commerce Showcase (Hinglish Neural Voice)",
+            "video_url": "/assets/reels/aria_enterprise_pitch_reel.mp4",
+            "audio_url": "/assets/reels/aria_enterprise_pitch_reel.mp3",
+            "poster_url": "/assets/reels/aria_enterprise_pitch_reel.jpg",
             "channel": "Instagram Reels & WhatsApp Commerce",
         },
         {
@@ -548,13 +548,6 @@ async def get_aria_overview(
             "video_url": "/assets/kailasa_viral_reel_aria.mp4",
             "audio_url": "/assets/kailasa_aria_voiceover.mp3",
             "channel": "YouTube Shorts & Instagram",
-        },
-        {
-            "id": "shruhi_festive",
-            "title": "Shruhi Boutique Festive Drop (LeadShield Active)",
-            "video_url": "/assets/shruhi-viral-sales-reel-2026.mp4",
-            "poster_url": "/assets/shruhi-viral-sales-reel-poster.jpg",
-            "channel": "Facebook Pages & Instagram Reels",
         },
     ]
     return {

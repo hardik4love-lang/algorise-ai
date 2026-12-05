@@ -8,7 +8,7 @@ banner = '''  <!-- TOP ANNOUNCEMENT BAR (VISIBLE ON ALL MOBILE & DESKTOP SURFACE
     <strong style="color: #00f2fe;">HYBRID TECH SUPPORT &amp; REPAIR:</strong> 24/7 Aria Remote Desk (AnyDesk flat ₹250) &bull; Surat Doorstep Onsite Repair by Founder (₹500 Deposit) &bull; 
     <a href="techsupport.html" style="color: #00f2fe; text-decoration: underline; font-weight: 800; margin-left: 6px; padding: 2px 6px; background: rgba(0,242,254,0.12); border-radius: 4px;">🛠️ Open Tech Support Portal &rarr;</a>
     <span style="margin: 0 10px; color: rgba(255,255,255,0.3);">|</span>
-    <a href="shruhi.html" style="color: #f5d77f; text-decoration: underline; font-weight: 800;">✨ Shruhi Storefront &rarr;</a>
+    <a href="marketer.html" style="color: #f5d77f; text-decoration: underline; font-weight: 800;">✨ AI Marketer &rarr;</a>
   </div>
 
   <!-- 01. NAVIGATION HEADER                      -->

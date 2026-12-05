@@ -34,7 +34,7 @@ from engine.scheduler import _safe_decrypt
 from engine.client_billing import PLAN_PRICING, resolve_plan_tier, get_tier_pricing
 from engine.client_auth import hash_pin, verify_pin, verify_client_pin, verify_admin_key
 from engine.client_agent_ops import (
-    ensure_shruhi_surat_pro_client,
+    ensure_demo_surat_pro_client,
     load_100_facebook_groups,
     evaluate_nlp_shield,
 )
@@ -56,12 +56,12 @@ async def _ensure_seeded_client(client_id: str) -> None:
     403 in production. The client either already exists or the caller
     handles that.
     """
-    if client_id != "client_srt_shruhi":
+    if client_id != "client_demo_merchant":
         return
     if settings.environment.lower() in ("production", "prod"):
         return
     try:
-        await ensure_shruhi_surat_pro_client()
+        await ensure_demo_surat_pro_client()
     except Exception:
         logger.warning("Could not seed the demo client", exc_info=True)
 
@@ -203,26 +203,26 @@ async def subscribe_client(
     # another client's plan and PIN.
     biz_lower = (payload.business_name or "").lower()
     page_raw = (payload.page_url or "").strip()
-    if "shruhi" in biz_lower or "61586357894191" in page_raw:
-        await _ensure_seeded_client("client_srt_shruhi")
+    if "demo textile" in biz_lower or "100000000000001" in page_raw:
+        await _ensure_seeded_client("client_demo_merchant")
         try:
             from engine.client_agent_ops import load_client_config
 
-            client_config = load_client_config("client_srt_shruhi")
+            client_config = load_client_config("client_demo_merchant")
             sub_config = client_config.get("subscription", {})
         except Exception:
             sub_config = {}
         demo_res = {
             "success": True,
             "message": f"{client_config.get('name', 'Client')} on {sub_config.get('plan_name', 'the selected tier')}.",
-            "client_id": "client_srt_shruhi",
+            "client_id": "client_demo_merchant",
             "pin": "2026",
             "plan_name": sub_config.get("plan_name", "SURAT PRO TIER (₹29,999 / MONTH)"),
             "plan_tier": sub_config.get("plan_tier", "pro"),
             "monthly_price": sub_config.get("monthly_price", 29999.0),
             "setup_fee": sub_config.get("setup_fee", 29999.0),
             "advance_amount": sub_config.get("advance_amount", 5999.0),
-            "dashboard_url": "/dashboard.html?client_id=client_srt_shruhi",
+            "dashboard_url": "/dashboard.html?client_id=client_demo_merchant",
         }
         if idem_key:
             await idempotency_manager.record_idempotent_result(idem_key, payload_hash, demo_res)
@@ -319,7 +319,7 @@ async def subscribe_client(
 @router.post("/auth/client-login")
 async def client_login(payload: ClientLoginRequest):
     """Verifies client_id and 4-digit PIN for dashboard access."""
-    await _ensure_seeded_client("client_srt_shruhi")
+    await _ensure_seeded_client("client_demo_merchant")
 
     async with db_manager.session() as session:
         query = select(Client).where(Client.id == payload.client_id)
@@ -426,7 +426,7 @@ async def facebook_oauth_redirect(client_id: str):
 @router.get("/auth/facebook/callback")
 async def facebook_oauth_callback(code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None):
     """Handles Meta OAuth callback without fabricating fake tokens."""
-    client_id = state or "client_srt_shruhi"
+    client_id = state or "client_demo_merchant"
     if error or not code:
         return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=fb_cancelled")
     return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&connected=true")
@@ -439,7 +439,7 @@ async def connect_manual_facebook_token(payload: ManualTokenRequest):
     The token is a long-lived credential. It is encrypted before it is
     stored, the same way the scheduler expects to read it back.
     """
-    await _ensure_seeded_client("client_srt_shruhi")
+    await _ensure_seeded_client("client_demo_merchant")
 
     token = payload.access_token.strip()
     if not token:
@@ -486,7 +486,7 @@ async def disconnect_facebook_token(payload: ClientLoginRequest):
     expires, when the page access is revoked, or before it is replaced
     with a new one.
     """
-    await _ensure_seeded_client("client_srt_shruhi")
+    await _ensure_seeded_client("client_demo_merchant")
 
     async with db_manager.session() as session:
         query = select(Client).where(Client.id == payload.client_id)
@@ -711,7 +711,7 @@ async def get_client_rules(
 @router.post("/client/{client_id}/rules")
 async def update_client_rules(client_id: str, payload: ClientRulesUpdateRequest):
     """Updates client catalog, pricing matrix, and agent sensitivity."""
-    await _ensure_seeded_client("client_srt_shruhi")
+    await _ensure_seeded_client("client_demo_merchant")
 
     async with db_manager.session() as session:
         result = await session.execute(select(Client).where(Client.id == client_id))
@@ -775,11 +775,11 @@ async def receive_whatsapp_webhook(request: Request):
             msg = messages[0]
             from_phone = msg.get("from", "")
             text = msg.get("text", {}).get("body", "")
-            reply_text = wa_service.generate_shruhi_whatsapp_ai_reply(from_phone, text)
+            reply_text = wa_service.generate_whatsapp_ai_reply(from_phone, text)
             if reply_text:
                 wa_service.send_text_message(from_phone, reply_text)
 
-        return {"status": "received", "bot": "shruhi_24x7_whatsapp_ai"}
+        return {"status": "received", "bot": "algorise_24x7_whatsapp_ai"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
@@ -855,15 +855,15 @@ async def _page_access_token(page_id: str) -> str:
 # SURAT PRO TIER SEEDING & PAGE MANAGEMENT
 # ============================================================================
 
-@router.post("/seed/shruhi-pro")
-async def seed_shruhi_pro_endpoint():
+@router.post("/seed/demo-pro")
+async def seed_demo_pro_endpoint():
     """Provisions or verifies the seeded client on its configured tier.
 
     Seeding is a development operation. In production the client is
     created through the onboarding flow, so this returns the existing
     record rather than creating one.
     """
-    client_id = "client_srt_shruhi"
+    client_id = "client_demo_merchant"
 
     if settings.environment.lower() in ("production", "prod"):
         async with db_manager.session() as session:
@@ -948,8 +948,8 @@ async def get_client_100_groups_and_viral_reel(client_id: str):
         "client_id": client_id,
         "connected_pages": saved_pages,
         "viral_sales_reel": {
-            "url": "/assets/shruhi-viral-sales-reel-2026.mp4",
-            "poster": "/assets/shruhi-viral-sales-reel-poster.jpg",
+            "url": "",
+            "poster": "",
             "resolution": "1080x1920 (4K Vertical 9:16 H.264 + AAC)",
             "posted_to_pages": len(saved_pages),
             "posted_to_groups": len(groups_data.get("groups", [])) or 0,
@@ -968,7 +968,7 @@ async def get_client_100_groups_and_viral_reel(client_id: str):
 @router.post("/client/{client_id}/meta-pages")
 async def update_client_meta_pages(client_id: str, payload: MultiPageUpdateRequest):
     """Saves up to 3 Connected Meta Pages for a SURAT PRO TIER client."""
-    await _ensure_seeded_client("client_srt_shruhi")
+    await _ensure_seeded_client("client_demo_merchant")
 
     if len(payload.pages) > 3:
         raise HTTPException(status_code=400, detail="SURAT PRO TIER supports up to 3 Connected Meta Pages.")
@@ -1025,7 +1025,7 @@ async def evaluate_nlp_and_shield_endpoint(payload: NlpShieldEvalRequest):
     """
     Executes SURAT PRO TIER:
     - Unlimited Sub-0.05s Auto-Hide Shield (regex + Graph API is_hidden=true if token/comment_id supplied)
-    - Surati Gujarati, Hindi & English Trilingual NLP trained on Shruhi Collections outfits (Sizes S to 6XL)
+    - Surati Gujarati, Hindi & English Trilingual NLP trained on configured merchant outfits (Sizes S to 6XL)
     """
     return evaluate_nlp_shield(
         comment_text=payload.comment_text,

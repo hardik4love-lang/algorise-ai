@@ -122,7 +122,7 @@ _store_lock = asyncio.Lock()
 # KeywordOpportunityAgent
 # ---------------------------------------------------------------------------
 
-# Simulated GSC data for shruhi-collections. Keys match the product slugs.
+# Simulated GSC data for storefront. Keys match the product slugs.
 _SIMULATED_GSC_DATA: list[dict[str, Any]] = [
     {
         "query": "banarasi saree",
@@ -279,7 +279,7 @@ class KeywordOpportunityAgent:
 # ---------------------------------------------------------------------------
 
 _TITLE_TEMPLATE = (
-    "Buy {head} Online | Premium Handloom Collection – Shruhi Collections"
+    "Buy {head} Online | Premium Handloom Collection – Demo Storefront"
 )
 _META_TEMPLATE = (
     "Discover our exclusive {head} collection. {modifier_text} "
@@ -290,7 +290,7 @@ _BODY_TEMPLATE = """\
   <h1 itemprop="name">{title_h1}</h1>
   <p class="lead" itemprop="description">{lead_paragraph}</p>
 
-  <h2>Why Choose Shruhi Collections for {head}?</h2>
+  <h2>Why Choose Demo Storefront for {head}?</h2>
   <ul>
     <li>Sourced directly from master weavers in Surat and Varanasi</li>
     <li>ISI-certified pure silk blends; no synthetic substitutes</li>
@@ -330,11 +330,11 @@ _SCHEMA_TEMPLATE: dict[str, Any] = {
     "@type": "CollectionPage",
     "name": "",
     "description": "",
-    "url": "https://shruhi-collections.vercel.app/collections/",
+    "url": "https://demo.example/collections/",
     "breadcrumb": {
         "@type": "BreadcrumbList",
         "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://shruhi-collections.vercel.app/"},
+            {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://demo.example/"},
             {"@type": "ListItem", "position": 2, "name": "", "item": ""},
         ],
     },
@@ -451,7 +451,7 @@ class ContentGenerationAgent:
         )
         title_h1 = f"Premium {cluster.head_keyword.title()} – Surat Handloom Direct"
         lead = (
-            f"Explore Shruhi Collections' curated range of {cluster.head_keyword}. "
+            f"Explore Demo Storefront' curated range of {cluster.head_keyword}. "
             f"Every piece is woven by artisans in Surat's heritage loom districts, "
             f"ensuring authenticity, quality, and competitive pricing."
         )
@@ -475,7 +475,7 @@ class ContentGenerationAgent:
         schema["name"] = title
         schema["description"] = meta
         collection_url = (
-            f"https://shruhi-collections.vercel.app/collections/{slug}"
+            f"https://demo.example/collections/{slug}"
         )
         schema["url"] = collection_url
         schema["breadcrumb"]["itemListElement"][1]["name"] = cluster.head_keyword.title()

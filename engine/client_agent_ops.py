@@ -41,7 +41,7 @@ def load_client_config(client_id: str) -> Dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-async def ensure_shruhi_surat_pro_client() -> Dict[str, Any]:
+async def ensure_demo_surat_pro_client() -> Dict[str, Any]:
     """
     Idempotently ensures the seeded client exists on its configured tier.
 
@@ -59,7 +59,7 @@ async def ensure_shruhi_surat_pro_client() -> Dict[str, Any]:
             detail="Automatic client seeding is disabled in production"
         )
 
-    client_id = "client_srt_shruhi"
+    client_id = "client_demo_merchant"
     client_config = load_client_config(client_id)
     client_settings = client_config.get("settings", {})
     sub_config = client_config.get("subscription", {})
@@ -83,7 +83,7 @@ async def ensure_shruhi_surat_pro_client() -> Dict[str, Any]:
                 existing.fb_access_token = None
         else:
             # Create the client from its configuration file.
-            shruhi_client = Client(
+            demo_client = Client(
                 id=client_id,
                 name=client_config["name"],
                 tier=client_config["tier"],
@@ -100,7 +100,7 @@ async def ensure_shruhi_surat_pro_client() -> Dict[str, Any]:
                 is_active=True,
                 settings=client_settings,
             )
-            session.add(shruhi_client)
+            session.add(demo_client)
             await session.flush()
 
             now = datetime.now(timezone.utc)
@@ -161,7 +161,7 @@ def evaluate_nlp_shield(
     """
     Executes SURAT PRO TIER:
     - Unlimited Sub-0.05s Auto-Hide Shield (regex + Graph API is_hidden=true)
-    - Surati Gujarati, Hindi & English Trilingual NLP trained on verified Shruhi Collections outfits
+    - Surati Gujarati, Hindi & English Trilingual NLP trained on verified textile catalog outfits
     """
     t0 = time.perf_counter()
 
@@ -198,7 +198,7 @@ def evaluate_nlp_shield(
     else:
         detected_lang = "English"
 
-    # Match specific Shruhi Collections outfit
+    # Match specific sample catalog outfit
     matched_outfit = "29+ Verified 4K Ethnic, Festive & Curvy Couture Outfits (Sizes S to 6XL)"
     matched_price = "₹850 – ₹3,550"
     if "tejal" in lower:
@@ -264,7 +264,7 @@ def evaluate_nlp_shield(
             f"• Sizes Ready to Ship: *S, M, L, XL, 2XL, 3XL, 4XL, 5XL, 6XL*\n"
             f"• Storefront: 100% Online Store • Pan-India & Worldwide Express Delivery\n\n"
             f"📲 Order directly on WhatsApp: {ctx.whatsapp_display}\n"
-            f"🛍️ Shop Online: https://shruhicollections.in/"
+            f"🛍️ Shop Online: {storefront}"
         )
 
     elapsed_sec = round(time.perf_counter() - t0, 5)
@@ -284,16 +284,16 @@ def evaluate_nlp_shield(
             tg_msg = (
                 f"🛡️ <b>SUB-0.05s AUTO-HIDE SHIELD TRIGGERED ({elapsed_sec}s)</b>\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📘 <b>Page:</b> Shruhi Collections (<code>61586357894191</code>)\n"
+                f"📘 <b>Store:</b> {ctx.business_name}\n"
                 f"👤 <b>Buyer:</b> {buyer_name}\n"
                 f"📞 <b>Protected Phone:</b> <code>{extracted_phone}</code>\n"
                 f"🌐 <b>Language:</b> {detected_lang}\n"
                 f"👗 <b>Matched Outfit:</b> {matched_outfit} ({matched_price})\n"
                 f"💬 <b>Comment:</b> {text}\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"<i>Live via @Aassqqee_bot • SURAT PRO TIER</i>"
+                f"<i>Live Guardrail Alert • SURAT PRO TIER</i>"
             )
-            tg_res = telegram.send_message(chat_id=int(os.getenv("TELEGRAM_CHAT_ID", "8737013099")), text=tg_msg)
+            tg_res = telegram.send_message(chat_id=int(os.getenv("TELEGRAM_CHAT_ID", "0")), text=tg_msg)
             telegram_dispatched = bool(tg_res.get("ok"))
         except Exception:
             pass

@@ -35,7 +35,7 @@ services:
       - key: REDIS_REQUIRED
         value: "false"
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://algorise-ai.com,https://www.algorise-ai.com,https://algorise.ai,https://www.algorise.ai,https://shruhicollections.in,https://www.shruhicollections.in,https://hardik4love-lang.github.io,https://algorise-ai-backend.onrender.com"
+        value: "https://algorise-ai.com,https://www.algorise-ai.com,https://algorise.ai,https://www.algorise.ai,https://hardik4love-lang.github.io,https://algorise-ai-backend.onrender.com"
       - key: ENFORCE_PRODUCTION_SECURITY
         value: "true"
       - key: DATABASE_URL

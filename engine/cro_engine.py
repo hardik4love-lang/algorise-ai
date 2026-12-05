@@ -1,7 +1,7 @@
 """
 Algorise Autonomous eCommerce CRO Engine (Phase 3 & 4 Autonomous Framework)
 Orchestrates autonomous A/B conversion rate experiments, statistical significance testing,
-and automated variant promotion/reversion for shruhi-collections storefront.
+and automated variant promotion/reversion for storefront.
 Learnings are persisted into Agent Semantic Memory for cross-session optimization.
 """
 

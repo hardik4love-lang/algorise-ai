@@ -162,9 +162,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Seed the demo client. This is explicitly a non-production operation and
     # raises in production by design, so it is not part of the startup gate.
     try:
-        from engine.subscription_routes import ensure_shruhi_surat_pro_client
-        await ensure_shruhi_surat_pro_client()
-        logger.info("Shruhi Collections (client_srt_shruhi) Surat Pro Tier verified")
+        from engine.subscription_routes import ensure_demo_surat_pro_client
+        await ensure_demo_surat_pro_client()
+        logger.info("Demo client (client_demo_merchant) Surat Pro Tier verified")
     except Exception as e:
         logger.info("Client seeding skipped or failed", error=str(e))
 
@@ -719,7 +719,7 @@ async def rate_limit_status(
 
 
 # ==============================================================================
-# Agentic Flywheel: Autonomous Growth Engine for Shruhi Collections
+# Agentic Flywheel: Autonomous Growth Engine
 # ==============================================================================
 import time as _time
 from dataclasses import asdict, is_dataclass
@@ -740,7 +740,7 @@ def _serialize_bot_res(res):
 
 @app.post("/api/v1/growth/audit")
 async def growth_catalog_audit(request: Request):
-    """Executes technical SEO, pricing, and media plate audit for Shruhi Collections."""
+    """Executes technical SEO, pricing, and media plate audit."""
     try:
         body = await request.json()
     except Exception:
@@ -804,8 +804,8 @@ restock_optimizer = RestockMarginOptimizer()
 @app.get("/api/v1/growth/restock-advisory")
 async def get_restock_advisory():
     """Returns current weaver restock advisory and gross margin economics."""
-    catalog_file = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "shruhi-collections", "catalog-data.js"))
-    out_file = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "shruhi-collections", "restock-advisory.json"))
+    catalog_file = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "storefront", "catalog-data.js"))
+    out_file = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "storefront", "restock-advisory.json"))
     
     if not os.path.exists(out_file) and os.path.exists(catalog_file):
         restock_optimizer.optimize_and_export(catalog_file, out_file)
@@ -825,11 +825,11 @@ async def trigger_restock_optimization(request: Request):
     
     catalog_path = body.get("catalog_path")
     if not catalog_path or not os.path.exists(catalog_path):
-        catalog_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "shruhi-collections", "catalog-data.js"))
+        catalog_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "storefront", "catalog-data.js"))
         
     output_path = body.get("output_path")
     if not output_path:
-        output_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "shruhi-collections", "restock-advisory.json"))
+        output_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "storefront", "restock-advisory.json"))
 
     task = BotTask(
         task_id=f"restock_{int(_time.time())}",

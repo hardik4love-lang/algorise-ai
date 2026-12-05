@@ -52,7 +52,7 @@
   const NAV_ITEMS = [
     { href: "/", label: "Overview", match: ["/", "/index.html"] },
     { href: "/aria.html", label: "Aria AI", match: ["/aria.html", "/aria/"] },
-    { href: "/marketer.html", label: "AI Marketer", match: ["/marketer.html", "/marketer/", "/dashboard.html", "/shruhi.html"] },
+    { href: "/marketer.html", label: "AI Marketer", match: ["/marketer.html", "/marketer/", "/dashboard.html"] },
     { href: "/algorise-accounting/", label: "BooksOS", match: ["/algorise-accounting/", "/algorise-accounting/index.html", "/algorise-accounting/ca-console.html"] },
     { href: "/hrms.html", label: "PeopleOS", match: ["/hrms.html", "/hrms/"] },
     { href: "/crm.html", label: "FieldCRM", match: ["/crm.html", "/crm/"] },
@@ -232,7 +232,7 @@
           <div>
             <div class="font-semibold text-slate-900 mb-2.5 uppercase tracking-wider text-[11px]">Consoles &amp; Portals</div>
             <ul class="space-y-1.5 list-none m-0 p-0">
-              <li><a href="/dashboard.html" class="hover:text-blue-600">Shruhi &amp; B2B Meta Portal</a></li>
+              <li><a href="/dashboard.html" class="hover:text-blue-600">B2B Meta Commerce Portal</a></li>
               <li><a href="/algorise-accounting/ca-console.html" class="hover:text-blue-600">CA Practice Super-Console</a></li>
               <li><a href="/algorise-accounting/billing-admin.html" class="hover:text-blue-600">Commercial Billing Desk</a></li>
               <li><a href="/guardian_mobile.html" class="hover:text-blue-600">Guardian Mobile PWA</a></li>

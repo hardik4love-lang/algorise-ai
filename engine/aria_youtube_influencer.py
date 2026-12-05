@@ -69,7 +69,7 @@ class AriaYouTubeInfluencerEngine:
         self,
         trend_topic: str,
         creator_credit: str,
-        client_tag: str = "Shruhi Collections"
+        client_tag: str = "Demo Textile Atelier"
     ) -> Dict[str, Any]:
         """
         Creates a high-retention, controversy-free commentary script.
@@ -113,21 +113,21 @@ class AriaYouTubeInfluencerEngine:
             f"{title}\n\n"
             f"✨ Curated and analyzed by Aria, Algorise AI Influencer.\n"
             f"{('Original clip credit & inspiration: @' + creator_credit + chr(10)) if creator_credit else ''}"
-            f"👗 Featured Boutique: Shruhi Collections (Surat) — Sizes S to 6XL\n"
+            f"👗 Featured Boutique: Demo Textile Atelier (Surat) — Sizes S to 6XL\n"
             f"⚡ Automated Ad Defense & Comment Shield by Algorise AI\n\n"
             f"📲 WhatsApp VIP Pre-Booking Desk: {wa_contact}\n"
-            f"🌐 Explore 4K Catalog: https://algorise-ai.com/shruhi.html\n\n"
+            f"🌐 Explore 4K Catalog: https://algorise-ai.com/marketer.html\n\n"
             f"#SuratSarees #TextileWholesale #AIInfluencer #CurvyFashion #FestivePreLaunch #AlgoriseAI"
         )
 
         tags = [
-            "Surat sarees", "textile manufacturer", "Shruhi Collections", "Aria AI",
+            "Surat sarees", "textile manufacturer", "Demo Textile Atelier", "Aria AI",
             "AI influencer", "plus size ethnic wear", "wholesale kurtis", "Algorise AI"
         ]
 
         pinned_comment = (
             f"✨ Looking for exclusive ex-factory rates (Sizes S to 6XL)?\n"
-            f"📲 Tap here to chat directly with Shruhi Collections on WhatsApp: "
+            f"📲 Tap here to chat directly with our team on WhatsApp: "
             f"https://wa.me/{wa_contact.replace('+', '').replace(' ', '')}?text=Namaste!%20I%20saw%20Aria's%20YouTube%20Short%20and%20want%20to%20view%20the%204K%20festive%20collection."
         )
 
@@ -165,7 +165,7 @@ aria_youtube_engine = AriaYouTubeInfluencerEngine()
 if __name__ == "__main__":
     test_pkg = aria_youtube_engine.create_youtube_short_package(
         title="Top 5 Festive Outfits Handcrafted in Surat (Sizes S to 6XL)",
-        video_asset_rel="assets/shruhi-viral-sales-reel-2026.mp4",
+        video_asset_rel="assets/reels/aria_enterprise_pitch_reel.mp4",
         creator_credit="SuratTextileHub"
     )
     print("YouTube Package Created:")

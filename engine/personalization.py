@@ -3,7 +3,7 @@ Phase 4 – Customer Personalisation Engine
 ==========================================
 
 Provides real-time customer segmentation and collaborative-filtering product
-recommendations for the Shruhi Collections storefront.
+recommendations for the storefront.
 
 Architecture
 ------------
@@ -329,7 +329,7 @@ class PersonalisationResponse:
 
 
 _SEGMENT_EXPLANATIONS = {
-    Segment.FIRST_VISIT: "Showing our best-sellers to help you discover Shruhi Collections.",
+    Segment.FIRST_VISIT: "Showing our best-sellers to help you discover our catalog.",
     Segment.RETURNING: "Based on your browsing history, you may love these picks.",
     Segment.LOYAL: "Thank you for being a loyal customer! Here are curated selections just for you.",
     Segment.HIGH_LTV: "As a valued VIP customer, here are our premium and exclusive selections.",

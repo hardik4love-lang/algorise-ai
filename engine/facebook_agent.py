@@ -1,7 +1,7 @@
 """
-Facebook AI Agent Engine for Shruhi Collections & Surat B2B Clients.
+Facebook AI Agent Engine for Multi-Tenant B2B & Retail Clients.
 Handles real Meta Graph API integration across 3 Connected Facebook Pages & 100 Groups,
-Gujarati/Hinglish/English NLP lead scoring, Shruhi catalogue matching,
+Gujarati/Hinglish/English NLP lead scoring, catalog matching,
    (catalogue currently holds 14 items; counts shown to customers are
    derived from it, so the two cannot disagree),
 Sub-0.05s comment auto-hide shield, instant public + private DM auto-replies,
@@ -63,7 +63,7 @@ POACH_RISK_PATTERNS = (
 
 SPACED_PHONE_RE = re.compile(r"(?:\+?\d[\d\s.\-]{8,16}\d)")
 
-SHRUHI_CATALOG = [
+DEMO_TEXTILE_CATALOG = [
     {"keys": ["tejal"], "name": "TEJAL — 3-Piece Heavy Designer Suit (4K)", "price": "₹2,850", "sizes": "M to 6XL"},
     {"keys": ["galaxy", "banarasi"], "name": "GALAXY — Festive Silk Co-ord & Banarasi Suit Set (4K)", "price": "₹2,450 – ₹2,850", "sizes": "S to 5XL"},
     {"keys": ["kavya", "bandhani", "mauve"], "name": "KAVYA — Royal Bandhani & Zari Couture (4K)", "price": "₹2,950 – ₹3,250", "sizes": "M to 6XL"},
@@ -77,7 +77,7 @@ SHRUHI_CATALOG = [
     {"keys": ["5620", "swirl", "tunic"], "name": "D.NO 5620 — Contemporary Swirl Printed Tunic (4K)", "price": "₹1,250", "sizes": "S to 4XL"},
     {"keys": ["5795", "floral dress"], "name": "D.NO 5795 — Designer Floral Midi & Ethnic Dress (4K)", "price": "₹1,650", "sizes": "S to 4XL"},
     {"keys": ["5601", "denim"], "name": "D.NO 5601 — Artisanal Indigo Denim Ethnic Dress (4K)", "price": "₹1,450", "sizes": "S to 4XL"},
-    {"keys": ["5041", "5625", "5810", "5811", "5764", "5437", "5699", "5525", "1115", "1112", "lock"], "name": "Shruhi Signature 4K Boutique Collection", "price": "₹1,350 – ₹3,550", "sizes": "S to 6XL"},
+    {"keys": ["5041", "5625", "5810", "5811", "5764", "5437", "5699", "5525", "1115", "1112", "lock"], "name": "Signature 4K Boutique Collection", "price": "₹1,350 – ₹3,550", "sizes": "S to 6XL"},
 ]
 
 
@@ -85,8 +85,8 @@ SHRUHI_CATALOG = [
 # assert "29+ Verified Designs" while the catalogue held 14 entries, so a buyer
 # asking for a product outside the catalogue could not be served and the claim
 # could not be kept. Adding an item here now updates every number shown.
-SHRUHI_CATALOG_COUNT = len(SHRUHI_CATALOG)
-SHRUHI_CATALOG_RANGE = "₹850 – ₹3,550"
+DEMO_TEXTILE_CATALOG_COUNT = len(DEMO_TEXTILE_CATALOG)
+DEMO_TEXTILE_CATALOG_RANGE = "₹850 – ₹3,550"
 
 AUTO_REPLY_TEMPLATES = {
     # The merchant identity is substituted at reply time from the client
@@ -166,17 +166,17 @@ class FacebookAgentEngine:
         self.base_url = f"https://graph.facebook.com/{self.api_version}"
         self.replied_comment_ids = BoundedDeduplicationCache(maxsize=5000, ttl_seconds=604800.0)
 
-    def match_shruhi_product(self, text: str) -> Dict[str, str]:
+    def match_catalog_product(self, text: str) -> Dict[str, str]:
         lower = (text or "").lower()
-        for item in SHRUHI_CATALOG:
+        for item in DEMO_TEXTILE_CATALOG:
             if any(k in lower for k in item["keys"]):
                 return item
         return {
             "name": (
-                f"{SHRUHI_CATALOG_COUNT} Verified 4K Ethnic, Festive "
+                f"{DEMO_TEXTILE_CATALOG_COUNT} Verified 4K Ethnic, Festive "
                 f"& Curvy Couture Outfits"
             ),
-            "price": SHRUHI_CATALOG_RANGE,
+            "price": DEMO_TEXTILE_CATALOG_RANGE,
             "sizes": "S to 6XL"
         }
 
@@ -249,7 +249,7 @@ class FacebookAgentEngine:
                 contact=ctx.contact_line(),
             )
 
-        matched = self.match_shruhi_product(text)
+        matched = self.match_catalog_product(text)
         has_gujarati = bool(re.search(r"[\u0a80-\u0aff]", text or ""))
         has_hindi = bool(re.search(r"[\u0900-\u097f]", text or ""))
 
@@ -286,7 +286,7 @@ class FacebookAgentEngine:
         message gains a reference line.
         """
         ctx = merchant or MerchantContext()
-        matched = self.match_shruhi_product(text)
+        matched = self.match_catalog_product(text)
         prefill = (
             f"Hi {ctx.business_name}! I saw your post on Facebook and want to "
             f"order {matched['name']} ({matched['price']})."
