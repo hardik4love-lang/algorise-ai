@@ -38,6 +38,10 @@ services:
         value: "https://algorise-ai.com,https://www.algorise-ai.com,https://algorise.ai,https://www.algorise.ai,https://hardik4love-lang.github.io,https://algorise-ai-backend.onrender.com"
       - key: ENFORCE_PRODUCTION_SECURITY
         value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FB_APP_SECRET
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: algorise-postgres
@@ -45,6 +49,14 @@ services:
       - key: ADMIN_SECRET
         sync: false
       - key: FOUNDER_UPI_VPA
+        sync: false
+      - key: FOUNDER_UPI_NAME
+        sync: false
+      - key: FOUNDER_BANK_NAME
+        sync: false
+      - key: FOUNDER_BANK_ACCOUNT
+        sync: false
+      - key: FOUNDER_BANK_IFSC
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false

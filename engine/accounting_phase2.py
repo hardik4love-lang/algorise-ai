@@ -182,6 +182,17 @@ def generate_einvoice_irn(
         ewb_valid_till = (now_utc + timedelta(days=days_valid)).isoformat()
 
     with store._connect() as conn:
+        e_cols = {r[1] for r in conn.execute("PRAGMA table_info(einvoices)").fetchall()}
+        for col_name, col_def in (
+            ("vehicle_no", "TEXT DEFAULT ''"),
+            ("distance_km", "INTEGER DEFAULT 0"),
+            ("transporter_id", "TEXT DEFAULT ''"),
+            ("transporter_name", "TEXT DEFAULT ''"),
+            ("transport_mode", "TEXT DEFAULT '1'"),
+            ("vehicle_type", "TEXT DEFAULT 'R'"),
+        ):
+            if col_name not in e_cols:
+                conn.execute(f"ALTER TABLE einvoices ADD COLUMN {col_name} {col_def}")
         existing = conn.execute("SELECT * FROM einvoices WHERE irn = ?", (irn,)).fetchone()
         if existing:
             row = dict(existing)
@@ -194,8 +205,8 @@ def generate_einvoice_irn(
             INSERT INTO einvoices
             (irn, company_id, voucher_id, doc_type, doc_no, doc_date, seller_gstin, buyer_gstin,
              taxable_value, total_tax, total_invoice_value, ack_no, ack_dt, signed_qr_payload,
-             ewb_no, ewb_valid_till, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+             ewb_no, ewb_valid_till, vehicle_no, distance_km, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
             """,
             (
                 irn,
@@ -214,6 +225,8 @@ def generate_einvoice_irn(
                 signed_qr_payload,
                 ewb_no,
                 ewb_valid_till,
+                (vehicle_no or "").upper().strip(),
+                int(distance_km or 0),
                 ack_dt,
             ),
         )

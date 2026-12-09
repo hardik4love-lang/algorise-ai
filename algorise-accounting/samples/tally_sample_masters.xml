@@ -1,0 +1,178 @@
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Export Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>List of Accounts</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>Mahalaxmi Textile House (Practice Demo)</SVCURRENTCOMPANY>
+          <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Owner Capital Account" Action="Create">
+            <PARENT>Capital Account</PARENT>
+            <OPENINGBALANCE>650000.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="HDFC Bank Current A/c" Action="Create">
+            <PARENT>Bank Accounts</PARENT>
+            <OPENINGBALANCE>-250000.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Cash" Action="Create">
+            <PARENT>Cash-in-Hand</PARENT>
+            <OPENINGBALANCE>-50000.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Plant &amp; Textile Looms" Action="Create">
+            <PARENT>Fixed Assets</PARENT>
+            <OPENINGBALANCE>-250000.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Patel Textile Agency" Action="Create">
+            <PARENT>Sundry Debtors</PARENT>
+            <PARTYGSTIN>24AABCP9911A1Z4</PARTYGSTIN>
+            <OPENINGBALANCE>-180000.00</OPENINGBALANCE>
+            <BILLALLOCATIONS.LIST>
+              <NAME>INV/25-26/880</NAME>
+              <BILLTYPE>New Ref</BILLTYPE>
+              <BILLCREDITPERIOD>30 Days</BILLCREDITPERIOD>
+              <AMOUNT>-180000.00</AMOUNT>
+            </BILLALLOCATIONS.LIST>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Deshmukh Sarees Mumbai" Action="Create">
+            <PARENT>Sundry Debtors</PARENT>
+            <PARTYGSTIN>27AABCD4411K1Z8</PARTYGSTIN>
+            <OPENINGBALANCE>-120000.00</OPENINGBALANCE>
+            <BILLALLOCATIONS.LIST>
+              <NAME>INV/25-26/902</NAME>
+              <BILLTYPE>New Ref</BILLTYPE>
+              <BILLCREDITPERIOD>30 Days</BILLCREDITPERIOD>
+              <AMOUNT>-120000.00</AMOUNT>
+            </BILLALLOCATIONS.LIST>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Navkar Yarn Mills" Action="Create">
+            <PARENT>Sundry Creditors</PARENT>
+            <PARTYGSTIN>24AABCN4411K1Z3</PARTYGSTIN>
+            <OPENINGBALANCE>150000.00</OPENINGBALANCE>
+            <BILLALLOCATIONS.LIST>
+              <NAME>NYM/25-26/410</NAME>
+              <BILLTYPE>New Ref</BILLTYPE>
+              <BILLCREDITPERIOD>45 Days</BILLCREDITPERIOD>
+              <AMOUNT>150000.00</AMOUNT>
+            </BILLALLOCATIONS.LIST>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Small Weaver Looms" Action="Create">
+            <PARENT>Sundry Creditors</PARENT>
+            <PARTYGSTIN>24AABCS2211M1Z1</PARTYGSTIN>
+            <OPENINGBALANCE>50000.00</OPENINGBALANCE>
+            <BILLALLOCATIONS.LIST>
+              <NAME>SWL/104</NAME>
+              <BILLTYPE>New Ref</BILLTYPE>
+              <BILLCREDITPERIOD>15 Days</BILLCREDITPERIOD>
+              <AMOUNT>50000.00</AMOUNT>
+            </BILLALLOCATIONS.LIST>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Sales GST" Action="Create">
+            <PARENT>Sales Accounts</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Purchase GST" Action="Create">
+            <PARENT>Purchase Accounts</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="CGST Output" Action="Create">
+            <PARENT>Duties &amp; Taxes</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="SGST Output" Action="Create">
+            <PARENT>Duties &amp; Taxes</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="IGST Output" Action="Create">
+            <PARENT>Duties &amp; Taxes</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="CGST Input" Action="Create">
+            <PARENT>Duties &amp; Taxes</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="SGST Input" Action="Create">
+            <PARENT>Duties &amp; Taxes</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <LEDGER NAME="Office Rent" Action="Create">
+            <PARENT>Indirect Expenses</PARENT>
+            <OPENINGBALANCE>0.00</OPENINGBALANCE>
+          </LEDGER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <STOCKITEM NAME="Jacquard Silk 60G" Action="Create">
+            <PARENT>Finished Goods</PARENT>
+            <BASEUNITS>Mtr</BASEUNITS>
+            <BATCHALLOCATIONS.LIST>
+              <GODOWNNAME>Ring Road Godown</GODOWNNAME>
+              <BATCHNAME>LOT-26-A</BATCHNAME>
+              <OPENINGBALANCE>400 Mtr</OPENINGBALANCE>
+              <OPENINGVALUE>-80000.00</OPENINGVALUE>
+            </BATCHALLOCATIONS.LIST>
+          </STOCKITEM>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <STOCKITEM NAME="Cotton Grey Yarn 40s" Action="Create">
+            <PARENT>Raw Materials</PARENT>
+            <BASEUNITS>Kg</BASEUNITS>
+            <BATCHALLOCATIONS.LIST>
+              <GODOWNNAME>Main Location</GODOWNNAME>
+              <BATCHNAME>YRN-26-1</BATCHNAME>
+              <OPENINGBALANCE>300 Kg</OPENINGBALANCE>
+              <OPENINGVALUE>-60000.00</OPENINGVALUE>
+            </BATCHALLOCATIONS.LIST>
+          </STOCKITEM>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <STOCKITEM NAME="Banarasi Brocade Box" Action="Create">
+            <PARENT>Finished Goods</PARENT>
+            <BASEUNITS>Nos</BASEUNITS>
+            <BATCHALLOCATIONS.LIST>
+              <GODOWNNAME>Ring Road Godown</GODOWNNAME>
+              <BATCHNAME>BOX-26-9</BATCHNAME>
+              <OPENINGBALANCE>50 Nos</OPENINGBALANCE>
+              <OPENINGVALUE>-55000.00</OPENINGVALUE>
+            </BATCHALLOCATIONS.LIST>
+          </STOCKITEM>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>

@@ -6,7 +6,9 @@ Commercial SaaS Tests for Algorise BooksOS v2.0 (`engine.accounting_commercial` 
 - Stock/HSN Itemized Invoicing, Cancellation Stock Restoration, A4 Invoice PDF DTO & Party Khata
 """
 
+import base64
 import os
+import smtplib
 import sys
 from pathlib import Path
 
@@ -18,8 +20,10 @@ sys.path.insert(0, str(ROOT))
 from engine.accounting import AccountingError, AccountingStore
 from engine.accounting_commercial import (
     activate_license_order,
+    change_workspace_pin,
     create_additional_company,
     create_license_order,
+    generate_gstr1_gstr3b_json,
     get_company_entitlement,
     get_party_statement,
     get_printable_invoice_payload,
@@ -28,12 +32,15 @@ from engine.accounting_commercial import (
     login_business_workspace,
     post_itemized_voucher,
     register_business_workspace,
+    reset_workspace_pin_admin,
     submit_payment_utr,
     update_business_settings,
     upsert_stock_item,
     verify_tenant_session_key,
+    verify_workspace_pin,
 )
 from engine.accounting_phase2 import get_ca_portfolio
+from engine.accounting_vault import seal_algobk_envelope
 
 
 def test_workspace_register_login_and_tenant_isolation(tmp_path):
@@ -276,6 +283,144 @@ def test_commercial_api_routes_e2e(tmp_path, monkeypatch):
             assert boot.status_code == 200
             assert boot.json()["license"]["plan_tier"] == "STARTER"
             assert boot.json()["license"]["license_status"] == "PAID_ACTIVE"
+
+            # Verify valid_until present on admin order listing (> activated_at date)
+            adm_list = client.get(
+                "/api/v1/accounting/admin/billing/orders",
+                headers={"X-Admin-Key": accounting_routes._settings.admin_secret},
+            )
+            assert adm_list.status_code == 200
+            matched_ord = [o for o in adm_list.json()["orders"] if o["order_id"] == ord_id][0]
+            assert matched_ord["license_valid_until"] > matched_ord["activated_at"]
+
+            # Verify Security PIN endpoint
+            assert client.post(f"/api/v1/accounting/companies/{cid}/verify-pin", headers=hdr, json={"pin": "wrong"}).status_code == 401
+            assert client.post(f"/api/v1/accounting/companies/{cid}/verify-pin", headers=hdr, json={"pin": "7744"}).status_code == 200
+
+            # Rotate & admin-reset PIN
+            assert client.post(
+                f"/api/v1/accounting/companies/{cid}/change-pin",
+                headers=hdr,
+                json={"current_pin": "7744", "new_pin": "9090"},
+            ).status_code == 200
+            assert client.post(f"/api/v1/accounting/companies/{cid}/verify-pin", headers=hdr, json={"pin": "9090"}).status_code == 200
+
+            assert client.post(
+                "/api/v1/accounting/admin/workspace/reset-pin",
+                headers={"X-Admin-Key": accounting_routes._settings.admin_secret},
+                json={"email": "amit@kothari.in", "new_pin": "5151"},
+            ).status_code == 200
+            assert client.post(f"/api/v1/accounting/companies/{cid}/verify-pin", headers=hdr, json={"pin": "5151"}).status_code == 200
+
+            # GSTR export endpoint
+            gstr = client.get(f"/api/v1/accounting/companies/{cid}/gstr-export", headers=hdr)
+            assert gstr.status_code == 200
+            assert "gstr1" in gstr.json() and "gstr3b" in gstr.json()
+
+            # Zero-knowledge browser-sealed Gmail SMTP dispatch (never sends passphrase)
+            sent_emails = []
+
+            class MockSMTP:
+                def __init__(self, *_a, **_kw):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_a):
+                    return False
+
+                def ehlo(self):
+                    pass
+
+                def starttls(self):
+                    pass
+
+                def login(self, *_a):
+                    pass
+
+                def send_message(self, msg):
+                    sent_emails.append(msg)
+
+            monkeypatch.setattr(smtplib, "SMTP", MockSMTP)
+            bad_env = base64.b64encode(b"NOT_ALGBK_PLAINTEXT_" + b"x" * 60).decode("ascii")
+            assert client.post(
+                f"/api/v1/accounting/companies/{cid}/vault/gmail-smtp-backup",
+                headers=hdr,
+                json={"envelope_b64": bad_env, "recipient_email": "amit@kothari.in", "gmail_app_password": "app_pass_demo"},
+            ).status_code == 400
+
+            real_env = seal_algobk_envelope(b'{"books":"ok"}', "BrowserOnlyPass#1", iterations=10_000)
+            ok_mail = client.post(
+                f"/api/v1/accounting/companies/{cid}/vault/gmail-smtp-backup",
+                headers=hdr,
+                json={
+                    "envelope_b64": base64.b64encode(real_env).decode("ascii"),
+                    "recipient_email": "amit@kothari.in",
+                    "gmail_app_password": "app_pass_demo",
+                },
+            )
+            assert ok_mail.status_code == 200
+            assert len(sent_emails) == 1
     finally:
         os.environ.clear()
         os.environ.update(previous)
+
+
+def test_credit_debit_notes_gstr_export_and_pin_security(tmp_path):
+    store = AccountingStore(db_path=tmp_path / "cn_dn.sqlite")
+    reg = register_business_workspace(
+        store,
+        business_name="Vastra Prints Pvt Ltd",
+        owner_name="Kiran Vora",
+        email="kiran@vastraprints.in",
+        pin="1357",
+        gstin="24AABCV1122E1Z4",
+    )
+    cid = reg["active_company"]["company_id"]
+    assert verify_workspace_pin(store, cid, "") is False
+    assert verify_workspace_pin(store, cid, "9999") is False
+    assert verify_workspace_pin(store, cid, "1357") is True
+
+    change_workspace_pin(store, cid, "1357", "2468")
+    assert verify_workspace_pin(store, cid, "2468") is True
+    reset_workspace_pin_admin(store, "kiran@vastraprints.in", "8888")
+    assert verify_workspace_pin(store, cid, "8888") is True
+
+    upsert_stock_item(store, cid, name="Printed Poplin", hsn_code="5208", gst_rate="5.00", base_unit="Mtr", selling_rate="200.00", purchase_rate="150.00", opening_qty="100")
+
+    # Purchase 20 Mtr -> stock = 120, Debit Note 5 Mtr return -> stock = 115
+    post_itemized_voucher(
+        store, cid, "PURCHASE", "Surat Dyeing",
+        items=[{"item_name": "Printed Poplin", "hsn_code": "5208", "qty": 20, "unit": "Mtr", "rate": 150, "gst_rate": 5}],
+        party_gstin="24AABCS9911Q1Z2", voucher_no="PUR/01",
+    )
+    post_itemized_voucher(
+        store, cid, "DEBIT_NOTE", "Surat Dyeing",
+        items=[{"item_name": "Printed Poplin", "hsn_code": "5208", "qty": 5, "unit": "Mtr", "rate": 150, "gst_rate": 5}],
+        party_gstin="24AABCS9911Q1Z2", voucher_no="DBN/01",
+    )
+    # Sale 30 Mtr -> stock = 85, Credit Note 10 Mtr sales return -> stock = 95
+    post_itemized_voucher(
+        store, cid, "SALES", "B2B Buyer Retail",
+        items=[{"item_name": "Printed Poplin", "hsn_code": "5208", "qty": 30, "unit": "Mtr", "rate": 200, "gst_rate": 5}],
+        party_gstin="24AABCB2233K1Z8", voucher_no="INV/01",
+    )
+    cn = post_itemized_voucher(
+        store, cid, "CREDIT_NOTE", "B2B Buyer Retail",
+        items=[{"item_name": "Printed Poplin", "hsn_code": "5208", "qty": 10, "unit": "Mtr", "rate": 200, "gst_rate": 5}],
+        party_gstin="24AABCB2233K1Z8", voucher_no="CRN/01",
+    )
+
+    cn_pdf = get_printable_invoice_payload(store, cid, cn["voucher_id"])
+    assert cn_pdf["document_title"] == "CREDIT NOTE (GST RETURN)"
+
+    items_live = list_stock_items_live(store, cid)
+    assert items_live[0]["closing_qty"] == "95.00"
+    assert store.get_trial_balance(cid)["is_balanced"] is True
+
+    gstr = generate_gstr1_gstr3b_json(store, cid)
+    assert len(gstr["gstr1"]["b2b"]) == 1
+    assert len(gstr["gstr1"]["cdnr"]) == 1
+    assert gstr["gstr3b"]["sup_details"]["osup_det"]["txval"] == "4000.00"
+    assert gstr["gstr3b"]["itc_elg"]["itc_net"]["camt"] == "56.25"

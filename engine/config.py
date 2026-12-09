@@ -94,6 +94,14 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_api_id: int | None = None
     telegram_api_hash: str | None = None
+    telegram_chat_id: str = ""
+
+    # Algorise BooksOS Founder Checkout Rails (read from env / .env)
+    founder_upi_vpa: str = ""
+    founder_upi_name: str = "Algorise BooksOS"
+    founder_bank_name: str = ""
+    founder_bank_account: str = ""
+    founder_bank_ifsc: str = ""
 
     # Observability
     otel_endpoint: str | None = None
@@ -156,10 +164,6 @@ class Settings(BaseSettings):
             insecure_defaults.append("ADMIN_SECRET is set to default 'algorise_surat_admin_9921'")
         if self.fb_app_secret == "dev_fb_secret_key":
             insecure_defaults.append("FB_APP_SECRET is set to default 'dev_fb_secret_key'")
-        if not self.migrate_on_start:
-            insecure_defaults.append(
-                "MIGRATE_ON_START is disabled; the pre-deploy migration job owns schema changes"
-            )
 
         if not insecure_defaults:
             return

@@ -32,25 +32,36 @@ ZERO = Decimal("0.00")
 GENESIS_HASH = "0" * 64
 
 STANDARD_TALLY_GROUPS: Dict[str, str] = {
+    # 15 Primary Tally Groups
+    "Branch / Divisions": "LIABILITY",
     "Capital Account": "LIABILITY",
-    "Loans (Liability)": "LIABILITY",
+    "Current Assets": "ASSET",
     "Current Liabilities": "LIABILITY",
+    "Direct Expenses": "EXPENSE",
+    "Direct Incomes": "INCOME",
+    "Fixed Assets": "ASSET",
+    "Indirect Expenses": "EXPENSE",
+    "Indirect Incomes": "INCOME",
+    "Investments": "ASSET",
+    "Loans (Liability)": "LIABILITY",
+    "Misc. Expenses (ASSET)": "ASSET",
+    "Purchase Accounts": "EXPENSE",
+    "Sales Accounts": "INCOME",
+    "Suspense A/c": "LIABILITY",
+    # 13 Secondary Reserved Tally Groups
+    "Reserves & Surplus": "LIABILITY",
+    "Bank OD A/c": "LIABILITY",
+    "Secured Loans": "LIABILITY",
+    "Unsecured Loans": "LIABILITY",
     "Sundry Creditors": "LIABILITY",
     "Duties & Taxes": "LIABILITY",
     "Provisions": "LIABILITY",
-    "Fixed Assets": "ASSET",
-    "Investments": "ASSET",
-    "Current Assets": "ASSET",
     "Sundry Debtors": "ASSET",
     "Bank Accounts": "ASSET",
     "Cash-in-Hand": "ASSET",
+    "Deposits (Asset)": "ASSET",
+    "Loans & Advances (Asset)": "ASSET",
     "Stock-in-Hand": "ASSET",
-    "Sales Accounts": "INCOME",
-    "Direct Incomes": "INCOME",
-    "Indirect Incomes": "INCOME",
-    "Purchase Accounts": "EXPENSE",
-    "Direct Expenses": "EXPENSE",
-    "Indirect Expenses": "EXPENSE",
 }
 
 VOUCHER_TYPES = {
@@ -64,6 +75,18 @@ VOUCHER_TYPES = {
     "DEBIT_NOTE",
     "JOB_WORK_OUT",
     "JOB_WORK_IN",
+    "MEMORANDUM",
+    "REVERSING_JOURNAL",
+    "STOCK_JOURNAL",
+    "MANUFACTURING_JOURNAL",
+    "PHYSICAL_STOCK",
+    "PURCHASE_ORDER",
+    "SALES_ORDER",
+    "RECEIPT_NOTE",
+    "DELIVERY_NOTE",
+    "REJECTION_OUT",
+    "REJECTION_IN",
+    "PAYROLL",
 }
 
 
@@ -118,11 +141,16 @@ GST_STATE_CODES: Dict[str, str] = {
 
 TDS_SECTION_RATES: Dict[str, Decimal] = {
     "NONE": Decimal("0.00"),
-    "194C_1": Decimal("0.01"),  # Individual/HUF Contractor 1%
-    "194C_2": Decimal("0.02"),  # Company/Firm Contractor 2%
-    "194H": Decimal("0.05"),    # Commission/Brokerage 5%
-    "194I": Decimal("0.10"),    # Rent 10%
-    "194J": Decimal("0.10"),    # Professional/Technical Fees 10%
+    "194C_1": Decimal("0.01"),      # Individual/HUF Contractor 1%
+    "194C_2": Decimal("0.02"),      # Company/Firm Contractor 2%
+    "194H": Decimal("0.05"),        # Commission/Brokerage 5%
+    "194I": Decimal("0.10"),        # Rent Land/Building 10%
+    "194I_PLANT": Decimal("0.02"),  # Rent Plant & Machinery 2%
+    "194J": Decimal("0.10"),        # Professional Fees 10%
+    "194J_TECH": Decimal("0.02"),   # Technical Services / Royalty 2%
+    "194Q": Decimal("0.001"),       # Purchase of Goods > 50L (0.1%)
+    "194Q_NOPAN": Decimal("0.05"),  # 194Q without PAN (5%)
+    "206AA": Decimal("0.20"),       # General Higher TDS without PAN (20%)
 }
 
 _MOD36_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -481,8 +509,15 @@ def parse_tally_xml(xml_content: str) -> Dict[str, Any]:
     if "<!DOCTYPE" in upper_head or "<!ENTITY" in upper_head:
         raise AccountingError("Unsafe XML: DOCTYPE/ENTITY declarations are forbidden")
 
+    clean_xml = re.sub(
+        r'<\?xml[^>]*encoding\s*=\s*["\']utf-16[^"\']*["\'][^>]*\?>',
+        '<?xml version="1.0" encoding="utf-8"?>',
+        xml_content.lstrip("\ufeff"),
+        count=1,
+        flags=re.IGNORECASE,
+    )
     try:
-        root = ET.fromstring(xml_content)
+        root = ET.fromstring(clean_xml)
     except ET.ParseError as exc:
         raise AccountingError(f"Malformed Tally XML: {exc}") from exc
 
@@ -852,6 +887,43 @@ class AccountingStore:
                 CREATE INDEX IF NOT EXISTS idx_ca_links ON ca_client_links(ca_id, company_id);
                 """
             )
+            existing_v_cols = {r[1] for r in conn.execute("PRAGMA table_info(vouchers)").fetchall()}
+            for col_name, col_def in (
+                ("is_optional", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_memorandum", "INTEGER NOT NULL DEFAULT 0"),
+                ("is_reversing", "INTEGER NOT NULL DEFAULT 0"),
+                ("effective_upto_date", "TEXT DEFAULT ''"),
+                ("currency_code", "TEXT DEFAULT 'INR'"),
+                ("exchange_rate", "TEXT DEFAULT '1.000000'"),
+                ("is_rcm", "INTEGER NOT NULL DEFAULT 0"),
+                ("tds_section", "TEXT DEFAULT 'NONE'"),
+                ("tds_amount", "TEXT DEFAULT '0.00'"),
+                ("tcs_amount", "TEXT DEFAULT '0.00'"),
+                ("linked_order_id", "TEXT DEFAULT ''"),
+                ("edit_version", "INTEGER NOT NULL DEFAULT 1"),
+            ):
+                if col_name not in existing_v_cols:
+                    conn.execute(f"ALTER TABLE vouchers ADD COLUMN {col_name} {col_def}")
+
+    def _table_exists(self, conn: sqlite3.Connection, table_name: str) -> bool:
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+        return row is not None
+
+    def _assert_period_unlocked(self, conn: sqlite3.Connection, company_id: str, voucher_date_iso: str) -> None:
+        if not self._table_exists(conn, "books_tally_company_controls"):
+            return
+        row = conn.execute(
+            "SELECT books_locked_before FROM books_tally_company_controls WHERE company_id = ?",
+            (company_id,),
+        ).fetchone()
+        locked_before = (row["books_locked_before"] or "").strip() if row else ""
+        if locked_before and voucher_date_iso <= locked_before:
+            raise AccountingError(
+                f"Period locked: cannot post or modify voucher dated {voucher_date_iso} (books locked up to {locked_before})"
+            )
 
     def _append_audit_block(
         self,
@@ -1045,6 +1117,7 @@ class AccountingStore:
         now = datetime.now(timezone.utc).isoformat()
 
         with self._connect() as conn:
+            self._assert_period_unlocked(conn, company_id, v_dt)
             for line in normalized_lines:
                 exists = conn.execute(
                     "SELECT 1 FROM ledgers WHERE company_id = ? AND name = ?",
@@ -1123,6 +1196,7 @@ class AccountingStore:
             if not row:
                 raise AccountingError(f"Voucher not found: {voucher_id}")
             before = dict(row)
+            self._assert_period_unlocked(conn, company_id, str(before.get("voucher_date") or ""))
             if before["status"] == "CANCELLED":
                 raise AccountingError("Voucher is already cancelled")
             now = datetime.now(timezone.utc).isoformat()
@@ -1171,6 +1245,9 @@ class AccountingStore:
                 FROM voucher_entries ve
                 JOIN vouchers v ON v.voucher_id = ve.voucher_id
                 WHERE ve.company_id = ? AND v.status = 'POSTED' AND v.is_pdc = 0
+                  AND COALESCE(v.is_optional, 0) = 0
+                  AND COALESCE(v.is_memorandum, 0) = 0
+                  AND COALESCE(v.is_reversing, 0) = 0
                 """,
                 (company_id,),
             ).fetchall()
@@ -1270,19 +1347,42 @@ class AccountingStore:
                 (company_id,),
             ).fetchall()
 
-        msme_bills = [
-            {
-                "bill_ref": r["bill_ref"] or r["voucher_no"],
-                "supplier_name": r["ledger_name"],
-                "udyam_no": r["udyam_no"],
-                "msme_category": r["msme_category"],
-                "bill_date": r["voucher_date"],
-                "has_written_agreement": bool(r["has_written_agreement"]),
-                "agreed_credit_days": r["agreed_credit_days"],
-                "outstanding_amount": r["amount"],
-            }
-            for r in p_rows
-        ]
+            settled_rows = conn.execute(
+                """
+                SELECT ve.ledger_name, ve.bill_ref, ve.amount
+                FROM vouchers v
+                JOIN voucher_entries ve ON ve.voucher_id = v.voucher_id
+                WHERE v.company_id = ? AND v.voucher_type IN ('PAYMENT', 'DEBIT_NOTE')
+                  AND v.status = 'POSTED' AND ve.dr_cr = 'DR' AND ve.bill_ref != ''
+                """,
+                (company_id,),
+            ).fetchall()
+
+        settled_map: Dict[Tuple[str, str], Decimal] = {}
+        for sr in settled_rows:
+            k = (sr["ledger_name"], sr["bill_ref"])
+            settled_map[k] = settled_map.get(k, ZERO) + to_decimal(sr["amount"])
+
+        msme_bills = []
+        for r in p_rows:
+            ref = r["bill_ref"] or r["voucher_no"]
+            orig_amt = to_decimal(r["amount"])
+            paid_amt = settled_map.get((r["ledger_name"], ref), ZERO)
+            rem_amt = (orig_amt - paid_amt).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+            if rem_amt <= ZERO:
+                continue
+            msme_bills.append(
+                {
+                    "bill_ref": ref,
+                    "supplier_name": r["ledger_name"],
+                    "udyam_no": r["udyam_no"],
+                    "msme_category": r["msme_category"],
+                    "bill_date": r["voucher_date"],
+                    "has_written_agreement": bool(r["has_written_agreement"]),
+                    "agreed_credit_days": r["agreed_credit_days"],
+                    "outstanding_amount": str(rem_amt),
+                }
+            )
         radar = evaluate_msme_43bh(msme_bills)
         audit_status = self.verify_audit_chain(company_id)
 
@@ -1386,9 +1486,15 @@ class AccountingStore:
                 godown = item["batches"][0]["godown"] if item["batches"] else "Main Location"
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO stock_items
+                    INSERT INTO stock_items
                     (company_id, name, stock_group, base_unit, opening_qty, opening_value, godown, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(company_id, name) DO UPDATE SET
+                        stock_group=excluded.stock_group,
+                        base_unit=excluded.base_unit,
+                        opening_qty=excluded.opening_qty,
+                        opening_value=excluded.opening_value,
+                        godown=excluded.godown
                     """,
                     (company_id, item["name"], item["stock_group"], item["base_unit"], str(total_qty), str(total_val), godown, now),
                 )

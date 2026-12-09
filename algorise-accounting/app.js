@@ -10,16 +10,27 @@
   const PBKDF2_ITERATIONS = 600000;
 
   const GROUP_NATURE = {
+    "Branch / Divisions": "LIABILITY",
     "Capital Account": "LIABILITY",
+    "Reserves & Surplus": "LIABILITY",
     "Loans (Liability)": "LIABILITY",
+    "Bank OD A/c": "LIABILITY",
+    "Secured Loans": "LIABILITY",
+    "Unsecured Loans": "LIABILITY",
     "Current Liabilities": "LIABILITY",
     "Sundry Creditors": "LIABILITY",
     "Duties & Taxes": "LIABILITY",
+    "Provisions": "LIABILITY",
+    "Suspense A/c": "LIABILITY",
     "Fixed Assets": "ASSET",
+    "Investments": "ASSET",
+    "Misc. Expenses (ASSET)": "ASSET",
     "Current Assets": "ASSET",
     "Sundry Debtors": "ASSET",
     "Bank Accounts": "ASSET",
     "Cash-in-Hand": "ASSET",
+    "Deposits (Asset)": "ASSET",
+    "Loans & Advances (Asset)": "ASSET",
     "Stock-in-Hand": "ASSET",
     "Sales Accounts": "INCOME",
     "Direct Incomes": "INCOME",
@@ -32,18 +43,22 @@
   const VIEW_TITLES = {
     dashboard: "Dashboard",
     voucher: "Invoices & Billing",
-    stock: "Items & Stock",
-    parties: "Parties & Khata",
-    compliance: "GST & Compliance",
-    reports: "Financial Reports",
+    stock: "Items, Godowns & Manufacturing",
+    parties: "Parties, Khata & Cost Centres",
+    banking: "Banking, BRS & Cheques",
+    compliance: "GST, TDS & Statutory Compliance",
+    reports: "Financial Reports & Ratios",
+    payroll: "Payroll (EPF, ESI & PT)",
     whatsapp: "WhatsApp Reminders",
     "backup-import": "Import & Backups",
-    "settings-billing": "Settings & Plan",
+    "settings-billing": "Settings, Controls & RBAC",
   };
 
   const BEGINNER_HINTS = {
     SALES: "Sales (F8): Pick Stock Items for automatic HSN & Tax Invoice PDF with UPI QR, or switch to Accounting mode for manual Dr/Cr.",
     PURCHASE: "Purchase (F9): Enter supplier bills to track Input Tax Credit (ITC) & Sec 43B(h) MSME payment due dates.",
+    CREDIT_NOTE: "Credit Note (Sales Return): Select Customer & returned Stock Items to restore inventory and reverse output GST.",
+    DEBIT_NOTE: "Debit Note (Purchase Return): Select Supplier & returned Stock Items to reduce payables and input GST.",
     PAYMENT: "Payment (F5): Supplier or Expense on Debit (Dr); Cash or Bank on Credit (Cr).",
     RECEIPT: "Receipt (F6): Cash or Bank on Debit (Dr); Customer paying you on Credit (Cr).",
     CONTRA: "Contra (F4): Cash <-> Bank transfers only (deposits & withdrawals).",
@@ -89,8 +104,18 @@
     const base = resolveApiBase();
     const headers = { ...(options.headers || {}) };
     if (session && session.apiKey && !headers["X-Algorise-Key"]) headers["X-Algorise-Key"] = session.apiKey;
+    if (window.__tallyStaffToken && !headers["X-Books-Staff-Token"]) headers["X-Books-Staff-Token"] = window.__tallyStaffToken;
     if (options.body && !(options.body instanceof FormData) && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-    const resp = await fetch(`${base}${path}`, { ...options, headers });
+    let resp;
+    try {
+      resp = await fetch(`${base}${path}`, { ...options, headers });
+    } catch (netErr) {
+      if (window.BooksOffline && window.BooksOffline.isOfflineQueueable(path, options)) {
+        const queued = await window.BooksOffline.handleOfflineMutation(state.company && state.company.id, path, options);
+        if (queued) return queued;
+      }
+      throw new Error("Offline / server unreachable. Connect to sync or sign in once online first.");
+    }
     const text = await resp.text();
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch (_e) { data = { detail: text }; }
@@ -292,10 +317,24 @@
       const boot = await apiFetch(`/accounting/companies/${session.activeCompanyId}/bootstrap`);
       state = normalizeBootstrap(boot);
       await syncAuditTrailFromBackend();
+      if (window.BooksOffline) {
+        await window.BooksOffline.saveSnapshot(session.activeCompanyId, { boot, auditBlocks: state.auditBlocks });
+        await window.BooksOffline.mergeQueuedVouchersIntoState(session.activeCompanyId, state);
+        window.BooksOffline.refreshStatusUi();
+      }
       badge.textContent = session.mode === "tenant" ? "Synced" : "Sample Mode";
       renderAll();
     } catch (err) {
-      badge.textContent = "Offline";
+      if (window.BooksOffline) {
+        const snap = await window.BooksOffline.loadSnapshot(session.activeCompanyId);
+        if (snap && snap.boot) {
+          state = normalizeBootstrap(snap.boot);
+          state.auditBlocks = snap.auditBlocks || [];
+        }
+        await window.BooksOffline.mergeQueuedVouchersIntoState(session.activeCompanyId, state);
+        window.BooksOffline.refreshStatusUi();
+      }
+      badge.textContent = "Offline (Cached)";
       renderAll();
     }
   };
@@ -443,7 +482,12 @@
     document.getElementById("activeCompanyGstin").textContent = `${state.company.gstin || "Unregistered"} · F3`;
     const lic = state.license || {};
     const planBtn = document.getElementById("activePlanBadge");
-    planBtn.textContent = lic.license_status === "PAID_ACTIVE" ? `${lic.plan_tier} Active` : `${lic.plan_tier || "TRIAL"} · Upgrade`;
+    let planLabel = lic.license_status === "PAID_ACTIVE" ? `${lic.plan_tier} Active` : `${lic.plan_tier || "TRIAL"} · Upgrade`;
+    if (lic.license_status !== "PAID_ACTIVE" && lic.valid_until) {
+      const daysLeft = Math.max(0, Math.ceil((new Date(lic.valid_until) - new Date()) / 86400000));
+      planLabel = `${lic.plan_tier || "TRIAL"} · ${daysLeft}d left`;
+    }
+    planBtn.textContent = planLabel;
     planBtn.className = lic.license_status === "PAID_ACTIVE" ? "badge badge-success" : "badge badge-warning";
 
     const tb = computeTrialBalance(); const msme = computeMsme43bh();
@@ -468,24 +512,47 @@
     document.getElementById("kpiMsmeCount").textContent = `${riskyCount} bills near 15/45d`;
 
     const recentBody = document.getElementById("recentVouchersBody");
-    const vList = state.vouchers.slice(0, 12);
+    const dbQ = (document.getElementById("daybookSearch")?.value || "").toLowerCase().trim();
+    const dbType = document.getElementById("daybookTypeFilter")?.value || "ALL";
+    const pWin = window.__tallyPeriod || {};
+    const vList = state.vouchers.filter((v) => {
+      if (dbType !== "ALL" && v.voucherType !== dbType) return false;
+      if (pWin.from && v.date < pWin.from) return false;
+      if (pWin.to && v.date > pWin.to) return false;
+      if (dbQ) {
+        const hay = `${v.voucherNo} ${v.narration} ${v.voucherType} ${v.entries.map((e) => e.ledgerName).join(" ")}`.toLowerCase();
+        if (!hay.includes(dbQ)) return false;
+      }
+      return true;
+    }).slice(0, 25);
     recentBody.innerHTML = vList.length
       ? vList.map((v) => {
           const totalPaise = v.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0);
           const party = v.entries[0] ? v.entries[0].ledgerName : "-";
-          const bCls = v.status === "CANCELLED" ? "badge-danger" : v.isPdc ? "badge-warning" : "badge-success";
-          const bText = v.status === "CANCELLED" ? "Cancelled" : v.isPdc ? "PDC" : "Posted";
+          const isQueued = v.status === "QUEUED_OFFLINE";
+          const bCls = v.status === "CANCELLED" ? "badge-danger" : isQueued || v.isPdc ? "badge-warning" : "badge-success";
+          const bText = v.status === "CANCELLED" ? "Cancelled" : isQueued ? "Queued Offline" : v.isPdc ? "PDC" : "Posted";
+          const safeId = escapeHtml(v.id);
+          const canEdit = v.status !== "CANCELLED" && !isQueued;
           return `<tr>
             <td class="num">${escapeHtml(v.date)}</td>
             <td><span class="badge badge-info">${escapeHtml(v.voucherType)}</span></td>
             <td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td>
-            <td>${escapeHtml(party)}</td>
+            <td class="party-cell">${escapeHtml(party)}</td>
             <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}</td>
             <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
-            <td class="text-right"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(v.id)}')" class="btn btn-sm">PDF / Print</button></td>
+            <td class="text-right action-col">
+              <div style="display:inline-flex;gap:4px;align-items:center;">
+                ${!isQueued ? `<button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>` : '<span style="font-size:11px;color:var(--text-muted);">Pending Sync</span>'}
+                ${!isQueued && ["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-xs" title="Print 80mm Thermal POS Slip">POS</button>` : ""}
+                ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.openAlterModal('${safeId}')" class="btn btn-xs">Edit</button>` : ""}
+                ${!isQueued ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('INVOICE','${safeId}')" class="btn btn-xs">WA</button>` : ""}
+                ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.cancelVoucher('${safeId}')" class="btn btn-xs" style="color:var(--danger);">Cancel</button>` : ""}
+              </div>
+            </td>
           </tr>`;
         }).join("")
-      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No transactions recorded yet. Click "+ New Invoice" or import Tally/Excel data.</td></tr>';
+      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No matching transactions. Click "+ Create" or Seed Sample to begin.</td></tr>';
 
     populateLedgerSelects();
     renderStockItemsTable();
@@ -496,6 +563,7 @@
     renderBillingView();
     previewWhatsAppReminder();
     if (currentView === "reports") window.renderReports("tb");
+    if (window.BooksTallyPro && window.BooksTallyPro.onRenderAll) window.BooksTallyPro.onRenderAll();
   }
 
   function populateLedgerSelects() {
@@ -514,6 +582,7 @@
     event.preventDefault();
     const payload = {
       name: document.getElementById("stName").value.trim(),
+      barcode: (document.getElementById("stBarcode")?.value || "").trim(),
       hsn_code: document.getElementById("stHsn").value.trim(),
       base_unit: document.getElementById("stUnit").value.trim() || "Nos",
       gst_rate: Number(document.getElementById("stGst").value || 5),
@@ -525,7 +594,8 @@
     try {
       await apiFetch(`/accounting/companies/${state.company.id}/stock-items`, { method: "POST", body: JSON.stringify(payload) });
       document.getElementById("stName").value = "";
-      showElMsg("stockFormFeedback", `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}).`, false);
+      if (document.getElementById("stBarcode")) document.getElementById("stBarcode").value = "";
+      showElMsg("stockFormFeedback", `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}${payload.barcode ? `, Barcode ${payload.barcode}` : ""}).`, false);
       await window.syncWithBackend();
     } catch (err) { showElMsg("stockFormFeedback", String(err.message || err), true); }
   };
@@ -534,7 +604,7 @@
     const tbody = document.getElementById("stockItemsBody"); if (!tbody) return;
     tbody.innerHTML = (state.stockItems || []).length
       ? state.stockItems.map((it) => `<tr>
-          <td style="font-weight:600;">${escapeHtml(it.name)}</td>
+          <td><div style="font-weight:600;">${escapeHtml(it.name)}</div>${it.barcode ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">SKU: ${escapeHtml(it.barcode)}</div>` : ""}</td>
           <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
           <td class="num">${escapeHtml(it.gst_rate)}%</td>
           <td class="num text-right">₹${Number(it.selling_rate || 0).toFixed(2)}</td>
@@ -544,8 +614,14 @@
       : '<tr><td colspan="6" class="text-center" style="padding:20px;color:var(--text-muted);">No stock items added yet.</td></tr>';
   }
 
+  const ITEMIZED_TYPES = ["SALES", "PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE"];
+  let lastOrdersCache = [];
+
   window.setBillingEntryMode = function (mode) {
-    billingEntryMode = mode === "item" && ["SALES", "PURCHASE"].includes(currentVoucherType) ? "item" : "ledger";
+    document.getElementById("ordersChallansPanel")?.classList.add("hidden");
+    const orderBtn = document.getElementById("modeOrderBtn");
+    if (orderBtn) orderBtn.className = "btn btn-sm";
+    billingEntryMode = mode === "item" && ITEMIZED_TYPES.includes(currentVoucherType) ? "item" : "ledger";
     const isItem = billingEntryMode === "item";
     document.getElementById("itemInvoicePanel").classList.toggle("hidden", !isItem);
     document.getElementById("voucherForm").classList.toggle("hidden", isItem);
@@ -574,17 +650,43 @@
     itemInvoiceDrafts.push({ item_name: "", hsn_code: "5407", qty: 1, unit: "Nos", rate: 0, gst_rate: 5 });
     renderItemInvoiceRows();
   };
+  window.scanPosBarcode = function () {
+    const inp = document.getElementById("posBarcodeScan");
+    const q = (inp && inp.value ? inp.value : "").trim().toLowerCase();
+    if (!q) return;
+    const items = state.stockItems || [];
+    const match =
+      items.find((s) => String(s.barcode || "").trim().toLowerCase() === q) ||
+      items.find((s) => String(s.name || "").trim().toLowerCase() === q) ||
+      items.find((s) => String(s.name || "").trim().toLowerCase().includes(q));
+    if (!match) {
+      showElMsg("ivFeedback", `No stock item matched barcode/SKU "${inp.value.trim()}". Add it under Stock Masters first.`, true);
+      return;
+    }
+    const existing = itemInvoiceDrafts.find((r) => String(r.item_name || "").toLowerCase() === match.name.toLowerCase());
+    if (existing) {
+      existing.qty = Number(existing.qty || 0) + 1;
+    } else {
+      const rate = ["PURCHASE", "DEBIT_NOTE"].includes(currentVoucherType) ? Number(match.purchase_rate || 0) : Number(match.selling_rate || 0);
+      const nextRow = { item_name: match.name, hsn_code: match.hsn_code || "5407", qty: 1, unit: match.base_unit || "Nos", rate, gst_rate: Number(match.gst_rate || 5) };
+      if (itemInvoiceDrafts.length === 1 && !itemInvoiceDrafts[0].item_name) itemInvoiceDrafts[0] = nextRow;
+      else itemInvoiceDrafts.push(nextRow);
+    }
+    if (inp) inp.value = "";
+    renderItemInvoiceRows();
+    showElMsg("ivFeedback", `Added "${match.name}" via POS quick scan.`, false);
+  };
 
   function renderItemInvoiceRows() {
     const tbody = document.getElementById("ivLinesBody");
     const stockNames = (state.stockItems || []).map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join("");
-    tbody.innerHTML = itemInvoiceDrafts.map((row, idx) => `<tr>
-      <td><input list="stockItemsDatalist" type="text" value="${escapeHtml(row.item_name)}" onchange="window.__books.pickStockItem(${idx}, this.value)" placeholder="Item / Service Name" /></td>
-      <td><input type="text" value="${escapeHtml(row.hsn_code)}" oninput="window.__books.upItem(${idx}, 'hsn_code', this.value)" class="num" /></td>
-      <td><input type="number" step="0.01" min="0.01" value="${row.qty}" oninput="window.__books.upItem(${idx}, 'qty', Number(this.value))" class="num text-right" /></td>
-      <td><input type="text" value="${escapeHtml(row.unit)}" oninput="window.__books.upItem(${idx}, 'unit', this.value)" /></td>
-      <td><input type="number" step="0.01" min="0" value="${row.rate}" oninput="window.__books.upItem(${idx}, 'rate', Number(this.value))" class="num text-right" /></td>
-      <td><input type="number" step="0.01" min="0" max="28" value="${row.gst_rate}" oninput="window.__books.upItem(${idx}, 'gst_rate', Number(this.value))" class="num text-right" /></td>
+    tbody.innerHTML = itemInvoiceDrafts.map((row, idx) => `<tr data-iv-row="${idx}">
+      <td><input list="stockItemsDatalist" type="text" data-iv-field="item_name" value="${escapeHtml(row.item_name)}" oninput="window.__books.pickStockItem(${idx}, this.value)" placeholder="Item / Service Name" /></td>
+      <td><input type="text" data-iv-field="hsn_code" value="${escapeHtml(row.hsn_code)}" oninput="window.__books.upItem(${idx}, 'hsn_code', this.value)" class="num" /></td>
+      <td><input type="number" step="0.01" min="0.01" data-iv-field="qty" value="${row.qty}" oninput="window.__books.upItem(${idx}, 'qty', Number(this.value))" class="num text-right" /></td>
+      <td><input type="text" data-iv-field="unit" value="${escapeHtml(row.unit)}" oninput="window.__books.upItem(${idx}, 'unit', this.value)" /></td>
+      <td><input type="number" step="0.01" min="0" data-iv-field="rate" value="${row.rate}" oninput="window.__books.upItem(${idx}, 'rate', Number(this.value))" class="num text-right" /></td>
+      <td><input type="number" step="0.01" min="0" max="28" data-iv-field="gst_rate" value="${row.gst_rate}" oninput="window.__books.upItem(${idx}, 'gst_rate', Number(this.value))" class="num text-right" /></td>
       <td class="num text-right" style="font-weight:700;" id="ivRowTot_${idx}">₹0.00</td>
       <td class="text-center"><button type="button" onclick="window.__books.rmItem(${idx})" class="btn btn-ghost btn-sm" style="color:var(--danger);">✕</button></td>
     </tr>`).join("");
@@ -612,7 +714,7 @@
       const res = await apiFetch(`/accounting/companies/${state.company.id}/invoices/itemized`, {
         method: "POST",
         body: JSON.stringify({
-          voucher_type: currentVoucherType === "PURCHASE" ? "PURCHASE" : "SALES",
+          voucher_type: ITEMIZED_TYPES.includes(currentVoucherType) ? currentVoucherType : "SALES",
           party_name: document.getElementById("ivPartyLedger").value,
           voucher_no: document.getElementById("ivNo").value.trim(),
           voucher_date: document.getElementById("ivDate").value || isoToday(),
@@ -621,12 +723,16 @@
           items: itemInvoiceDrafts,
         }),
       });
-      await window.syncWithBackend();
+      if (!res.queued_offline) await window.syncWithBackend();
       const fb = document.getElementById("ivFeedback");
       fb.className = "notice notice-success";
       fb.classList.remove("hidden");
-      fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>Saved invoice <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})</span><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">Open Tax Invoice PDF</button></div>`;
-      await window.openTaxInvoiceById(res.voucher_id);
+      if (res.queued_offline) {
+        fb.textContent = `Saved OFFLINE ${res.voucher_type} ${res.voucher_no} (₹${res.total_amount}) — queued in IndexedDB and will auto-sync when online.`;
+      } else {
+        fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})</span><div style="display:flex;gap:6px;"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">A4 Tax Invoice PDF</button><button type="button" onclick="openThermalReceiptById('${escapeHtml(res.voucher_id)}')" class="btn btn-sm">80mm Thermal POS</button></div></div>`;
+        await window.openTaxInvoiceById(res.voucher_id);
+      }
     } catch (err) { showElMsg("ivFeedback", String(err.message || err), true); }
   };
 
@@ -663,11 +769,13 @@
     document.getElementById("beginnerHintText").textContent = BEGINNER_HINTS[vtype] || BEGINNER_HINTS.JOURNAL;
     const prefix = (state.license && state.license.invoice_prefix) || "INV/26-27/";
     const nextNum = String(state.vouchers.length + 101);
-    document.getElementById("vchNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
-    document.getElementById("ivNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `PUR/${nextNum}`;
+    const vNoDefault = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
+    document.getElementById("vchNo").value = vNoDefault;
+    document.getElementById("ivNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
     document.getElementById("ivDate").value = isoToday();
-    document.getElementById("quickGstBox").style.display = vtype === "SALES" || vtype === "PURCHASE" ? "grid" : "none";
-    document.getElementById("modeItemBtn").style.display = vtype === "SALES" || vtype === "PURCHASE" ? "inline-flex" : "none";
+    const isItemCapable = ITEMIZED_TYPES.includes(vtype);
+    document.getElementById("quickGstBox").style.display = isItemCapable ? "grid" : "none";
+    document.getElementById("modeItemBtn").style.display = isItemCapable ? "inline-flex" : "none";
 
     const firstLedger = (state.ledgers[0] && state.ledgers[0].name) || "Cash";
     const bankLedger = (state.ledgers.find((l) => l.parentGroup === "Bank Accounts") || state.ledgers[0] || { name: "HDFC Bank Current A/c" }).name;
@@ -675,9 +783,13 @@
     const creditor = (state.ledgers.find((l) => l.parentGroup === "Sundry Creditors") || { name: firstLedger }).name;
 
     if (vtype === "SALES") {
-      voucherLineDrafts = [{ drCr: "DR", ledgerName: debtor, billRef: document.getElementById("vchNo").value, amountPaise: 1050000 }, { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: 25000 }];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: debtor, billRef: vNoDefault, amountPaise: 1050000 }, { drCr: "CR", ledgerName: "Sales GST", billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: "CGST Output", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: "SGST Output", billRef: "", amountPaise: 25000 }];
+    } else if (vtype === "CREDIT_NOTE") {
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: "Sales GST", billRef: "", amountPaise: 1000000 }, { drCr: "DR", ledgerName: "CGST Output", billRef: "", amountPaise: 25000 }, { drCr: "DR", ledgerName: "SGST Output", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: debtor, billRef: vNoDefault, amountPaise: 1050000 }];
     } else if (vtype === "PURCHASE") {
-      voucherLineDrafts = [{ drCr: "DR", ledgerName: "Purchase GST", billRef: "", amountPaise: 1000000 }, { drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: 25000 }, { drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: creditor, billRef: document.getElementById("vchNo").value, amountPaise: 1050000 }];
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: "Purchase GST", billRef: "", amountPaise: 1000000 }, { drCr: "DR", ledgerName: "CGST Input", billRef: "", amountPaise: 25000 }, { drCr: "DR", ledgerName: "SGST Input", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: creditor, billRef: vNoDefault, amountPaise: 1050000 }];
+    } else if (vtype === "DEBIT_NOTE") {
+      voucherLineDrafts = [{ drCr: "DR", ledgerName: creditor, billRef: vNoDefault, amountPaise: 1050000 }, { drCr: "CR", ledgerName: "Purchase GST", billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: "CGST Input", billRef: "", amountPaise: 25000 }, { drCr: "CR", ledgerName: "SGST Input", billRef: "", amountPaise: 25000 }];
     } else if (vtype === "RECEIPT") {
       voucherLineDrafts = [{ drCr: "DR", ledgerName: bankLedger, billRef: "", amountPaise: 2500000 }, { drCr: "CR", ledgerName: debtor, billRef: "", amountPaise: 2500000 }];
     } else if (vtype === "PAYMENT") {
@@ -685,7 +797,7 @@
     } else {
       voucherLineDrafts = [{ drCr: "DR", ledgerName: bankLedger, billRef: "", amountPaise: 1000000 }, { drCr: "CR", ledgerName: firstLedger, billRef: "", amountPaise: 1000000 }];
     }
-    window.setBillingEntryMode(["SALES", "PURCHASE"].includes(vtype) ? billingEntryMode : "ledger");
+    window.setBillingEntryMode(isItemCapable ? billingEntryMode : "ledger");
     renderVoucherLines();
     resetItemInvoiceRows();
   }
@@ -742,7 +854,9 @@
     }
     if (dr === 0 || dr !== cr) { showElMsg("voucherFormFeedback", `Double-entry mismatch: ${formatINR(dr)} != ${formatINR(cr)}`, true); return; }
     try {
-      const res = await apiFetch(`/accounting/companies/${state.company.id}/vouchers`, {
+      const ccVal = (document.getElementById("vchCostCentre")?.value || "").trim();
+      const totalV = Number((dr / 100).toFixed(2));
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/vouchers/pro`, {
         method: "POST",
         body: JSON.stringify({
           voucher_type: currentVoucherType,
@@ -750,14 +864,26 @@
           voucher_date: document.getElementById("vchDate").value || isoToday(),
           narration: document.getElementById("vchNarration").value.trim() || `${currentVoucherType} entry`,
           is_pdc: document.getElementById("vchIsPdc").checked,
+          pdc_date: document.getElementById("vchPdcDate")?.value || "",
+          is_optional: Boolean(document.getElementById("vchOptOptional")?.checked),
+          is_memorandum: Boolean(document.getElementById("vchOptMemo")?.checked),
+          is_reversing: Boolean(document.getElementById("vchOptReversing")?.checked),
+          is_rcm: Boolean(document.getElementById("vchOptRcm")?.checked),
+          currency_code: (document.getElementById("vchCurrencyCode")?.value || "INR").trim().toUpperCase(),
+          exchange_rate: Number(document.getElementById("vchExchangeRate")?.value || 1),
+          cost_allocations: ccVal ? [{ ledger_name: voucherLineDrafts[0].ledgerName, category_name: "Departments", centre_name: ccVal, dr_cr: voucherLineDrafts[0].drCr, amount: totalV }] : null,
           entries: voucherLineDrafts.map((l) => ({ ledger_name: l.ledgerName, dr_cr: l.drCr, amount: Number((l.amountPaise / 100).toFixed(2)), bill_ref: l.billRef || "" })),
         }),
       });
-      await window.syncWithBackend();
+      if (!res.queued_offline) await window.syncWithBackend();
       const fb = document.getElementById("voucherFormFeedback");
       fb.className = "notice notice-success";
       fb.classList.remove("hidden");
-      fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>Posted ${escapeHtml(res.voucher_no)} (${formatINR(dr)}).</span><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">Print PDF</button></div>`;
+      if (res.queued_offline) {
+        fb.textContent = `Queued OFFLINE ${res.voucher_no} (${formatINR(dr)}) — saved locally and will auto-sync when online.`;
+      } else {
+        fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>Posted ${escapeHtml(res.voucher_no)} (${formatINR(dr)}).</span><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">Print PDF</button></div>`;
+      }
       setVoucherType(currentVoucherType);
     } catch (err) { showElMsg("voucherFormFeedback", String(err.message || err), true); }
   };
@@ -811,6 +937,10 @@
     try { window.BooksPrint.openTaxInvoiceModal(await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`)); }
     catch (err) { alert(String(err.message || err)); }
   };
+  window.openThermalReceiptById = async function (voucherId) {
+    try { window.BooksPrint.openThermalReceiptModal(await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`), 80); }
+    catch (err) { alert(String(err.message || err)); }
+  };
 
   window.loadPartyStatementUI = async function () {
     const party = document.getElementById("stmtPartySelect").value; if (!party) return;
@@ -854,6 +984,33 @@
     } catch (err) { showElMsg("settingsFeedback", String(err.message || err), true); }
   };
 
+  window.changeWorkspacePinUI = async function (event) {
+    event.preventDefault();
+    if (!session || session.mode !== "tenant") {
+      showElMsg("pinChangeFeedback", "Sign in with your business account first to rotate your PIN.", true);
+      return;
+    }
+    try {
+      await apiFetch(`/accounting/companies/${state.company.id}/change-pin`, {
+        method: "POST",
+        body: JSON.stringify({
+          current_pin: document.getElementById("oldPinInput").value.trim(),
+          new_pin: document.getElementById("newPinInput").value.trim(),
+        }),
+      });
+      document.getElementById("oldPinInput").value = "";
+      document.getElementById("newPinInput").value = "";
+      showElMsg("pinChangeFeedback", "Security PIN updated across all company workspaces.", false);
+    } catch (err) { showElMsg("pinChangeFeedback", String(err.message || err), true); }
+  };
+
+  window.openOrderReceipt = function (idx) {
+    const ord = lastOrdersCache[idx];
+    if (ord && window.BooksPrint && window.BooksPrint.openSubscriptionReceiptModal) {
+      window.BooksPrint.openSubscriptionReceiptModal(ord, state.company);
+    }
+  };
+
   function renderBillingView() {
     const lic = state.license || {};
     document.getElementById("billingActiveCard").innerHTML = `Workspace: <strong>${escapeHtml(state.company.name)}</strong> · Plan: <strong>${escapeHtml(lic.plan_tier || "TRIAL")} (${escapeHtml(lic.license_status || "ACTIVE")})</strong> ${lic.valid_until ? `· Valid until ${escapeHtml(String(lic.valid_until).slice(0, 10))}` : ""}`;
@@ -884,10 +1041,29 @@
       activeCheckoutOrder = ord;
       document.getElementById("activeOrderBox").classList.remove("hidden");
       const rails = ord.payment_rails || {};
-      const upiNote = rails.upi_configured ? `<div><strong>Pay ₹${escapeHtml(ord.amount_inr)} to UPI:</strong> ${escapeHtml(rails.upi_vpa)}</div>` : `<div>Set <code>FOUNDER_UPI_VPA</code> in server environment to display instant QR. Submit UTR below after transfer.</div>`;
-      const bankNote = rails.bank_configured ? `<div><strong>NEFT/IMPS:</strong> ${escapeHtml(rails.bank_name)} · A/C ${escapeHtml(rails.bank_account)} · IFSC ${escapeHtml(rails.bank_ifsc)}</div>` : "";
+      const qrWrap = document.getElementById("orderQrWrapper");
+      const safeUpiUri = String(ord.upi_uri || "").startsWith("upi://pay?") ? ord.upi_uri : "";
+      const hasQr = Boolean(safeUpiUri && window.BooksQR);
+      if (qrWrap) qrWrap.classList.toggle("hidden", !hasQr);
+      const upiNote = rails.upi_configured
+        ? `<div><strong>Pay ₹${escapeHtml(ord.amount_inr)} to UPI:</strong> <span class="num">${escapeHtml(rails.upi_vpa)}</span> (${escapeHtml(rails.upi_name || "Founder Desk")})</div>
+           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+             ${safeUpiUri ? `<a href="${escapeHtml(safeUpiUri)}" class="btn btn-primary btn-sm">Pay ₹${escapeHtml(ord.amount_inr)} via UPI App →</a>` : ""}
+             <button type="button" id="copyFounderUpiBtn" class="btn btn-sm">Copy UPI ID</button>
+           </div>`
+        : `<div style="color:var(--text-secondary);">Direct UPI QR activates when <code>FOUNDER_UPI_VPA</code> is set on the server. Enter your transfer UTR below for Founder Admin activation.</div>`;
+      const bankNote = rails.bank_configured ? `<div style="margin-top:4px;"><strong>NEFT/IMPS:</strong> ${escapeHtml(rails.bank_name)} · A/C ${escapeHtml(rails.bank_account)} · IFSC ${escapeHtml(rails.bank_ifsc)}</div>` : "";
       document.getElementById("orderDetailsText").innerHTML = `<div style="font-weight:700;font-size:13px;">Order ${escapeHtml(ord.order_id)} — ${escapeHtml(ord.plan_tier)} (₹${escapeHtml(ord.amount_inr)})</div>${upiNote}${bankNote}`;
-      if (ord.upi_uri && window.BooksQR) window.BooksQR.drawToCanvas(document.getElementById("orderQrCanvas"), ord.upi_uri, 148);
+      const copyBtn = document.getElementById("copyFounderUpiBtn");
+      if (copyBtn && rails.upi_vpa) {
+        copyBtn.addEventListener("click", () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(String(rails.upi_vpa));
+          showElMsg("billingFeedback", "Copied UPI ID to clipboard.", false);
+        });
+      }
+      if (hasQr) {
+        try { window.BooksQR.drawToCanvas(document.getElementById("orderQrCanvas"), safeUpiUri, 148); } catch (_qrErr) {}
+      }
       await loadCompanyOrdersTable();
     } catch (err) { showElMsg("billingFeedback", String(err.message || err), true); }
   };
@@ -908,8 +1084,9 @@
     if (!session || !session.activeCompanyId) return;
     try {
       const res = await apiFetch(`/accounting/companies/${state.company.id}/billing/orders`);
-      document.getElementById("billingOrdersBody").innerHTML = (res.orders || []).length
-        ? res.orders.map((o) => `<tr><td class="num">${escapeHtml(o.order_id)}</td><td>${escapeHtml(o.plan_tier)}</td><td class="num">₹${escapeHtml(o.amount_inr)}</td><td class="num">${escapeHtml(o.utr_reference || "—")}</td><td class="text-right"><span class="badge ${o.status === "ACTIVATED" ? "badge-success" : "badge-warning"}">${escapeHtml(o.status)}</span></td></tr>`).join("")
+      lastOrdersCache = res.orders || [];
+      document.getElementById("billingOrdersBody").innerHTML = lastOrdersCache.length
+        ? lastOrdersCache.map((o, idx) => `<tr><td class="num">${escapeHtml(o.order_id)}</td><td>${escapeHtml(o.plan_tier)}</td><td class="num">₹${escapeHtml(o.amount_inr)}</td><td class="num">${escapeHtml(o.utr_reference || "—")}</td><td class="text-right"><div style="display:inline-flex;gap:6px;align-items:center;"><span class="badge ${o.status === "ACTIVATED" ? "badge-success" : "badge-warning"}">${escapeHtml(o.status)}</span>${o.status === "ACTIVATED" ? `<button type="button" onclick="openOrderReceipt(${idx})" class="btn btn-sm">Receipt PDF</button>` : ""}</div></td></tr>`).join("")
         : '<tr><td colspan="5" class="text-center" style="padding:14px;color:var(--text-muted);">No orders created yet.</td></tr>';
     } catch (_e) {}
   }
@@ -919,9 +1096,42 @@
     showElMsg("billingFeedback", `License Status: ${state.license.plan_tier} (${state.license.license_status})`, false);
   };
 
+  function getViralInviteUrl() {
+    const raw = (document.getElementById("billingCaCode")?.value || state.license?.ca_partner_id || "").trim();
+    const valid = /^[A-Za-z0-9_-]{3,48}$/.test(raw) && !/^(demo_|bk_)/i.test(raw);
+    const code = valid ? raw : "founder_launch";
+    const base = window.location.origin.startsWith("http") ? window.location.origin : "https://algorise-ai.com";
+    return `${base}/algorise-accounting/?ref=${encodeURIComponent(code)}`;
+  }
+  window.copyReferralInviteLink = function () {
+    const link = getViralInviteUrl();
+    if (navigator.clipboard) navigator.clipboard.writeText(link);
+    showElMsg("billingFeedback", `Copied invite link: ${link} (earns 25% CA/Partner lifetime rev-share on upgrades!)`, false);
+  };
+  window.shareReferralWhatsApp = function () {
+    const link = getViralInviteUrl();
+    const msg = `Switch from Tally TSS/RDP fees to Algorise BooksOS — Keep F2-F9/Alt+C shortcuts, A4 GST Invoice PDF + UPI QR, Offline App & 1-Click Tally XML Migration at ₹2,499/yr (85% cheaper!). Start 7-Day Free Trial: ${link}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+  };
+
   // Migrator, Vault & Compliance Helpers
-  window.loadSampleTallyXML = function () {
-    uploadedXlsxBase64 = null; uploadedFileName = "tally_erp9_export.xml";
+  window.loadSampleTallyXML = async function () {
+    uploadedXlsxBase64 = null; uploadedFileName = "tally_sample_migration.xml";
+    try {
+      const [mRes, dRes] = await Promise.all([
+        fetch("/algorise-accounting/samples/tally_sample_masters.xml"),
+        fetch("/algorise-accounting/samples/tally_sample_daybook.xml"),
+      ]);
+      if (mRes.ok && dRes.ok) {
+        const mTxt = await mRes.text();
+        const dTxt = await dRes.text();
+        const extractMsgs = (xml) => (xml.match(/<TALLYMESSAGE>[\s\S]*?<\/TALLYMESSAGE>/gi) || []).join("\n");
+        const combined = `<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDATA>\n${extractMsgs(mTxt)}\n${extractMsgs(dTxt)}\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+        document.getElementById("tallyXmlInput").value = combined;
+        showElMsg("tallyImportResult", "Loaded full 16-ledger + 3-stock-item + 7-voucher TallyPrime practice XML. Click '1. Preview Format' or '2. Import & Verify Parity'.", false);
+        return;
+      }
+    } catch (_e) {}
     document.getElementById("tallyXmlInput").value = `<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE><LEDGER NAME="Patel Textile Agency" Action="Create"><PARENT>Sundry Debtors</PARENT><PARTYGSTIN>24AABCP9911A1Z4</PARTYGSTIN><OPENINGBALANCE>-50000.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE><TALLYMESSAGE><LEDGER NAME="Opening Capital" Action="Create"><PARENT>Capital Account</PARENT><OPENINGBALANCE>50000.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
   };
   window.loadSampleVyaparZohoCSV = function () {
@@ -948,7 +1158,7 @@
     try {
       const data = await apiFetch(`/accounting/companies/${state.company.id}/migrate/commit`, { method: "POST", body: JSON.stringify({ filename: uploadedFileName, raw_text: uploadedXlsxBase64 ? null : document.getElementById("tallyXmlInput").value.trim(), raw_base64: uploadedXlsxBase64, source_hint: document.getElementById("migrateSourceHint").value || null }) });
       await window.syncWithBackend();
-      showElMsg("tallyImportResult", `Imported ${data.imported_ledgers} ledgers & ${data.imported_vouchers} vouchers · Trial Balance Parity: ${data.trial_balance_parity.is_balanced ? "0.00 Balanced" : data.trial_balance_parity.variance}`, false);
+      showElMsg("tallyImportResult", `Imported ${data.imported_ledgers} ledgers, ${data.imported_stock_items || 0} stock items & ${data.imported_vouchers} vouchers · Trial Balance Parity: ${data.trial_balance_parity.is_balanced ? "0.00 Balanced" : data.trial_balance_parity.variance}`, false);
     } catch (err) { showElMsg("tallyImportResult", String(err.message || err), true); }
   };
 
@@ -960,15 +1170,45 @@
       showElMsg("vaultStatusBanner", `Encrypted ${env.length} bytes downloaded safely.`, false);
     } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
+  async function persistDecryptedVaultToBackend(dec) {
+    if (!dec || !session || session.mode !== "tenant") {
+      if (dec && dec.state) state = dec.state;
+      else if (dec && dec.schema === "algorise_booksos_snapshot_v1") {
+        state = normalizeBootstrap({
+          company: dec.company,
+          ledgers: dec.ledgers || [],
+          stock_items: dec.stock_items || [],
+          vouchers: dec.vouchers || [],
+          einvoices: dec.einvoices || [],
+        });
+      }
+      renderAll();
+      return null;
+    }
+    const res = await apiFetch(`/accounting/companies/${state.company.id}/vault/restore-snapshot`, {
+      method: "POST",
+      body: JSON.stringify({ snapshot: dec, actor: "vault_browser_restore" }),
+    });
+    await window.syncWithBackend();
+    return res;
+  }
   window.restoreFromAlgobookFile = function (event) {
-    const file = event.target.files && event.target.files[0]; if (!file) return;
+    const input = event.target;
+    const file = input && input.files && input.files[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = async () => {
       try {
         const dec = await unsealAlgobkBrowser(new Uint8Array(reader.result), document.getElementById("vaultPassphrase").value);
-        if (dec.state) state = dec.state; renderAll();
-        showElMsg("vaultStatusBanner", `Decrypted locally: ${state.vouchers.length} transactions restored.`, false);
-      } catch (err) { showElMsg("vaultStatusBanner", `Restore failed: ${err.message}`, true); }
+        const persisted = await persistDecryptedVaultToBackend(dec);
+        const info = persisted
+          ? `Restored & saved to SQLite: ${persisted.restored_ledgers} ledgers, ${persisted.restored_vouchers} new vouchers (TB Balanced: ${persisted.trial_balance_balanced}).`
+          : `Decrypted locally: ${state.vouchers.length} transactions loaded.`;
+        showElMsg("vaultStatusBanner", info, false);
+      } catch (err) {
+        showElMsg("vaultStatusBanner", `Restore failed: ${err.message}`, true);
+      } finally {
+        if (input) input.value = "";
+      }
     };
     reader.readAsArrayBuffer(file);
   };
@@ -984,14 +1224,15 @@
       const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/sync-pull`);
       if (!data.exists) throw new Error("No cloud backup pushed yet.");
       const dec = await unsealAlgobkBrowser(base64ToUint8(data.envelope_b64), document.getElementById("vaultPassphrase").value);
-      if (dec.state) state = dec.state; renderAll();
-      showElMsg("vaultStatusBanner", `Pulled & decrypted vault v${data.version_seq}.`, false);
+      const persisted = await persistDecryptedVaultToBackend(dec);
+      showElMsg("vaultStatusBanner", `Pulled & persisted vault v${data.version_seq} (${persisted ? persisted.restored_vouchers : state.vouchers.length} vouchers verified).`, false);
     } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
   window.dispatchGmailSmtpBackup = async function () {
     try {
-      const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/gmail-smtp-backup`, { method: "POST", body: JSON.stringify({ passphrase: document.getElementById("vaultPassphrase").value, recipient_email: document.getElementById("vaultGmailEmail").value.trim(), gmail_app_password: document.getElementById("vaultGmailAppPass").value.trim() }) });
-      showElMsg("vaultStatusBanner", `Encrypted ${data.file_name} sent directly to ${data.recipient}.`, false);
+      const env = await sealAlgobkBrowser({ schema: "algorise_booksos_v2", exported_at: new Date().toISOString(), state }, document.getElementById("vaultPassphrase").value);
+      const data = await apiFetch(`/accounting/companies/${state.company.id}/vault/gmail-smtp-backup`, { method: "POST", body: JSON.stringify({ envelope_b64: uint8ToBase64(env), recipient_email: document.getElementById("vaultGmailEmail").value.trim(), gmail_app_password: document.getElementById("vaultGmailAppPass").value.trim() }) });
+      showElMsg("vaultStatusBanner", `Zero-knowledge ${data.file_name} sealed in browser & emailed to ${data.recipient}.`, false);
     } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
   window.generateGoogleOAuthLink = async function () {
@@ -1003,16 +1244,42 @@
   };
   window.uploadToGoogleDriveVault = async function () {
     try {
-      await apiFetch(`/accounting/companies/${state.company.id}/vault/google-cloud-backup`, { method: "POST", body: JSON.stringify({ access_token: document.getElementById("googleAccessToken").value.trim(), passphrase: document.getElementById("vaultPassphrase").value, user_email: document.getElementById("vaultGmailEmail").value.trim() || null, upload_to_drive: true, insert_into_gmail: Boolean(document.getElementById("vaultGmailEmail").value.trim()), sync_optin_sheets: document.getElementById("optInSheetsMirror").checked }) });
-      showElMsg("vaultStatusBanner", "Encrypted backup saved to your Google Drive & Gmail.", false);
+      const env = await sealAlgobkBrowser({ schema: "algorise_booksos_v2", exported_at: new Date().toISOString(), state }, document.getElementById("vaultPassphrase").value);
+      await apiFetch(`/accounting/companies/${state.company.id}/vault/google-cloud-backup`, { method: "POST", body: JSON.stringify({ access_token: document.getElementById("googleAccessToken").value.trim(), envelope_b64: uint8ToBase64(env), user_email: document.getElementById("vaultGmailEmail").value.trim() || null, upload_to_drive: true, insert_into_gmail: Boolean(document.getElementById("vaultGmailEmail").value.trim()), sync_optin_sheets: document.getElementById("optInSheetsMirror").checked }) });
+      showElMsg("vaultStatusBanner", "Zero-knowledge backup sealed in browser & saved to Google Drive / Gmail.", false);
     } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
+  };
+
+  window.downloadGstrExportJson = async function () {
+    try {
+      const gstr = await apiFetch(`/accounting/companies/${state.company.id}/gstr-export`);
+      const blob = new Blob([JSON.stringify(gstr, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `gstr1-gstr3b-${state.company.id}-${gstr.fp || isoToday()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showElMsg("complianceExportBanner", `Exported GSTR-1 & GSTR-3B JSON (${gstr.gstr1.b2b.length} B2B parties, ${gstr.gstr1.hsn.data.length} HSN rows).`, false);
+    } catch (err) { showElMsg("complianceExportBanner", String(err.message || err), true); }
   };
 
   window.generateEInvoiceUI = async function (event) {
     event.preventDefault();
     try {
-      const rec = await apiFetch(`/accounting/companies/${state.company.id}/einvoice/generate`, { method: "POST", body: JSON.stringify({ seller_gstin: document.getElementById("einvSeller").value.trim().toUpperCase(), buyer_gstin: document.getElementById("einvBuyer").value.trim().toUpperCase(), doc_no: document.getElementById("einvDocNo").value.trim(), doc_date: isoToday(), items: [{ item_name: "Supply", hsn_code: document.getElementById("einvHsn").value.trim(), taxable_value: Number(document.getElementById("einvTaxable").value), gst_rate_pct: Number(document.getElementById("einvRate").value) }] }) });
-      showElMsg("einvoiceResultBox", `IRN Generated: ${rec.irn} · Ack: ${rec.ack_no}`, false);
+      const rec = await apiFetch(`/accounting/companies/${state.company.id}/einvoice/generate`, {
+        method: "POST",
+        body: JSON.stringify({
+          seller_gstin: document.getElementById("einvSeller").value.trim().toUpperCase(),
+          buyer_gstin: document.getElementById("einvBuyer").value.trim().toUpperCase(),
+          doc_no: document.getElementById("einvDocNo").value.trim(),
+          doc_date: isoToday(),
+          vehicle_no: (document.getElementById("einvVehicleNo")?.value || "").trim().toUpperCase(),
+          distance_km: Number(document.getElementById("einvDistance")?.value || 45),
+          items: [{ item_name: "Supply", hsn_code: document.getElementById("einvHsn").value.trim(), taxable_value: Number(document.getElementById("einvTaxable").value), gst_rate_pct: Number(document.getElementById("einvRate").value) }],
+        }),
+      });
+      showElMsg("einvoiceResultBox", `Sandbox Preview IRN: ${rec.irn} · Ack: ${rec.ack_no}${rec.ewb_no ? ` · EWB Preview: ${rec.ewb_no}` : ""} (Submit JSON to NIC IRP for >₹5 Cr live filing)`, false);
       await window.syncWithBackend();
     } catch (err) { showElMsg("einvoiceResultBox", String(err.message || err), true); }
   };
@@ -1021,7 +1288,7 @@
   };
   function renderEinvoicesTable() {
     document.getElementById("einvoicesListBody").innerHTML = (state.einvoices || []).length
-      ? state.einvoices.map((e) => `<tr><td class="num">${escapeHtml(e.doc_no)}</td><td class="num">${escapeHtml(e.buyer_gstin)}</td><td class="num" style="font-size:11px;">${escapeHtml(String(e.irn || "").slice(0, 14))}...</td><td class="num">${escapeHtml(e.ewb_no || "—")}</td><td class="num text-right">₹${escapeHtml(e.total_invoice_value)}</td><td class="text-right">${e.status === "ACTIVE" ? `<button type="button" onclick="cancelEinvoiceUI('${escapeHtml(e.irn)}')" class="btn btn-sm">Cancel</button>` : escapeHtml(e.status)}</td></tr>`).join("")
+      ? state.einvoices.map((e) => `<tr><td class="num">${escapeHtml(e.doc_no)}</td><td class="num">${escapeHtml(e.buyer_gstin)}</td><td class="num" style="font-size:11px;">${escapeHtml(String(e.irn || "").slice(0, 14))}...</td><td class="num">${escapeHtml(e.ewb_no || "—")}${e.vehicle_no ? ` · ${escapeHtml(e.vehicle_no)}` : ""}</td><td class="num text-right">₹${escapeHtml(e.total_invoice_value)}</td><td class="text-right action-col"><div style="display:inline-flex;gap:4px;">${e.ewb_no ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.downloadEwbJson('${escapeHtml(e.irn)}')" class="btn btn-xs">EWB JSON</button>` : ""}${e.status === "ACTIVE" ? `<button type="button" onclick="cancelEinvoiceUI('${escapeHtml(e.irn)}')" class="btn btn-xs">Cancel</button>` : escapeHtml(e.status)}</div></td></tr>`).join("")
       : '<tr><td colspan="6" class="text-center" style="padding:16px;color:var(--text-muted);">No e-Invoices generated yet.</td></tr>';
   }
   window.probeLocalAlgoBridge = async function () {
@@ -1050,13 +1317,21 @@
   };
 
   window.renderReports = function (tab) {
+    window.__activeReportTab = tab || "tb";
+    document.querySelectorAll("#reportTabButtons [data-rtab]").forEach((b) => {
+      b.className = b.getAttribute("data-rtab") === window.__activeReportTab ? "btn btn-sm btn-primary" : "btn btn-sm";
+    });
     const c = document.getElementById("reportContainer"); const tb = computeTrialBalance();
-    if (tab === "pdc") {
-      const pdcs = state.vouchers.filter((v) => v.isPdc);
-      c.innerHTML = pdcs.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Voucher No</th><th>Particulars</th><th class="text-right">Amount</th></tr></thead><tbody>${pdcs.map((p) => `<tr><td class="num">${escapeHtml(p.voucherNo)}</td><td>${escapeHtml(p.narration)}</td><td class="num text-right">${formatINR(p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0))}</td></tr>`).join("")}</tbody></table></div>` : '<div class="notice">No pending Post-Dated Cheques.</div>';
+    if (["pnl", "bs", "cashflow", "ratios", "ageing"].includes(window.__activeReportTab) && window.BooksTallyPro && window.BooksTallyPro.renderFinancialReport) {
+      window.BooksTallyPro.renderFinancialReport(window.__activeReportTab, c);
       return;
     }
-    if (tab === "pnl") {
+    if (window.__activeReportTab === "pdc") {
+      const pdcs = state.vouchers.filter((v) => v.isPdc && v.status === "POSTED");
+      c.innerHTML = pdcs.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Voucher No</th><th>Particulars</th><th class="text-right">Amount</th><th class="text-right action-col">Action</th></tr></thead><tbody>${pdcs.map((p) => `<tr><td class="num">${escapeHtml(p.pdcDate || p.date)}</td><td class="num">${escapeHtml(p.voucherNo)}</td><td>${escapeHtml(p.narration)}</td><td class="num text-right">${formatINR(p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0))}</td><td class="text-right action-col"><button type="button" onclick="BooksTallyPro && BooksTallyPro.maturePdc('${escapeHtml(p.id)}')" class="btn btn-xs btn-success">Mature PDC</button></td></tr>`).join("")}</tbody></table></div>` : '<div class="notice">No pending Post-Dated Cheques.</div>';
+      return;
+    }
+    if (window.__activeReportTab === "pnl") {
       let inc = 0; let exp = 0;
       for (const r of tb.rows) { if (r.nature === "INCOME") inc += r.closeCr - r.closeDr; if (r.nature === "EXPENSE") exp += r.closeDr - r.closeCr; }
       c.innerHTML = `<div class="kpi-grid"><div class="kpi-card kpi-success"><div class="kpi-label">Total Income</div><div class="kpi-value num">${formatINR(inc)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Total Expenses</div><div class="kpi-value num">${formatINR(exp)}</div></div><div class="kpi-card kpi-brand"><div class="kpi-label">Net Profit</div><div class="kpi-value num">${formatINR(inc - exp)}</div></div></div>`;
@@ -1104,8 +1379,10 @@
     document.querySelectorAll(".nav-link").forEach((btn) => btn.classList.toggle("active", btn.getAttribute("data-view") === view));
     document.getElementById("pageHeaderTitle").textContent = VIEW_TITLES[view] || "Dashboard";
     document.getElementById("appSidebar")?.classList.remove("mobile-open");
-    if (view === "reports") window.renderReports("tb");
+    if (view === "reports") window.renderReports(window.__activeReportTab || "tb");
     if (view === "parties") window.loadPartyStatementUI();
+    if (view === "banking" && window.BooksTallyPro) window.BooksTallyPro.loadBrs();
+    if (view === "payroll" && window.BooksTallyPro) window.BooksTallyPro.loadPayroll();
     if (view === "settings-billing") { renderBillingView(); loadCompanyOrdersTable(); }
   };
 
@@ -1122,30 +1399,60 @@
   const GO_TO_COMMANDS = [
     { label: "Dashboard — Overview & Day Book", action: () => window.switchView("dashboard") },
     { label: "V / F8 — Invoices & GST Billing", action: () => { window.switchView("voucher"); setVoucherType("SALES"); } },
-    { label: "K — Items & Stock Masters", action: () => window.switchView("stock") },
-    { label: "P — Parties & Khata Statements", action: () => window.switchView("parties") },
-    { label: "G — GSTR-2B / e-Invoice / MSME 43B(h)", action: () => { window.switchView("compliance"); window.switchComplianceTab("gstr2b"); } },
+    { label: "N — Banking, BRS & Cheque Register", action: () => window.switchView("banking") },
+    { label: "K — Items, Godowns, Batches & BOM Manufacturing", action: () => window.switchView("stock") },
+    { label: "P — Parties, Khata, Bill-by-Bill & Cost Centres", action: () => window.switchView("parties") },
+    { label: "G — GSTR-2B / e-Invoice / E-Way / TDS 26Q / 43B(h)", action: () => { window.switchView("compliance"); window.switchComplianceTab("gstr2b"); } },
+    { label: "TDS — Deduct TDS (194C/194J/194Q) & Form 26Q", action: () => { window.switchView("compliance"); window.switchComplianceTab("tdstcs"); window.BooksTallyPro?.loadTdsTcs(); } },
+    { label: "GST — Tax Set-off Matrix (Rule 88A), RCM & CMP-08", action: () => { window.switchView("compliance"); window.switchComplianceTab("gsttally"); window.BooksTallyPro?.loadGstTallyReturns(); } },
+    { label: "Y — Payroll, EPF, ESI, PT & Payslips", action: () => window.switchView("payroll") },
+    { label: "R — Trial Balance", action: () => { window.switchView("reports"); window.renderReports("tb"); } },
+    { label: "R — Trading & Profit & Loss A/c", action: () => { window.switchView("reports"); window.renderReports("pnl"); } },
+    { label: "R — Balance Sheet (Vertical & Horizontal)", action: () => { window.switchView("reports"); window.renderReports("bs"); } },
+    { label: "R — Cash Flow, Funds Flow & Financial Ratios", action: () => { window.switchView("reports"); window.renderReports("ratios"); } },
+    { label: "R — AR / AP Bills Ageing (0-30 / 31-60 / >90d)", action: () => { window.switchView("reports"); window.renderReports("ageing"); } },
+    { label: "Alt+F2 — Global Period Filter (From/To Date)", action: () => window.BooksTallyPro?.openPeriodDialog() },
+    { label: "Alt+F7 — Inter-Godown Stock Transfer Journal", action: () => { window.switchView("stock"); window.BooksTallyPro?.switchSub("ktab", "data-ktab", "godowns"); } },
     { label: "B — Encrypted Gmail & Google Drive Backups", action: () => { window.switchView("backup-import"); window.switchBackupTab("vault"); } },
     { label: "I — Import Tally, Vyapar, Zoho, Excel", action: () => { window.switchView("backup-import"); window.switchBackupTab("import"); } },
     { label: "U — Plans, UPI Payment & Annual License", action: () => window.openPlansTab() },
+    { label: "U — F11 Period Lock, Forex & Split Financial Year", action: () => { window.switchView("settings-billing"); window.switchSettingsTab("controls"); window.BooksTallyPro?.loadControlsAndForex(); } },
+    { label: "U — Multi-User Security Roles (RBAC)", action: () => { window.switchView("settings-billing"); window.switchSettingsTab("rbac"); window.BooksTallyPro?.loadUsersRbac(); } },
     { label: "S — Company Profile & Merchant UPI QR", action: () => { window.switchView("settings-billing"); window.switchSettingsTab("company"); } },
     { label: "F3 — Switch or Add GSTIN Branch", action: () => window.openBranchModal() },
-    { label: "R — Trial Balance, P&L & PDC Reports", action: () => window.switchView("reports") },
     { label: "W — WhatsApp Payment Reminders", action: () => window.switchView("whatsapp") },
-    { label: "Alt+C — New Ledger Account", action: () => window.openMasterModal() },
+    { label: "Alt+C — New Ledger Account (28 Groups)", action: () => window.openMasterModal() },
     { label: "CA Super-Console", action: () => { window.location.href = "algorise-accounting/ca-console.html"; } },
   ];
 
+  let goToSelIdx = 0;
+  let goToMatchesCache = [];
   window.openGoToPalette = function () {
     const dlg = document.getElementById("goToDialog"); if (!dlg.open) dlg.showModal();
-    const inp = document.getElementById("goToSearchInput"); inp.value = ""; window.filterGoToCommands();
+    const inp = document.getElementById("goToSearchInput"); inp.value = ""; goToSelIdx = 0; window.filterGoToCommands();
   };
   window.filterGoToCommands = function () {
     const q = (document.getElementById("goToSearchInput").value || "").toLowerCase();
-    const matches = GO_TO_COMMANDS.filter((c) => c.label.toLowerCase().includes(q));
+    const dynamicMasters = [
+      ...(state.ledgers || []).slice(0, 40).map((l) => ({
+        label: `Ledger Khata: ${l.name} (${l.parentGroup})`,
+        action: () => {
+          window.switchView("parties");
+          const sel = document.getElementById("stmtPartySelect");
+          if (sel) sel.value = l.name;
+          window.loadPartyStatementUI();
+        },
+      })),
+      ...(state.stockItems || []).slice(0, 30).map((s) => ({
+        label: `Stock Item: ${s.name} (HSN ${s.hsn_code || "—"})`,
+        action: () => window.switchView("stock"),
+      })),
+    ];
+    goToMatchesCache = [...GO_TO_COMMANDS, ...dynamicMasters].filter((c) => c.label.toLowerCase().includes(q)).slice(0, 25);
+    if (goToSelIdx >= goToMatchesCache.length) goToSelIdx = 0;
     const list = document.getElementById("goToResultsList");
-    list.innerHTML = matches.map((c, idx) => `<button type="button" data-idx="${idx}" class="goto-item btn btn-ghost" style="width:100%;justify-content:space-between;"><span>${escapeHtml(c.label)}</span><span style="color:var(--text-muted);">↵</span></button>`).join("");
-    list.querySelectorAll(".goto-item").forEach((el, i) => el.addEventListener("click", () => { document.getElementById("goToDialog").close(); matches[i].action(); }));
+    list.innerHTML = goToMatchesCache.map((c, idx) => `<button type="button" data-idx="${idx}" class="goto-item btn btn-ghost ${idx === goToSelIdx ? "selected" : ""}" style="width:100%;justify-content:space-between;"><span>${escapeHtml(c.label)}</span><span style="color:var(--text-muted);">↵</span></button>`).join("");
+    list.querySelectorAll(".goto-item").forEach((el, i) => el.addEventListener("click", () => { document.getElementById("goToDialog").close(); goToMatchesCache[i].action(); }));
   };
 
   window.cycleTheme = function () {
@@ -1156,17 +1463,67 @@
   };
   window.lockVaultPrivacyScreen = function () {
     document.getElementById("unlockPinInput").value = "";
+    const fb = document.getElementById("lockFeedback");
+    if (fb) fb.classList.add("hidden");
+    const sub = document.getElementById("lockSubtitle");
+    if (sub) {
+      sub.textContent = session && session.mode === "tenant"
+        ? "Enter your workspace security PIN to resume viewing financial balances."
+        : "Sample workspace locked. Click Unlock BooksOS to resume interactive preview.";
+    }
     const dlg = document.getElementById("privacyLockDialog"); if (!dlg.open) dlg.showModal();
   };
-  window.unlockVaultPrivacyScreen = function (e) { e.preventDefault(); document.getElementById("privacyLockDialog").close(); };
+  window.unlockVaultPrivacyScreen = async function (e) {
+    e.preventDefault();
+    const pin = document.getElementById("unlockPinInput").value.trim();
+    if (session && session.mode === "tenant") {
+      if (!pin) {
+        showElMsg("lockFeedback", "Enter your workspace security PIN to unlock.", true);
+        return;
+      }
+      try {
+        await apiFetch(`/accounting/companies/${state.company.id}/verify-pin`, {
+          method: "POST",
+          body: JSON.stringify({ pin }),
+        });
+      } catch (err) {
+        showElMsg("lockFeedback", String(err.message || "Incorrect security PIN"), true);
+        return;
+      }
+    }
+    const fb = document.getElementById("lockFeedback");
+    if (fb) fb.classList.add("hidden");
+    document.getElementById("privacyLockDialog").close();
+  };
 
   window.addEventListener("keydown", (e) => {
-    if (document.getElementById("privacyLockDialog")?.open) return;
+    const openDlg = document.querySelector("dialog[open]");
+    if (openDlg) {
+      if (openDlg.id === "goToDialog" && goToMatchesCache.length) {
+        if (e.key === "ArrowDown") { e.preventDefault(); goToSelIdx = (goToSelIdx + 1) % goToMatchesCache.length; window.filterGoToCommands(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); goToSelIdx = (goToSelIdx - 1 + goToMatchesCache.length) % goToMatchesCache.length; window.filterGoToCommands(); }
+        else if (e.key === "Enter") { e.preventDefault(); openDlg.close(); goToMatchesCache[goToSelIdx]?.action(); }
+      }
+      return;
+    }
+    if (e.altKey && e.key === "F2") { e.preventDefault(); window.BooksTallyPro?.openPeriodDialog(); return; }
+    if (e.altKey && e.key === "F4") { e.preventDefault(); window.BooksTallyPro?.handleF10Select("PURCHASE_ORDER"); return; }
+    if (e.altKey && e.key === "F5") { e.preventDefault(); window.BooksTallyPro?.handleF10Select("SALES_ORDER"); return; }
+    if (e.altKey && e.key === "F7") { e.preventDefault(); window.BooksTallyPro?.handleF10Select("STOCK_JOURNAL"); return; }
+    if (e.altKey && e.key === "F8") { e.preventDefault(); window.BooksTallyPro?.handleF10Select("DELIVERY_NOTE"); return; }
+    if (e.altKey && e.key === "F9") { e.preventDefault(); window.BooksTallyPro?.handleF10Select("RECEIPT_NOTE"); return; }
     if (e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); window.openMasterModal(); return; }
     if (e.altKey && e.key.toLowerCase() === "g") { e.preventDefault(); window.openGoToPalette(); return; }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "t") { e.preventDefault(); window.cycleTheme(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); window.lockVaultPrivacyScreen(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && currentView === "voucher") { e.preventDefault(); document.getElementById("voucherForm").requestSubmit(); return; }
+    const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
+    if ((e.ctrlKey || e.metaKey) && currentView === "voucher" && (e.key.toLowerCase() === "s" || (e.key.toLowerCase() === "a" && !["input", "textarea", "select"].includes(activeTag)))) {
+      e.preventDefault();
+      if (billingEntryMode === "item" && ITEMIZED_TYPES.includes(currentVoucherType)) document.getElementById("itemVoucherForm").requestSubmit();
+      else document.getElementById("voucherForm").requestSubmit();
+      return;
+    }
+    if (e.key === "F2") { e.preventDefault(); document.getElementById(billingEntryMode === "item" ? "ivDate" : "vchDate")?.focus(); return; }
     if (e.key === "F3") { e.preventDefault(); window.openBranchModal(); return; }
     if (e.key === "F4") { e.preventDefault(); window.switchView("voucher"); setVoucherType("CONTRA"); return; }
     if (e.key === "F5") { e.preventDefault(); window.switchView("voucher"); setVoucherType("PAYMENT"); return; }
@@ -1174,9 +1531,18 @@
     if (e.key === "F7") { e.preventDefault(); window.switchView("voucher"); setVoucherType("JOURNAL"); return; }
     if (e.key === "F8") { e.preventDefault(); window.switchView("voucher"); setVoucherType("SALES"); return; }
     if (e.key === "F9") { e.preventDefault(); window.switchView("voucher"); setVoucherType("PURCHASE"); return; }
+    if (e.key === "F10") { e.preventDefault(); window.switchView("voucher"); document.getElementById("f10VoucherSelect")?.focus(); return; }
+    if (e.key === "F12") {
+      e.preventDefault();
+      window.switchView("voucher");
+      window.setBillingEntryMode("ledger");
+      const d = document.getElementById("vchF12Options");
+      if (d) d.open = !d.open;
+      return;
+    }
 
     const active = document.activeElement;
-    if (e.key === "Enter" && active?.classList?.contains("enter-chain")) {
+    if (e.key === "Enter" && active?.classList?.contains("enter-chain") && !active.closest(".hidden")) {
       e.preventDefault();
       if (active.dataset.enterAccept === "true") document.getElementById("voucherForm").requestSubmit();
       else if (active.dataset.enterNext) document.getElementById(active.dataset.enterNext)?.focus();
@@ -1188,6 +1554,8 @@
       if (k === "v") { e.preventDefault(); window.switchView("voucher"); }
       else if (k === "k") { e.preventDefault(); window.switchView("stock"); }
       else if (k === "p") { e.preventDefault(); window.switchView("parties"); }
+      else if (k === "n") { e.preventDefault(); window.switchView("banking"); }
+      else if (k === "y") { e.preventDefault(); window.switchView("payroll"); }
       else if (k === "g") { e.preventDefault(); window.switchView("compliance"); }
       else if (k === "e") { e.preventDefault(); window.switchView("compliance"); window.switchComplianceTab("einvoice"); }
       else if (k === "i") { e.preventDefault(); window.switchView("backup-import"); window.switchBackupTab("import"); }
@@ -1199,6 +1567,21 @@
     }
   });
 
+  window.BooksCore = {
+    getState: () => state,
+    apiFetch,
+    resolveApiBase,
+    formatINR,
+    escapeHtml,
+    showElMsg,
+    isoToday,
+    syncWithBackend: () => window.syncWithBackend(),
+    switchView: (v) => window.switchView(v),
+    setVoucherType: (vt) => setVoucherType(vt),
+    setBillingEntryMode: (m) => window.setBillingEntryMode(m),
+    renderAll,
+  };
+
   window.__books = {
     updateLine(idx, field, val) { if (voucherLineDrafts[idx]) { voucherLineDrafts[idx][field] = val; updateVoucherTotals(); } },
     updateLineAmount(idx, val) { if (voucherLineDrafts[idx]) { voucherLineDrafts[idx].amountPaise = toPaise(val); updateVoucherTotals(); } },
@@ -1206,8 +1589,20 @@
     pickStockItem(idx, itemName) {
       const row = itemInvoiceDrafts[idx]; if (!row) return; row.item_name = itemName;
       const found = (state.stockItems || []).find((s) => s.name === itemName);
-      if (found) { row.hsn_code = found.hsn_code || "5407"; row.unit = found.base_unit || "Nos"; row.gst_rate = Number(found.gst_rate || 5); row.rate = currentVoucherType === "PURCHASE" ? Number(found.purchase_rate || 0) : Number(found.selling_rate || 0); }
-      renderItemInvoiceRows();
+      if (found) {
+        row.hsn_code = found.hsn_code || "5407";
+        row.unit = found.base_unit || "Nos";
+        row.gst_rate = Number(found.gst_rate || 5);
+        row.rate = ["PURCHASE", "DEBIT_NOTE"].includes(currentVoucherType) ? Number(found.purchase_rate || 0) : Number(found.selling_rate || 0);
+        const tr = document.querySelector(`tr[data-iv-row="${idx}"]`);
+        if (tr) {
+          for (const [f, v] of [["hsn_code", row.hsn_code], ["unit", row.unit], ["rate", row.rate], ["gst_rate", row.gst_rate]]) {
+            const el = tr.querySelector(`[data-iv-field="${f}"]`);
+            if (el) el.value = v;
+          }
+        }
+      }
+      updateItemInvoiceTotals();
     },
     upItem(idx, field, val) { if (itemInvoiceDrafts[idx]) { itemInvoiceDrafts[idx][field] = val; updateItemInvoiceTotals(); } },
     rmItem(idx) { if (itemInvoiceDrafts.length > 1) { itemInvoiceDrafts.splice(idx, 1); renderItemInvoiceRows(); } },
@@ -1247,6 +1642,23 @@
     setVoucherType("SALES");
     window.runDemoGstr2bReconciliation();
     window.recalcQuickGst();
+
+    const params = new URLSearchParams(window.location.search);
+    const rawRef = (params.get("ref") || "").trim();
+    const refValid = /^[A-Za-z0-9_-]{3,48}$/.test(rawRef) && !/^(demo_|bk_)/i.test(rawRef);
+    const refParam = refValid ? rawRef : "";
+    if (refParam) {
+      try { localStorage.setItem("algorise_booksos_ref", refParam); } catch (_e) {}
+    }
+    const storedRef = (function () { try { return localStorage.getItem("algorise_booksos_ref") || ""; } catch (_e) { return ""; } })();
+    const savedRef = refParam || (/^[A-Za-z0-9_-]{3,48}$/.test(storedRef) && !/^(demo_|bk_)/i.test(storedRef) ? storedRef : "");
+    if (savedRef) {
+      if (document.getElementById("regCaCode")) document.getElementById("regCaCode").value = savedRef;
+      if (document.getElementById("billingCaCode")) document.getElementById("billingCaCode").value = savedRef;
+    }
+
+    const reqView = params.get("view");
+    if (reqView && VIEW_TITLES[reqView]) window.switchView(reqView);
 
     if (session && session.activeCompanyId) await window.syncWithBackend();
     else { renderAll(); window.openAuthModal(); }

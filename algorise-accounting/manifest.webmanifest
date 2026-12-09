@@ -1,0 +1,42 @@
+{
+  "id": "/algorise-accounting/",
+  "name": "Algorise BooksOS — Commercial GST Accounting & Billing",
+  "short_name": "BooksOS",
+  "description": "Offline-capable GST billing, inventory, Tally XML migration, and zero-knowledge encrypted business accounting.",
+  "start_url": "/algorise-accounting/",
+  "scope": "/algorise-accounting/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "lang": "en",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Sales Invoice (F8)",
+      "short_name": "New Invoice",
+      "url": "/algorise-accounting/?view=voucher",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Financial Reports",
+      "short_name": "Reports",
+      "url": "/algorise-accounting/?view=reports",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

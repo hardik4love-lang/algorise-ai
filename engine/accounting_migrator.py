@@ -405,7 +405,10 @@ def preview_universal_migration(
         canonical = _rows_to_canonical(detected, rows)
     else:
         if raw_bytes is not None and not text_data:
-            text_data = raw_bytes.decode("utf-8", errors="replace")
+            if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+                text_data = raw_bytes.decode("utf-16", errors="replace")
+            else:
+                text_data = raw_bytes.decode("utf-8-sig", errors="replace")
         detected = source_hint or detect_accounting_source(filename, text_data, None)
         if detected == "TALLY_XML":
             canonical = parse_tally_xml(text_data)
@@ -478,17 +481,61 @@ def commit_universal_migration(
         )
         ledgers_done += 1
 
+    stock_done = 0
+    now_iso = datetime.now(timezone.utc).isoformat() if "timezone" in globals() else datetime.now().isoformat()
+    with store._connect() as conn:
+        for item in canonical.get("stock_items", []):
+            iname = str(item.get("name") or "").strip()
+            if not iname:
+                continue
+            batches = item.get("batches") or []
+            total_qty = sum((Decimal(str(b.get("opening_qty") or "0")) for b in batches), Decimal("0")) if batches else Decimal(str(item.get("opening_qty") or "0"))
+            total_val = sum((abs(to_decimal(b.get("opening_value", "0"))) for b in batches), ZERO) if batches else abs(to_decimal(item.get("opening_value", "0")))
+            godown = str((batches[0].get("godown") if batches else "") or item.get("godown") or "Main Location").strip()
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO stock_items
+                (company_id, name, stock_group, base_unit, hsn_code, gst_rate, opening_qty, opening_value, godown, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    company_id,
+                    iname,
+                    str(item.get("stock_group") or "Primary"),
+                    str(item.get("base_unit") or "Nos"),
+                    str(item.get("hsn_code") or ""),
+                    str(to_decimal(item.get("gst_rate", "5.00"))),
+                    str(total_qty),
+                    str(total_val),
+                    godown,
+                    now_iso,
+                ),
+            )
+            stock_done += 1
+
     vouchers_done = 0
     skipped: List[Dict[str, str]] = []
     for v in canonical.get("vouchers", []):
         try:
+            flat_entries = []
+            for e in v.get("entries", []):
+                first_ref = e["bill_refs"][0] if e.get("bill_refs") else {}
+                flat_entries.append(
+                    {
+                        "ledger_name": e["ledger_name"],
+                        "dr_cr": e["dr_cr"],
+                        "amount": e["amount"],
+                        "bill_ref": e.get("bill_ref") or first_ref.get("bill_ref", ""),
+                        "bill_type": e.get("bill_type") or first_ref.get("bill_type", "New Ref"),
+                    }
+                )
             store.post_voucher(
                 company_id=company_id,
                 voucher_type=v.get("voucher_type", "JOURNAL"),
                 voucher_date=v.get("voucher_date"),
                 voucher_no=v.get("voucher_no"),
                 narration=v.get("narration", f"Migrated from {preview['detected_source']}"),
-                entries=v.get("entries", []),
+                entries=flat_entries,
                 actor=actor,
             )
             vouchers_done += 1
@@ -500,7 +547,7 @@ def commit_universal_migration(
         "status": "MIGRATION_COMMITTED",
         "detected_source": preview["detected_source"],
         "imported_ledgers": ledgers_done,
-        "imported_stock_items": len(canonical.get("stock_items", [])),
+        "imported_stock_items": stock_done,
         "imported_vouchers": vouchers_done,
         "skipped_vouchers": skipped,
         "warnings": preview["warnings"],

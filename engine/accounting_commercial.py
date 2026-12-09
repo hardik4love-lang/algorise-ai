@@ -1,7 +1,7 @@
 """
 Algorise BooksOS Commercial SaaS Engine:
 - Multi-Company Workspace Registration, Salted PBKDF2 PIN Login & Multi-Device Sessions
-- Annual GSTIN Licensing (`STARTER` / `GROWTH` / `ENTERPRISE`) + 14-Day Trial Entitlements
+- Annual GSTIN Licensing (`STARTER` / `GROWTH` / `ENTERPRISE`) + 7-Day Trial Entitlements
 - Manual UPI / Bank NEFT Checkout, UTR Verification Queue & 1-Click Founder Admin Activation
 - 25% Lifetime CA Partner Referral Attribution & Commission Tracking
 - Live Stock/HSN Inventory Masters, Itemized GST Billing & Printable A4 Tax Invoice DTO
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -39,22 +40,23 @@ from engine.accounting_phase2 import (
     list_einvoices,
     register_ca_firm_and_link_client,
 )
+from engine.config import get_settings
 from engine.telegram_service import AlgoriseTelegramService
 
 PBKDF2_ITERS = 200_000
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TRIAL_VOUCHER_LIMIT = 25
-TRIAL_DAYS = 14
+TRIAL_DAYS = 7
 
 PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
     "TRIAL": {
-        "name": "14-Day Free Trial",
+        "name": "7-Day Free Trial",
         "annual_fee_inr": "0.00",
         "max_companies": 1,
         "max_vouchers": TRIAL_VOUCHER_LIMIT,
         "cloud_vault_sync": False,
         "ca_console": False,
-        "badge": "14-Day Trial",
+        "badge": "7-Day Trial",
         "features": [
             "1 Business GSTIN Workspace",
             "Up to 25 Double-Entry & Item Invoices",
@@ -207,6 +209,8 @@ def ensure_commercial_schema(store: AccountingStore) -> None:
             conn.execute("ALTER TABLE stock_items ADD COLUMN selling_rate TEXT DEFAULT '0.00'")
         if "purchase_rate" not in cols:
             conn.execute("ALTER TABLE stock_items ADD COLUMN purchase_rate TEXT DEFAULT '0.00'")
+        if "barcode" not in cols:
+            conn.execute("ALTER TABLE stock_items ADD COLUMN barcode TEXT DEFAULT ''")
 
 
 def _hash_pin(pin: str) -> str:
@@ -376,6 +380,70 @@ def login_business_workspace(store: AccountingStore, email: str, pin: str) -> Di
     }
 
 
+def verify_workspace_pin(store: AccountingStore, company_id: str, pin: str) -> bool:
+    """Verify the owner's salted PBKDF2 workspace security PIN for Privacy Lock unlock."""
+    ensure_commercial_schema(store)
+    clean_pin = (pin or "").strip()
+    if not clean_pin:
+        return False
+    with store._connect() as conn:
+        row = conn.execute(
+            "SELECT pin_hash FROM books_accounts WHERE company_id = ?",
+            (company_id,),
+        ).fetchone()
+    if not row:
+        return False
+    return _verify_pin(clean_pin, row["pin_hash"])
+
+
+def change_workspace_pin(
+    store: AccountingStore,
+    company_id: str,
+    current_pin: str,
+    new_pin: str,
+) -> Dict[str, Any]:
+    """Allow an authenticated workspace owner to rotate their security PIN across all branches."""
+    ensure_commercial_schema(store)
+    clean_new = (new_pin or "").strip()
+    if len(clean_new) < 4:
+        raise AccountingError("New security PIN must be at least 4 characters")
+    with store._connect() as conn:
+        acct = conn.execute(
+            "SELECT email, pin_hash FROM books_accounts WHERE company_id = ?",
+            (company_id,),
+        ).fetchone()
+        if not acct:
+            raise AccountingError("Workspace account not found")
+        if not _verify_pin((current_pin or "").strip(), acct["pin_hash"]):
+            raise AccountingError("Current security PIN is incorrect")
+        new_hash = _hash_pin(clean_new)
+        conn.execute(
+            "UPDATE books_accounts SET pin_hash = ? WHERE email = ?",
+            (new_hash, acct["email"]),
+        )
+    return {"status": "PIN_UPDATED", "company_id": company_id}
+
+
+def reset_workspace_pin_admin(store: AccountingStore, email: str, new_pin: str) -> Dict[str, Any]:
+    """Support-verified founder reset for locked-out merchant accounts."""
+    ensure_commercial_schema(store)
+    clean_email = (email or "").strip().lower()
+    clean_new = (new_pin or "").strip()
+    if not EMAIL_REGEX.match(clean_email):
+        raise AccountingError("Enter a valid registered business email")
+    if len(clean_new) < 4:
+        raise AccountingError("New PIN must be at least 4 characters")
+    new_hash = _hash_pin(clean_new)
+    with store._connect() as conn:
+        cur = conn.execute(
+            "UPDATE books_accounts SET pin_hash = ? WHERE email = ?",
+            (new_hash, clean_email),
+        )
+        if cur.rowcount == 0:
+            raise AccountingError(f"No workspace found for {clean_email}")
+    return {"status": "PIN_RESET_OK", "email": clean_email, "branches_updated": cur.rowcount}
+
+
 def create_additional_company(
     store: AccountingStore,
     raw_session_key: str,
@@ -401,6 +469,8 @@ def create_additional_company(
     # Highest tier owned governs multi-GSTIN quota
     tier_rank = {"TRIAL": 0, "STARTER": 1, "GROWTH": 2, "ENTERPRISE": 3}
     top_row = max(owner_rows, key=lambda r: tier_rank.get(r["plan_tier"], 0))
+    if top_row["valid_until"] < now.isoformat():
+        raise AccountingError(f"Your {top_row['plan_tier']} subscription has expired. Renew to add another GSTIN company.")
     max_allowed = PLAN_CATALOG.get(top_row["plan_tier"], PLAN_CATALOG["TRIAL"])["max_companies"]
     if len(owner_rows) >= max_allowed:
         raise AccountingError(
@@ -504,13 +574,15 @@ def get_company_entitlement(store: AccountingStore, company_id: str, feature: st
             return (True, "API partner tenant")
         plan_key = acct["plan_tier"]
         plan_meta = PLAN_CATALOG.get(plan_key, PLAN_CATALOG["TRIAL"])
+        now_iso = datetime.now(timezone.utc).isoformat()
+        if acct["valid_until"] < now_iso:
+            if plan_key == "TRIAL":
+                return (False, "Your 7-day free trial has ended. Upgrade to Starter (₹2,499/yr) to continue posting.")
+            return (False, f"Your {plan_key} license has expired. Renew your annual license to continue posting.")
         if plan_key == "TRIAL":
-            now_iso = datetime.now(timezone.utc).isoformat()
-            if acct["valid_until"] < now_iso:
-                return (False, "Your 14-day free trial has ended. Upgrade to Starter (₹2,499/yr) to continue posting.")
             if feature == "cloud_vault" and not plan_meta["cloud_vault_sync"]:
                 return (False, "Cloud E2EE Anywhere Sync & Gmail/Drive Auto-Backup require Starter (₹2,499/yr) or higher.")
-            if feature == "voucher":
+            if feature in {"voucher", "create_voucher"}:
                 cnt = conn.execute("SELECT COUNT(*) AS c FROM vouchers WHERE company_id = ?", (company_id,)).fetchone()["c"]
                 if cnt >= TRIAL_VOUCHER_LIMIT:
                     return (False, f"Trial limit of {TRIAL_VOUCHER_LIMIT} vouchers reached. Upgrade to Starter for unlimited vouchers.")
@@ -534,6 +606,7 @@ def upsert_stock_item(
     opening_qty: Any = "0",
     opening_value: Any = "0.00",
     godown: str = "Main Location",
+    barcode: str = "",
 ) -> Dict[str, Any]:
     ensure_commercial_schema(store)
     store.ensure_company(company_id)
@@ -549,9 +622,17 @@ def upsert_stock_item(
     p_rate = str(to_decimal(purchase_rate))
     op_qty = str(to_decimal(opening_qty))
     op_val = str(to_decimal(opening_value))
+    clean_barcode = (barcode or "").strip()
     now = datetime.now(timezone.utc).isoformat()
 
     with store._connect() as conn:
+        if clean_barcode:
+            dup_bc = conn.execute(
+                "SELECT name FROM stock_items WHERE company_id = ? AND LOWER(barcode) = LOWER(?) AND name != ?",
+                (company_id, clean_barcode, clean_name),
+            ).fetchone()
+            if dup_bc:
+                raise AccountingError(f"Barcode {clean_barcode!r} is already assigned to '{dup_bc['name']}'")
         existing = conn.execute(
             "SELECT * FROM stock_items WHERE company_id = ? AND name = ?",
             (company_id, clean_name),
@@ -560,19 +641,19 @@ def upsert_stock_item(
             conn.execute(
                 """
                 UPDATE stock_items
-                SET stock_group=?, base_unit=?, hsn_code=?, gst_rate=?, opening_qty=?, opening_value=?, godown=?, selling_rate=?, purchase_rate=?
+                SET stock_group=?, base_unit=?, hsn_code=?, gst_rate=?, opening_qty=?, opening_value=?, godown=?, selling_rate=?, purchase_rate=?, barcode=?
                 WHERE company_id=? AND name=?
                 """,
-                (stock_group, base_unit, clean_hsn, rate_gst, op_qty, op_val, godown, s_rate, p_rate, company_id, clean_name),
+                (stock_group, base_unit, clean_hsn, rate_gst, op_qty, op_val, godown, s_rate, p_rate, clean_barcode, company_id, clean_name),
             )
         else:
             conn.execute(
                 """
                 INSERT INTO stock_items
-                (company_id, name, stock_group, base_unit, hsn_code, gst_rate, opening_qty, opening_value, godown, selling_rate, purchase_rate, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (company_id, name, stock_group, base_unit, hsn_code, gst_rate, opening_qty, opening_value, godown, selling_rate, purchase_rate, barcode, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (company_id, clean_name, stock_group, base_unit, clean_hsn, rate_gst, op_qty, op_val, godown, s_rate, p_rate, now),
+                (company_id, clean_name, stock_group, base_unit, clean_hsn, rate_gst, op_qty, op_val, godown, s_rate, p_rate, clean_barcode, now),
             )
         row = conn.execute(
             "SELECT * FROM stock_items WHERE company_id = ? AND name = ?",
@@ -631,8 +712,8 @@ def post_itemized_voucher(
         raise AccountingError(reason)
 
     v_type = (voucher_type or "SALES").upper().strip()
-    if v_type not in {"SALES", "PURCHASE"}:
-        raise AccountingError("Itemized billing supports SALES or PURCHASE vouchers")
+    if v_type not in {"SALES", "PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE"}:
+        raise AccountingError("Itemized billing supports SALES, PURCHASE, CREDIT_NOTE, or DEBIT_NOTE vouchers")
     clean_party = (party_name or "").strip()
     if not clean_party:
         raise AccountingError("Customer / Supplier ledger name is required")
@@ -692,8 +773,14 @@ def post_itemized_voucher(
     gross_total = (total_taxable + total_cgst + total_sgst + total_igst).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
     vno_final = (voucher_no or "").strip() or f"INV-{uuid.uuid4().hex[:6].upper()}"
 
-    # Ensure party ledger exists with GSTIN before posting
-    party_group = "Sundry Debtors" if v_type == "SALES" else "Sundry Creditors"
+    is_sales_side = v_type in {"SALES", "CREDIT_NOTE"}
+    party_group = "Sundry Debtors" if is_sales_side else "Sundry Creditors"
+    base_ledger = "Sales GST" if is_sales_side else "Purchase GST"
+    tax_suffix = "Output" if is_sales_side else "Input"
+    party_dr_cr = "DR" if v_type in {"SALES", "DEBIT_NOTE"} else "CR"
+    goods_dr_cr = "CR" if party_dr_cr == "DR" else "DR"
+    direction = "OUT" if v_type in {"SALES", "DEBIT_NOTE"} else "IN"
+
     with store._connect() as conn:
         party_exists = conn.execute(
             "SELECT 1 FROM ledgers WHERE company_id = ? AND name = ?",
@@ -702,26 +789,13 @@ def post_itemized_voucher(
     if not party_exists:
         store.create_or_update_ledger(company_id, clean_party, parent_group=party_group, gstin=party_gstin)
 
-    if v_type == "SALES":
-        entries = [
-            {"ledger_name": clean_party, "dr_cr": "DR", "amount": str(gross_total), "bill_ref": vno_final},
-            {"ledger_name": "Sales GST", "dr_cr": "CR", "amount": str(total_taxable)},
-        ]
-        if total_igst > ZERO:
-            entries.append({"ledger_name": "IGST Output", "dr_cr": "CR", "amount": str(total_igst)})
-        if total_cgst > ZERO:
-            entries.append({"ledger_name": "CGST Output", "dr_cr": "CR", "amount": str(total_cgst)})
-        if total_sgst > ZERO:
-            entries.append({"ledger_name": "SGST Output", "dr_cr": "CR", "amount": str(total_sgst)})
-    else:
-        entries = [{"ledger_name": "Purchase GST", "dr_cr": "DR", "amount": str(total_taxable)}]
-        if total_igst > ZERO:
-            entries.append({"ledger_name": "IGST Input", "dr_cr": "DR", "amount": str(total_igst)})
-        if total_cgst > ZERO:
-            entries.append({"ledger_name": "CGST Input", "dr_cr": "DR", "amount": str(total_cgst)})
-        if total_sgst > ZERO:
-            entries.append({"ledger_name": "SGST Input", "dr_cr": "DR", "amount": str(total_sgst)})
-        entries.append({"ledger_name": clean_party, "dr_cr": "CR", "amount": str(gross_total), "bill_ref": vno_final})
+    entries: List[Dict[str, str]] = [
+        {"ledger_name": clean_party, "dr_cr": party_dr_cr, "amount": str(gross_total), "bill_ref": vno_final},
+        {"ledger_name": base_ledger, "dr_cr": goods_dr_cr, "amount": str(total_taxable)},
+    ]
+    for tax_label, tax_amt in (("IGST", total_igst), ("CGST", total_cgst), ("SGST", total_sgst)):
+        if tax_amt > ZERO:
+            entries.append({"ledger_name": f"{tax_label} {tax_suffix}", "dr_cr": goods_dr_cr, "amount": str(tax_amt)})
 
     voucher = store.post_voucher(
         company_id=company_id,
@@ -735,7 +809,6 @@ def post_itemized_voucher(
     )
 
     now = datetime.now(timezone.utc).isoformat()
-    direction = "OUT" if v_type == "SALES" else "IN"
     with store._connect() as conn:
         for cl in computed_lines:
             conn.execute(
@@ -931,8 +1004,14 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
         )
         upi_uri = f"upi://pay?{params}"
 
+    doc_titles = {
+        "SALES": "TAX INVOICE",
+        "PURCHASE": "PURCHASE BILL",
+        "CREDIT_NOTE": "CREDIT NOTE (GST RETURN)",
+        "DEBIT_NOTE": "DEBIT NOTE",
+    }
     return {
-        "document_title": "TAX INVOICE" if vch["voucher_type"] == "SALES" else f"{vch['voucher_type']} VOUCHER",
+        "document_title": doc_titles.get(vch["voucher_type"], f"{vch['voucher_type']} VOUCHER"),
         "voucher_id": vch["voucher_id"],
         "voucher_no": vch["voucher_no"],
         "voucher_date": vch["voucher_date"],
@@ -1061,11 +1140,12 @@ def get_company_bootstrap(store: AccountingStore, company_id: str) -> Dict[str, 
 # ============================================================================
 
 def _founder_payment_rails() -> Dict[str, Any]:
-    upi_vpa = os.getenv("FOUNDER_UPI_VPA", "").strip()
-    upi_name = os.getenv("FOUNDER_UPI_NAME", "Algorise BooksOS").strip()
-    bank_name = os.getenv("FOUNDER_BANK_NAME", "").strip()
-    bank_ac = os.getenv("FOUNDER_BANK_ACCOUNT", "").strip()
-    bank_ifsc = os.getenv("FOUNDER_BANK_IFSC", "").strip()
+    cfg = get_settings()
+    upi_vpa = (os.getenv("FOUNDER_UPI_VPA") or cfg.founder_upi_vpa or "").strip()
+    upi_name = (os.getenv("FOUNDER_UPI_NAME") or cfg.founder_upi_name or "Algorise BooksOS").strip()
+    bank_name = (os.getenv("FOUNDER_BANK_NAME") or cfg.founder_bank_name or "").strip()
+    bank_ac = (os.getenv("FOUNDER_BANK_ACCOUNT") or cfg.founder_bank_account or "").strip()
+    bank_ifsc = (os.getenv("FOUNDER_BANK_IFSC") or cfg.founder_bank_ifsc or "").strip()
     return {
         "upi_configured": bool(upi_vpa),
         "upi_vpa": upi_vpa,
@@ -1099,6 +1179,8 @@ def create_license_order(
     phone = acct["phone"] if acct else ""
     gstin = acct["gstin"] if acct else comp["gstin"]
     ca_code = (ca_partner_id or (acct["ca_partner_id"] if acct else "")).strip()
+    if ca_code.lower().startswith(("demo_", "bk_")) or ca_code == company_id:
+        ca_code = ""
     commission = (amount * Decimal("0.25")).quantize(TWOPLACES) if ca_code else ZERO
 
     order_id = f"BK-ORD-{uuid.uuid4().hex[:8].upper()}"
@@ -1169,6 +1251,12 @@ def submit_payment_utr(
             raise AccountingError(f"Order not found: {order_id}")
         if row["status"] == "ACTIVATED":
             raise AccountingError("This order is already activated")
+        dup_utr = conn.execute(
+            "SELECT order_id FROM books_orders WHERE utr_reference = ? AND order_id != ?",
+            (clean_utr, order_id),
+        ).fetchone()
+        if dup_utr:
+            raise AccountingError(f"UTR reference {clean_utr} has already been submitted on order {dup_utr['order_id']}")
         conn.execute(
             "UPDATE books_orders SET utr_reference=?, payer_upi=?, status='UTR_SUBMITTED' WHERE order_id=?",
             (clean_utr, (payer_upi or "").strip(), order_id),
@@ -1176,12 +1264,21 @@ def submit_payment_utr(
         updated = dict(conn.execute("SELECT * FROM books_orders WHERE order_id = ?", (order_id,)).fetchone())
 
     try:
-        tg = AlgoriseTelegramService()
-        chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        cfg = get_settings()
+        tg = AlgoriseTelegramService(token=(os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token or None))
+        chat_id = (os.getenv("TELEGRAM_CHAT_ID") or cfg.telegram_chat_id or "").strip()
         if tg.configured and chat_id:
             tg.send_message(
                 chat_id,
-                f"💰 BooksOS UTR Received!\nOrder: {order_id}\nBusiness: {updated['business_name']}\nPlan: {updated['plan_tier']} (₹{updated['amount_inr']})\nUTR: {clean_utr}",
+                (
+                    "💰 <b>BooksOS UTR Received!</b>\n"
+                    f"Order: <code>{html.escape(order_id)}</code>\n"
+                    f"Business: {html.escape(str(updated['business_name']))} ({html.escape(str(updated.get('gstin') or 'Unregistered'))})\n"
+                    f"Email: {html.escape(str(updated['email']))} | Phone: {html.escape(str(updated.get('phone') or '-'))}\n"
+                    f"Plan: {html.escape(str(updated['plan_tier']))} (₹{html.escape(str(updated['amount_inr']))})\n"
+                    f"UTR: <code>{html.escape(clean_utr)}</code>\n"
+                    "Activate via: /algorise-accounting/billing-admin.html"
+                ),
             )
     except Exception:
         pass
@@ -1193,7 +1290,13 @@ def list_company_orders(store: AccountingStore, company_id: str) -> List[Dict[st
     ensure_commercial_schema(store)
     with store._connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM books_orders WHERE company_id = ? ORDER BY created_at DESC",
+            """
+            SELECT o.*,
+                   (SELECT MAX(a.valid_until) FROM books_accounts a WHERE a.company_id = o.company_id) AS license_valid_until
+            FROM books_orders o
+            WHERE o.company_id = ?
+            ORDER BY o.created_at DESC
+            """,
             (company_id,),
         ).fetchall()
     return [dict(r) for r in rows]
@@ -1201,14 +1304,19 @@ def list_company_orders(store: AccountingStore, company_id: str) -> List[Dict[st
 
 def list_admin_orders(store: AccountingStore, status_filter: Optional[str] = None) -> Dict[str, Any]:
     ensure_commercial_schema(store)
+    base_select = """
+        SELECT o.*,
+               (SELECT MAX(a.valid_until) FROM books_accounts a WHERE a.company_id = o.company_id) AS license_valid_until
+        FROM books_orders o
+    """
     with store._connect() as conn:
         if status_filter:
             rows = conn.execute(
-                "SELECT * FROM books_orders WHERE status = ? ORDER BY created_at DESC",
+                base_select + " WHERE o.status = ? ORDER BY o.created_at DESC",
                 (status_filter.upper().strip(),),
             ).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM books_orders ORDER BY created_at DESC LIMIT 200").fetchall()
+            rows = conn.execute(base_select + " ORDER BY o.created_at DESC LIMIT 200").fetchall()
         paid_rows = conn.execute("SELECT amount_inr, ca_commission_inr FROM books_orders WHERE status = 'ACTIVATED'").fetchall()
 
     activated_arr = sum((to_decimal(r["amount_inr"]) for r in paid_rows), ZERO)
@@ -1233,21 +1341,40 @@ def activate_license_order(
     """Activate customer's annual license, upgrade all owner branches, & credit CA rev-share."""
     ensure_commercial_schema(store)
     now = datetime.now(timezone.utc)
-    valid_until = (now + timedelta(days=365)).isoformat()
+    default_valid = (now + timedelta(days=365)).isoformat()
 
     with store._connect() as conn:
         ord_row = conn.execute("SELECT * FROM books_orders WHERE order_id = ?", (order_id,)).fetchone()
         if not ord_row:
             raise AccountingError(f"Order not found: {order_id}")
+        if ord_row["status"] == "ACTIVATED":
+            acct_cur = conn.execute("SELECT valid_until FROM books_accounts WHERE company_id = ?", (ord_row["company_id"],)).fetchone()
+            return {
+                "status": "ALREADY_ACTIVATED",
+                "order": dict(ord_row),
+                "valid_until": acct_cur["valid_until"] if acct_cur else default_valid,
+            }
         cid = ord_row["company_id"]
         tier = ord_row["plan_tier"]
         ca_code = (ca_id_override or ord_row["ca_partner_id"] or "").strip()
+        if ca_code.lower().startswith(("demo_", "bk_")) or ca_code == cid:
+            ca_code = ""
+
+        acct = conn.execute("SELECT email, plan_tier, valid_until FROM books_accounts WHERE company_id = ?", (cid,)).fetchone()
+        base_dt = now
+        if acct and acct["plan_tier"] in PLAN_FEES_INR and acct["valid_until"]:
+            try:
+                cur_vu = datetime.fromisoformat(acct["valid_until"])
+                if cur_vu > now:
+                    base_dt = cur_vu
+            except ValueError:
+                pass
+        valid_until = (base_dt + timedelta(days=365)).isoformat()
 
         conn.execute(
             "UPDATE books_orders SET status='ACTIVATED', activated_at=?, activated_by=? WHERE order_id=?",
             (now.isoformat(), actor, order_id),
         )
-        acct = conn.execute("SELECT email FROM books_accounts WHERE company_id = ?", (cid,)).fetchone()
         if acct:
             conn.execute(
                 "UPDATE books_accounts SET plan_tier=?, license_status='PAID_ACTIVE', valid_until=?, ca_partner_id=? WHERE email=?",
@@ -1273,4 +1400,130 @@ def activate_license_order(
         "status": "LICENSE_ACTIVATED",
         "order": updated_order,
         "valid_until": valid_until,
+    }
+
+
+def generate_gstr1_gstr3b_json(store: AccountingStore, company_id: str) -> Dict[str, Any]:
+    """Generate GST-portal-ready GSTR-1 (B2B/B2CS/CDNR/HSN) & GSTR-3B return payload."""
+    ensure_commercial_schema(store)
+    comp = store.ensure_company(company_id)
+    with store._connect() as conn:
+        acct = conn.execute("SELECT gstin, state_code, business_name FROM books_accounts WHERE company_id = ?", (company_id,)).fetchone()
+        ledgers = {
+            r["name"]: dict(r)
+            for r in conn.execute("SELECT name, gstin, parent_group FROM ledgers WHERE company_id = ?", (company_id,)).fetchall()
+        }
+        item_rows = conn.execute("SELECT * FROM invoice_items WHERE company_id = ?", (company_id,)).fetchall()
+
+    seller_gstin = (acct["gstin"] if acct else comp.get("gstin")) or ""
+    seller_state = (acct["state_code"] if acct else comp.get("state_code")) or "24"
+    vouchers = store.get_vouchers(company_id, include_cancelled=False)
+
+    b2b_map: Dict[str, List[Dict[str, Any]]] = {}
+    cdnr_map: Dict[str, List[Dict[str, Any]]] = {}
+    b2cs_taxable = ZERO
+    b2cs_cgst = ZERO
+    b2cs_sgst = ZERO
+    b2cs_igst = ZERO
+
+    out_taxable = ZERO
+    out_cgst = ZERO
+    out_sgst = ZERO
+    out_igst = ZERO
+    in_cgst = ZERO
+    in_sgst = ZERO
+    in_igst = ZERO
+
+    for v in vouchers:
+        vt = v["voucher_type"]
+        if vt not in {"SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"}:
+            continue
+        taxable = ZERO
+        cg = ZERO
+        sg = ZERO
+        ig = ZERO
+        party_gstin = v.get("party_gstin") or ""
+        party_name = ""
+        for e in v["entries"]:
+            ln = e["ledger_name"].lower()
+            amt = to_decimal(e["amount"])
+            if "cgst" in ln:
+                cg += amt
+            elif "sgst" in ln:
+                sg += amt
+            elif "igst" in ln:
+                ig += amt
+            elif "sales" in ln or "purchase" in ln:
+                taxable += amt
+            else:
+                party_name = e["ledger_name"]
+                if not party_gstin and party_name in ledgers:
+                    party_gstin = ledgers[party_name].get("gstin", "") or ""
+        if vt == "SALES":
+            out_taxable += taxable
+            out_cgst += cg
+            out_sgst += sg
+            out_igst += ig
+            doc = {"inum": v["voucher_no"], "idt": v["voucher_date"], "val": str(to_decimal(v["total_amount"])), "txval": str(taxable), "camt": str(cg), "samt": str(sg), "iamt": str(ig)}
+            if GSTIN_REGEX.match(party_gstin):
+                b2b_map.setdefault(party_gstin, []).append(doc)
+            else:
+                b2cs_taxable += taxable
+                b2cs_cgst += cg
+                b2cs_sgst += sg
+                b2cs_igst += ig
+        elif vt == "CREDIT_NOTE":
+            out_taxable -= taxable
+            out_cgst -= cg
+            out_sgst -= sg
+            out_igst -= ig
+            if GSTIN_REGEX.match(party_gstin):
+                cdnr_map.setdefault(party_gstin, []).append({"nt_num": v["voucher_no"], "nt_dt": v["voucher_date"], "ntty": "C", "val": str(to_decimal(v["total_amount"])), "txval": str(taxable), "camt": str(cg), "samt": str(sg), "iamt": str(ig)})
+        elif vt == "PURCHASE":
+            in_cgst += cg
+            in_sgst += sg
+            in_igst += ig
+        elif vt == "DEBIT_NOTE":
+            in_cgst -= cg
+            in_sgst -= sg
+            in_igst -= ig
+
+    hsn_agg: Dict[str, Dict[str, Any]] = {}
+    for ir in item_rows:
+        hsn = ir["hsn_code"] or "5407"
+        bucket = hsn_agg.setdefault(hsn, {"hsn_sc": hsn, "uqc": ir["unit"], "qty": ZERO, "txval": ZERO, "camt": ZERO, "samt": ZERO, "iamt": ZERO})
+        bucket["qty"] += to_decimal(ir["qty"])
+        bucket["txval"] += to_decimal(ir["taxable_value"])
+        bucket["camt"] += to_decimal(ir["cgst"])
+        bucket["samt"] += to_decimal(ir["sgst"])
+        bucket["iamt"] += to_decimal(ir["igst"])
+
+    return {
+        "gstin": seller_gstin,
+        "legal_name": (acct["business_name"] if acct else comp["name"]) or "Business",
+        "state_code": seller_state,
+        "fp": datetime.now(timezone.utc).strftime("%m%Y"),
+        "gstr1": {
+            "b2b": [{"ctin": ctin, "inv": invs} for ctin, invs in b2b_map.items()],
+            "b2cs": [{"sply_ty": "INTRA", "txval": str(b2cs_taxable), "camt": str(b2cs_cgst), "samt": str(b2cs_sgst), "iamt": str(b2cs_igst)}] if b2cs_taxable > ZERO else [],
+            "cdnr": [{"ctin": ctin, "nt": notes} for ctin, notes in cdnr_map.items()],
+            "hsn": {"data": [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in row.items()} for row in hsn_agg.values()]},
+        },
+        "gstr3b": {
+            "sup_details": {
+                "osup_det": {
+                    "txval": str(out_taxable.quantize(TWOPLACES)),
+                    "iamt": str(out_igst.quantize(TWOPLACES)),
+                    "camt": str(out_cgst.quantize(TWOPLACES)),
+                    "samt": str(out_sgst.quantize(TWOPLACES)),
+                }
+            },
+            "itc_elg": {
+                "itc_net": {
+                    "iamt": str(in_igst.quantize(TWOPLACES)),
+                    "camt": str(in_cgst.quantize(TWOPLACES)),
+                    "samt": str(in_sgst.quantize(TWOPLACES)),
+                }
+            },
+        },
     }

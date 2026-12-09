@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
 <head>
-  <base href="/" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Best Tally.ERP 9 &amp; TallyPrime Alternative for Indian SMEs &amp; CAs | Algorise BooksOS</title>
@@ -58,16 +57,16 @@
 <body class="antialiased overflow-x-hidden min-h-screen">
   <div class="bg-gradient-to-r from-cyan-950 via-slate-900 to-emerald-950 border-b border-cyan-500/30 px-4 py-2 text-center text-xs font-mono">
     <span class="text-brand-cyan font-bold">ALGORISE BooksOS · TALLY.ERP 9 &amp; TALLYPRIME REPLACEMENT</span>
-    <a href="algorise-accounting/index.html" class="underline text-emerald-400 font-bold ml-2">Launch Live Accounting Workbench →</a>
+    <a href="/algorise-accounting/index.html" class="underline text-emerald-400 font-bold ml-2">Launch Live Accounting Workbench →</a>
   </div>
 
   <header class="max-w-6xl mx-auto px-4 py-5 flex items-center justify-between">
-    <a href="index.html" class="font-black text-lg tracking-tight text-white flex items-center gap-2">
+    <a href="/index.html" class="font-black text-lg tracking-tight text-white flex items-center gap-2">
       <span class="text-brand-cyan">◈</span> ALGORISE <span class="text-brand-cyan">AI</span>
     </a>
     <div class="flex items-center gap-3 text-xs font-bold">
-      <a href="index.html" class="text-slate-300 hover:text-white">Home</a>
-      <a href="algorise-accounting/index.html" class="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold">Open BooksOS App</a>
+      <a href="/index.html" class="text-slate-300 hover:text-white">Home</a>
+      <a href="/algorise-accounting/index.html" class="px-4 py-2 rounded-xl bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold">Open BooksOS App</a>
     </div>
   </header>
 
@@ -83,7 +82,7 @@
         Why Indian SMEs and CAs suffer with Tally.ERP 9 and stacked third-party add-ons—and how Algorise BooksOS unifies local-first speed, 1-click XML migration, fuzzy GSTR-2B, Section 43B(h) protection, and WhatsApp ledger recovery at 85% lower TCO.
       </p>
       <div class="flex flex-wrap justify-center gap-3 pt-2">
-        <a href="algorise-accounting/index.html" class="px-6 py-3 rounded-xl bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold text-sm">
+        <a href="/algorise-accounting/index.html" class="px-6 py-3 rounded-xl bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 font-extrabold text-sm">
           Try Interactive Keyboard Workbench →
         </a>
         <a href="#tco-calc" class="px-6 py-3 rounded-xl border border-slate-700 bg-slate-900/80 text-white font-bold text-sm hover:border-brand-cyan">
@@ -189,9 +188,95 @@
         </div>
       </div>
     </section>
+
+    <!-- FREE 60-SECOND TALLY HEALTH AUDIT LEAD MAGNET -->
+    <section id="tally-audit" class="glass rounded-2xl p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[11px] font-mono font-bold mb-1">FREE 60-SECOND HEALTH CHECK</span>
+          <h2 class="text-xl font-extrabold text-white">Scan Your Tally XML for MCA Rule 11(g) &amp; .900 Risks</h2>
+          <p class="text-xs text-slate-400">Runs stateless diagnostic against <code class="mono-nums">/api/v1/accounting/shadow-audit</code> — share your score with partners or CAs on WhatsApp.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="loadSampleAuditXml()" class="px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:border-brand-cyan">Load Sample Tally XML</button>
+          <label class="px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:border-brand-cyan cursor-pointer">Upload .XML<input type="file" accept=".xml,.txt" onchange="readAuditXmlFile(event)" class="hidden" /></label>
+          <button type="button" onclick="runFreeTallyShadowAudit()" class="px-4 py-2 rounded-lg bg-gradient-to-r from-brand-cyan to-emerald-400 text-slate-950 text-xs font-extrabold">Run Free Audit →</button>
+        </div>
+      </div>
+      <textarea id="shadowAuditXmlInput" rows="4" class="w-full rounded-xl px-3 py-2 bg-slate-950 border border-slate-700 text-slate-200 text-xs mono-nums" placeholder="Paste exported Tally XML here or click 'Load Sample Tally XML'..."></textarea>
+      <div id="shadowAuditResult" class="hidden p-4 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-3 text-xs"></div>
+    </section>
   </main>
 
+  <script src="/config.js"></script>
   <script>
+    function escHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+    function resolveAuditApiBase() {
+      const loc = window.location;
+      if (loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost" || (loc.protocol === "http:" && loc.port === "8000"))) {
+        return loc.origin + "/api/v1";
+      }
+      const raw = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || "/api/v1").replace(/\/+$/, "");
+      return raw.endsWith("/api/v1") ? raw : raw + "/api/v1";
+    }
+    async function loadSampleAuditXml() {
+      try {
+        const res = await fetch("/algorise-accounting/samples/tally_sample_masters.xml");
+        if (res.ok) {
+          document.getElementById("shadowAuditXmlInput").value = await res.text();
+          return;
+        }
+      } catch (_e) {}
+      document.getElementById("shadowAuditXmlInput").value = "<ENVELOPE><HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE><LEDGER NAME=\"Patel Silk House\" Action=\"Create\"><PARENT>Sundry Debtors</PARENT><OPENINGBALANCE>-185000.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+    }
+    function readAuditXmlFile(ev) {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { document.getElementById("shadowAuditXmlInput").value = String(r.result || ""); };
+      r.readAsText(f);
+    }
+    async function runFreeTallyShadowAudit() {
+      const xml = (document.getElementById("shadowAuditXmlInput").value || "").trim();
+      const box = document.getElementById("shadowAuditResult");
+      if (!xml) { await loadSampleAuditXml(); }
+      const payloadXml = (document.getElementById("shadowAuditXmlInput").value || "").trim();
+      box.classList.remove("hidden");
+      box.textContent = "Scanning XML against MCA Rule 11(g) & Sec 43B(h)...";
+      try {
+        const resp = await fetch(resolveAuditApiBase() + "/accounting/shadow-audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ xml_content: payloadXml })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || "Invalid XML");
+        const m = data.masters_scanned || {};
+        const recAmt = ((data.risk_findings || []).find((f) => f.amount_inr) || {}).amount_inr || 0;
+        const waText = encodeURIComponent("Just ran a free 60-sec Tally XML audit on Algorise BooksOS: scanned " + (Number(m.ledgers) || 0) + " ledgers & flagged MCA Rule 11(g) + .900 corruption risk. Switching for ₹2,499/yr (7-Day Free Trial): https://algorise-ai.com/algorise-accounting/");
+        box.innerHTML =
+          '<div class="flex flex-wrap justify-between gap-2 items-center">' +
+          '  <span class="font-bold text-emerald-400">Audit Complete · Scanned ' + (Number(m.ledgers) || 0) + ' Ledgers, ' + (Number(m.stock_items) || 0) + ' Stock Items, ' + (Number(m.vouchers) || 0) + ' Vouchers</span>' +
+          '  <span class="mono-nums text-amber-300 font-bold">Receivables Tracked: ₹' + Number(recAmt).toLocaleString("en-IN") + '</span>' +
+          '</div>' +
+          '<ul class="space-y-1 text-slate-300">' +
+          (data.risk_findings || []).map((r) => '<li><span class="font-bold text-rose-400">[' + escHtml(r.severity) + ']</span> ' + escHtml(r.message) + '</li>').join("") +
+          '</ul>' +
+          '<div class="flex flex-wrap gap-2 pt-2">' +
+          '  <a href="/algorise-accounting/index.html" class="px-4 py-2 rounded-lg bg-emerald-400 text-slate-950 font-extrabold">Fix Now — Start 7-Day Free Trial →</a>' +
+          '  <a target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=' + waText + '" class="px-4 py-2 rounded-lg border border-slate-700 text-slate-200 font-bold">Share Score on WhatsApp</a>' +
+          '</div>';
+      } catch (err) {
+        box.innerHTML = '<span class="text-rose-400">Audit error: ' + escHtml(err && err.message ? err.message : String(err)) + '</span>';
+      }
+    }
     function recalcTco() {
       const users = Math.max(1, Number(document.getElementById("calcUsers").value || 1));
       const cloudPerUserMo = Number(document.getElementById("calcCloud").value || 0);

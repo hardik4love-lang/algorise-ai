@@ -1,0 +1,187 @@
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Export Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>Day Book</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>Mahalaxmi Textile House (Practice Demo)</SVCURRENTCOMPANY>
+          <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Sales" Action="Create">
+            <DATE>20261110</DATE>
+            <VOUCHERNUMBER>TLY/26-27/101</VOUCHERNUMBER>
+            <NARRATION>Sold 250 Mtr Jacquard Silk 60G to Patel Textile Agency</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Patel Textile Agency</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-105000.00</AMOUNT>
+              <BILLALLOCATIONS.LIST>
+                <NAME>TLY/26-27/101</NAME>
+                <BILLTYPE>New Ref</BILLTYPE>
+                <AMOUNT>-105000.00</AMOUNT>
+              </BILLALLOCATIONS.LIST>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Sales GST</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>100000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>CGST Output</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>2500.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>SGST Output</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>2500.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Sales" Action="Create">
+            <DATE>20261114</DATE>
+            <VOUCHERNUMBER>TLY/26-27/102</VOUCHERNUMBER>
+            <NARRATION>Interstate supply of Banarasi Brocade Box to Deshmukh Sarees Mumbai</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Deshmukh Sarees Mumbai</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-126000.00</AMOUNT>
+              <BILLALLOCATIONS.LIST>
+                <NAME>TLY/26-27/102</NAME>
+                <BILLTYPE>New Ref</BILLTYPE>
+                <AMOUNT>-126000.00</AMOUNT>
+              </BILLALLOCATIONS.LIST>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Sales GST</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>120000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>IGST Output</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>6000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Purchase" Action="Create">
+            <DATE>20261115</DATE>
+            <VOUCHERNUMBER>NYM/26-27/210</VOUCHERNUMBER>
+            <NARRATION>Purchased 400 Kg Cotton Grey Yarn from Navkar Yarn Mills</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Purchase GST</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-80000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>CGST Input</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-2000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>SGST Input</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-2000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Navkar Yarn Mills</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>84000.00</AMOUNT>
+              <BILLALLOCATIONS.LIST>
+                <NAME>NYM/26-27/210</NAME>
+                <BILLTYPE>New Ref</BILLTYPE>
+                <AMOUNT>84000.00</AMOUNT>
+              </BILLALLOCATIONS.LIST>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Receipt" Action="Create">
+            <DATE>20261118</DATE>
+            <VOUCHERNUMBER>REC/26-27/51</VOUCHERNUMBER>
+            <NARRATION>NEFT received from Patel Textile Agency Ref UTR994120</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>HDFC Bank Current A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-180000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Patel Textile Agency</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>180000.00</AMOUNT>
+              <BILLALLOCATIONS.LIST>
+                <NAME>INV/25-26/880</NAME>
+                <BILLTYPE>Agst Ref</BILLTYPE>
+                <AMOUNT>180000.00</AMOUNT>
+              </BILLALLOCATIONS.LIST>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Payment" Action="Create">
+            <DATE>20261120</DATE>
+            <VOUCHERNUMBER>PAY/26-27/34</VOUCHERNUMBER>
+            <NARRATION>RTGS paid to Navkar Yarn Mills Ref RTGS7712</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Navkar Yarn Mills</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-150000.00</AMOUNT>
+              <BILLALLOCATIONS.LIST>
+                <NAME>NYM/25-26/410</NAME>
+                <BILLTYPE>Agst Ref</BILLTYPE>
+                <AMOUNT>150000.00</AMOUNT>
+              </BILLALLOCATIONS.LIST>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>HDFC Bank Current A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>150000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Contra" Action="Create">
+            <DATE>20261122</DATE>
+            <VOUCHERNUMBER>CNT/26-27/12</VOUCHERNUMBER>
+            <NARRATION>Cash deposited into HDFC Bank Current A/c</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>HDFC Bank Current A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-25000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Cash</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>25000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+        <TALLYMESSAGE>
+          <VOUCHER VCHTYPE="Journal" Action="Create">
+            <DATE>20261125</DATE>
+            <VOUCHERNUMBER>JRN/26-27/09</VOUCHERNUMBER>
+            <NARRATION>Office rent accrued for Ring Road Showroom</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Office Rent</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <AMOUNT>-22000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>HDFC Bank Current A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <AMOUNT>22000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>

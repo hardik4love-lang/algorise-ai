@@ -47,6 +47,8 @@ from engine.accounting_migrator import (
     preview_universal_migration,
 )
 from engine.accounting_vault import (
+    ALGBK_MAGIC,
+    HEADER_LEN,
     GmailVaultDispatcher,
     GoogleFreeVaultClient,
     export_company_snapshot,
@@ -61,11 +63,14 @@ from engine.accounting_vault import (
 from engine.security import verify_api_key
 from engine.config import get_settings
 from engine.client_auth import verify_admin_key
+from engine.accounting_tally_pro_routes import tally_pro_router
 from engine.accounting_commercial import (
     PLAN_CATALOG,
     activate_license_order,
+    change_workspace_pin,
     create_additional_company,
     create_license_order,
+    generate_gstr1_gstr3b_json,
     get_company_bootstrap,
     get_company_entitlement,
     get_party_statement,
@@ -76,13 +81,16 @@ from engine.accounting_commercial import (
     login_business_workspace,
     post_itemized_voucher,
     register_business_workspace,
+    reset_workspace_pin_admin,
     submit_payment_utr,
     update_business_settings,
     upsert_stock_item,
     verify_tenant_session_key,
+    verify_workspace_pin,
 )
 
 router = APIRouter(prefix="/api/v1/accounting", tags=["Algorise BooksOS Accounting"])
+router.include_router(tally_pro_router)
 _settings = get_settings()
 
 COMPANY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
@@ -97,7 +105,17 @@ def _validate_company_id(company_id: str) -> str:
     return company_id
 
 
-async def _authorize_company(company_id: str, x_algorise_key: Optional[str]) -> str:
+def _is_readonly_api_key(raw_key: str, key_info: Any) -> bool:
+    meta = get_settings().api_keys.get(raw_key)
+    if isinstance(meta, dict) and meta.get("role") == "viewer":
+        return True
+    if isinstance(key_info, dict) and key_info.get("role") == "viewer":
+        return True
+    tier = getattr(key_info, "tier", "")
+    return "viewer" in str(tier).lower()
+
+
+async def _authorize_company(company_id: str, x_algorise_key: Optional[str], write: bool = False) -> str:
     cid = _validate_company_id(company_id)
     if cid.startswith("demo_"):
         return cid
@@ -108,9 +126,11 @@ async def _authorize_company(company_id: str, x_algorise_key: Optional[str]) -> 
         )
     if verify_tenant_session_key(accounting_store, cid, x_algorise_key):
         return cid
-    valid, _info = await verify_api_key(x_algorise_key)
+    valid, key_info = await verify_api_key(x_algorise_key)
     if not valid:
         raise HTTPException(status_code=401, detail="Invalid or inactive X-Algorise-Key")
+    if write and _is_readonly_api_key(x_algorise_key, key_info):
+        raise HTTPException(status_code=403, detail="Read-only API key cannot mutate accounting records")
     return cid
 
 
@@ -332,7 +352,7 @@ async def list_ledgers(company_id: str, x_algorise_key: Optional[str] = Header(d
 async def create_ledger(
     company_id: str, req: LedgerCreateRequest, x_algorise_key: Optional[str] = Header(default=None)
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     try:
         return accounting_store.create_or_update_ledger(
             company_id=cid,
@@ -360,7 +380,7 @@ async def list_vouchers(company_id: str, x_algorise_key: Optional[str] = Header(
 async def create_voucher(
     company_id: str, req: VoucherCreateRequest, x_algorise_key: Optional[str] = Header(default=None)
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     _enforce_entitlement(cid, "voucher")
     try:
         return accounting_store.post_voucher(
@@ -388,7 +408,7 @@ async def cancel_voucher(
     req: VoucherCancelRequest,
     x_algorise_key: Optional[str] = Header(default=None),
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     try:
         return accounting_store.cancel_voucher(cid, voucher_id, reason=req.reason, actor=req.actor)
     except AccountingError as exc:
@@ -399,7 +419,8 @@ async def cancel_voucher(
 async def import_tally_xml(
     company_id: str, req: TallyXMLImportRequest, x_algorise_key: Optional[str] = Header(default=None)
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    _enforce_entitlement(cid, "voucher")
     try:
         return accounting_store.import_tally_xml(cid, req.xml_content, actor=req.actor)
     except AccountingError as exc:
@@ -554,8 +575,10 @@ async def get_ca_firm_portfolio(ca_id: str, x_algorise_key: Optional[str] = Head
 async def link_ca_client(
     ca_id: str, req: CAClientLinkRequest, x_algorise_key: Optional[str] = Header(default=None)
 ):
-    firm_id = await _authorize_company(ca_id, x_algorise_key)
+    firm_id = await _authorize_company(ca_id, x_algorise_key, write=True)
     client_cid = _validate_company_id(req.company_id)
+    if firm_id.startswith("demo_") and not client_cid.startswith("demo_"):
+        raise HTTPException(status_code=403, detail="Demo CA firms can only link demo_* companies")
     try:
         return register_ca_firm_and_link_client(
             store=accounting_store,
@@ -606,6 +629,11 @@ class VaultUnsealRequest(BaseModel):
     actor: str = Field("vault_restore", max_length=64)
 
 
+class VaultSnapshotRestoreRequest(BaseModel):
+    snapshot: Dict[str, Any]
+    actor: str = Field("vault_browser_restore", max_length=64)
+
+
 class VaultSyncPushRequest(BaseModel):
     device_id: str = Field("web_client", max_length=64)
     envelope_b64: str = Field(..., min_length=32)
@@ -613,7 +641,8 @@ class VaultSyncPushRequest(BaseModel):
 
 
 class GmailSMTPBackupRequest(BaseModel):
-    passphrase: str = Field(..., min_length=6, max_length=128)
+    passphrase: Optional[str] = Field(None, min_length=6, max_length=128)
+    envelope_b64: Optional[str] = Field(None, min_length=32)
     recipient_email: str
     sender_email: Optional[str] = None
     gmail_app_password: str = Field(..., min_length=4)
@@ -627,12 +656,35 @@ class GoogleOAuthUrlRequest(BaseModel):
 
 class GoogleCloudBackupRequest(BaseModel):
     access_token: str = Field(..., min_length=10)
-    passphrase: str = Field(..., min_length=6, max_length=128)
+    passphrase: Optional[str] = Field(None, min_length=6, max_length=128)
+    envelope_b64: Optional[str] = Field(None, min_length=32)
     user_email: Optional[str] = None
     upload_to_drive: bool = True
     insert_into_gmail: bool = False
     sync_optin_sheets: bool = False
     spreadsheet_id: Optional[str] = None
+
+
+def _resolve_backup_envelope(
+    company_id: str,
+    passphrase: Optional[str],
+    envelope_b64: Optional[str],
+) -> tuple[bytes, str]:
+    """Use client-sealed ALGBK01 blob when provided (strict zero-knowledge) or seal snapshot."""
+    comp = accounting_store.ensure_company(company_id)
+    if envelope_b64:
+        try:
+            raw_env = base64.b64decode(envelope_b64.encode("ascii"), validate=True)
+        except Exception as exc:
+            raise AccountingError("Invalid base64 ALGBK01 encrypted envelope") from exc
+        if len(raw_env) < HEADER_LEN + 16 or raw_env[: len(ALGBK_MAGIC)] != ALGBK_MAGIC:
+            raise AccountingError("Encrypted vault payload must start with ALGBK01 header")
+        return raw_env, comp["name"]
+    if not passphrase:
+        raise AccountingError("Provide either browser-encrypted envelope_b64 or vault passphrase")
+    snapshot = export_company_snapshot(accounting_store, company_id)
+    raw_json = json.dumps(snapshot, separators=(",", ":"), default=str).encode("utf-8")
+    return seal_algobk_envelope(raw_json, passphrase, compress=True), snapshot["company"]["name"]
 
 
 @router.post("/natural-entry/parse")
@@ -723,7 +775,8 @@ async def unseal_and_restore_vault(
     req: VaultUnsealRequest,
     x_algorise_key: Optional[str] = Header(default=None),
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    _enforce_entitlement(cid, "voucher")
     try:
         raw_env = base64.b64decode(req.envelope_b64.encode("ascii"), validate=True)
         plaintext = unseal_algobk_envelope(raw_env, req.passphrase)
@@ -733,6 +786,23 @@ async def unseal_and_restore_vault(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid snapshot content: {exc}") from exc
+
+
+@router.post("/companies/{company_id}/vault/restore-snapshot")
+async def restore_decrypted_vault_snapshot(
+    company_id: str,
+    req: VaultSnapshotRestoreRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Persist browser-decrypted vault state (`v1` or `v2`) back to SQLite without exposing passphrase."""
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    _enforce_entitlement(cid, "voucher")
+    try:
+        return restore_company_snapshot(accounting_store, cid, req.snapshot, actor=req.actor)
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid snapshot payload: {exc}") from exc
 
 
 @router.post("/companies/{company_id}/vault/sync-push")
@@ -776,9 +846,7 @@ async def send_encrypted_gmail_smtp_backup(
     cid = await _authorize_company(company_id, x_algorise_key)
     _enforce_entitlement(cid, "cloud_vault")
     try:
-        snapshot = export_company_snapshot(accounting_store, cid)
-        raw_json = json.dumps(snapshot, separators=(",", ":"), default=str).encode("utf-8")
-        envelope = seal_algobk_envelope(raw_json, req.passphrase, compress=True)
+        envelope, comp_name = _resolve_backup_envelope(cid, req.passphrase, req.envelope_b64)
         fname = f"{cid}-booksos-vault.algobook"
         res = GmailVaultDispatcher.dispatch_via_smtp(
             envelope_bytes=envelope,
@@ -786,7 +854,7 @@ async def send_encrypted_gmail_smtp_backup(
             recipient_email=req.recipient_email,
             sender_email=req.sender_email or req.recipient_email,
             gmail_app_password=req.gmail_app_password,
-            company_name=snapshot["company"]["name"],
+            company_name=comp_name,
         )
         record_backup_event(accounting_store, cid, "GMAIL_SMTP", req.recipient_email, envelope, res["status"])
         return res
@@ -817,9 +885,7 @@ async def dispatch_google_oauth_cloud_backup(
     cid = await _authorize_company(company_id, x_algorise_key)
     _enforce_entitlement(cid, "cloud_vault")
     try:
-        snapshot = export_company_snapshot(accounting_store, cid)
-        raw_json = json.dumps(snapshot, separators=(",", ":"), default=str).encode("utf-8")
-        envelope = seal_algobk_envelope(raw_json, req.passphrase, compress=True)
+        envelope, comp_name = _resolve_backup_envelope(cid, req.passphrase, req.envelope_b64)
         fname = f"{cid}-booksos-vault.algobook"
         results: Dict[str, Any] = {"company_id": cid, "format": "ALGBK01", "targets": {}}
 
@@ -832,7 +898,7 @@ async def dispatch_google_oauth_cloud_backup(
             if not req.user_email:
                 raise AccountingError("user_email is required when insert_into_gmail=True")
             gml = await GmailVaultDispatcher.insert_via_gmail_api(
-                req.access_token, envelope, fname, req.user_email, snapshot["company"]["name"]
+                req.access_token, envelope, fname, req.user_email, comp_name
             )
             record_backup_event(accounting_store, cid, "GMAIL_OAUTH", req.user_email, envelope, gml["status"])
             results["targets"]["gmail"] = gml
@@ -900,6 +966,7 @@ class StockItemRequest(BaseModel):
     opening_qty: float = Field(0.0, ge=0)
     opening_value: float = Field(0.0, ge=0)
     godown: str = Field("Main Location", max_length=64)
+    barcode: str = Field("", max_length=64)
 
 
 class ItemizedInvoiceLine(BaseModel):
@@ -937,6 +1004,20 @@ class LicenseUtrSubmitRequest(BaseModel):
 class AdminOrderActivateRequest(BaseModel):
     actor: str = Field("founder_admin", max_length=64)
     ca_partner_id: Optional[str] = Field(None, max_length=64)
+
+
+class WorkspaceVerifyPinRequest(BaseModel):
+    pin: str = Field(..., min_length=1, max_length=64)
+
+
+class WorkspaceChangePinRequest(BaseModel):
+    current_pin: str = Field(..., min_length=4, max_length=64)
+    new_pin: str = Field(..., min_length=4, max_length=64)
+
+
+class AdminResetPinRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    new_pin: str = Field(..., min_length=4, max_length=64)
 
 
 @router.get("/plans")
@@ -1003,7 +1084,7 @@ async def save_company_billing_settings(
     req: CompanySettingsRequest,
     x_algorise_key: Optional[str] = Header(default=None),
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     try:
         return update_business_settings(
             store=accounting_store,
@@ -1030,7 +1111,7 @@ async def create_or_update_stock_item(
     req: StockItemRequest,
     x_algorise_key: Optional[str] = Header(default=None),
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     try:
         return upsert_stock_item(
             store=accounting_store,
@@ -1045,6 +1126,7 @@ async def create_or_update_stock_item(
             opening_qty=req.opening_qty,
             opening_value=req.opening_value,
             godown=req.godown,
+            barcode=req.barcode,
         )
     except AccountingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1056,7 +1138,7 @@ async def post_itemized_gst_invoice(
     req: ItemizedInvoiceRequest,
     x_algorise_key: Optional[str] = Header(default=None),
 ):
-    cid = await _authorize_company(company_id, x_algorise_key)
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
     try:
         return post_itemized_voucher(
             store=accounting_store,
@@ -1173,3 +1255,49 @@ async def activate_founder_billing_order(
         )
     except AccountingError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/companies/{company_id}/verify-pin")
+async def verify_company_security_pin(
+    company_id: str,
+    req: WorkspaceVerifyPinRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    if not verify_workspace_pin(accounting_store, cid, req.pin):
+        raise HTTPException(status_code=401, detail="Incorrect workspace security PIN")
+    return {"verified": True, "company_id": cid}
+
+
+@router.post("/companies/{company_id}/change-pin")
+async def change_company_security_pin(
+    company_id: str,
+    req: WorkspaceChangePinRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return change_workspace_pin(accounting_store, cid, req.current_pin, req.new_pin)
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/admin/workspace/reset-pin")
+async def admin_reset_merchant_pin(
+    req: AdminResetPinRequest,
+    x_admin_key: Optional[str] = Header(default=None),
+):
+    verify_admin_key(x_admin_key, _settings.admin_secret)
+    try:
+        return reset_workspace_pin_admin(accounting_store, req.email, req.new_pin)
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/companies/{company_id}/gstr-export")
+async def export_company_gstr_json(
+    company_id: str,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    cid = await _authorize_company(company_id, x_algorise_key)
+    return generate_gstr1_gstr3b_json(accounting_store, cid)

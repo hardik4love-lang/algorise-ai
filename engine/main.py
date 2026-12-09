@@ -1082,12 +1082,14 @@ try:
     import subprocess as _sp
     import sys as _sy
 
-    _r = _sp.run(
-        [_sy.executable, os.path.join(os.path.dirname(dist_dir), "scripts", "gen_config.py")],
-        capture_output=True, text=True, timeout=120,
-    )
-    if _r.returncode != 0:
-        print(f"WARNING: config.js generation failed: {(_r.stdout + _r.stderr)[-300:]}")
+    _gen_cfg = os.path.join(os.path.dirname(dist_dir), "scripts", "gen_config.py")
+    if not getattr(_sy, "frozen", False) and os.path.isfile(_gen_cfg):
+        _r = _sp.run(
+            [_sy.executable, _gen_cfg],
+            capture_output=True, text=True, timeout=120,
+        )
+        if _r.returncode != 0:
+            print(f"WARNING: config.js generation failed: {(_r.stdout + _r.stderr)[-300:]}")
 except Exception as _e:  # noqa: BLE001
     print(f"WARNING: could not generate config.js: {_e}")
 
