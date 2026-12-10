@@ -526,6 +526,13 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             )
             assert ssrf.status_code == 400
 
+            # Verify Seed Sample is 100% idempotent even when clicked multiple times
+            seed1 = client.post("/api/v1/accounting/companies/demo_booksos_01/seed-tally-pro-sample")
+            seed2 = client.post("/api/v1/accounting/companies/demo_booksos_01/seed-tally-pro-sample")
+            assert seed1.status_code == 200
+            assert seed2.status_code == 200
+            assert seed2.json().get("already_seeded") is True
+
             # Verify PWA cache bust + offline POS/invoice numbering + non-C installer script
             sw_js = client.get("/algorise-accounting/sw.js").text
             idx_html = client.get("/algorise-accounting/index.html").text

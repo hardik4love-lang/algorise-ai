@@ -859,7 +859,7 @@
     document.getElementById("beginnerHintText").textContent = BEGINNER_HINTS[vtype] || BEGINNER_HINTS.JOURNAL;
     const vNoDefault = generateNextVoucherNumber(vtype);
     document.getElementById("vchNo").value = vNoDefault;
-    document.getElementById("ivNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
+    document.getElementById("ivNo").value = vNoDefault;
     document.getElementById("ivDate").value = isoToday();
     const isItemCapable = ITEMIZED_TYPES.includes(vtype);
     document.getElementById("quickGstBox").style.display = isItemCapable ? "grid" : "none";

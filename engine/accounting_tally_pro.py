@@ -3874,8 +3874,24 @@ def update_staff_user(store: AccountingStore, company_id: str, user_id: str, pay
 
 
 def seed_tally_pro_sample_data(store: AccountingStore, company_id: str) -> Dict[str, Any]:
-    """One-click realistic MSME Indian TallyPrime sample workspace populator."""
+    """One-click realistic MSME Indian TallyPrime sample workspace populator (idempotent)."""
     ensure_company_tally_defaults(store, company_id)
+    with store._connect() as conn:
+        existing_bom = conn.execute(
+            "SELECT bom_id FROM books_tally_boms WHERE company_id = ? AND bom_name = ?",
+            (company_id, "Standard Saree Packing"),
+        ).fetchone()
+        existing_chq = conn.execute(
+            "SELECT 1 FROM books_tally_cheque_register WHERE company_id = ? AND bank_ledger = ? AND cheque_no = 100501",
+            (company_id, "HDFC Bank Current A/c"),
+        ).fetchone()
+    if existing_bom and existing_chq:
+        return {
+            "seeded": True,
+            "already_seeded": True,
+            "company_id": company_id,
+            "bom_id": existing_bom["bom_id"],
+        }
     upsert_godown(store, company_id, "Surat Factory Godown", "Main Location", "GIDC Sachin, Surat")
     from engine.accounting_commercial import upsert_stock_item
     upsert_stock_item(store, company_id, name="Raw Grey Cotton Yarn", stock_group="Raw Materials", base_unit="Kg", hsn_code="5205", gst_rate=5, opening_qty=500, opening_value=100000, purchase_rate=200, selling_rate=240, godown="Main Location")
@@ -3889,7 +3905,8 @@ def seed_tally_pro_sample_data(store: AccountingStore, company_id: str) -> Dict[
     post_voucher_with_tds(store, company_id, {"party_ledger": "Mehta & Shah Chartered Associates", "expense_ledger": "Audit & Legal Fees", "gross_amount": 50000, "section_code": "194J_PROF", "voucher_no": "TDS-SAMPLE-01"})
     create_cost_centre(store, company_id, "Departments", "Textile Weaving Unit")
     create_budget(store, company_id, "FY26 Marketing & Travel", "2026-04-01", "2027-03-31", [{"target_type": "GROUP", "target_name": "Indirect Expenses", "amount": 250000}])
-    create_cheque_book(store, company_id, "HDFC Bank Current A/c", 100501, 100510, "HDFC Current Series")
+    if not existing_chq:
+        create_cheque_book(store, company_id, "HDFC Bank Current A/c", 100501, 100510, "HDFC Current Series")
     upsert_employee(store, company_id, {"emp_code": "EMP001", "full_name": "Rameshbhai Solanki", "department": "Production", "designation": "Master Weaver", "basic_pay": 14000, "hra": 3000, "conveyance": 1500, "pf_applicable": True, "esi_applicable": True})
     upsert_employee(store, company_id, {"emp_code": "EMP002", "full_name": "Priyaiben Desai", "department": "Accounts", "designation": "Senior Accountant", "basic_pay": 28000, "hra": 8000, "conveyance": 2000, "pf_applicable": True, "esi_applicable": False, "tds_monthly": 1500})
     pay_run = compute_and_run_payroll(store, company_id, date.today().strftime("%Y-%m"), actor="seed")
