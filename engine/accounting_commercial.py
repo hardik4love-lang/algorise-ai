@@ -1264,22 +1264,23 @@ def submit_payment_utr(
         updated = dict(conn.execute("SELECT * FROM books_orders WHERE order_id = ?", (order_id,)).fetchone())
 
     try:
-        cfg = get_settings()
-        tg = AlgoriseTelegramService(token=(os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token or None))
-        chat_id = (os.getenv("TELEGRAM_CHAT_ID") or cfg.telegram_chat_id or "").strip()
-        if tg.configured and chat_id:
-            tg.send_message(
-                chat_id,
-                (
-                    "💰 <b>BooksOS UTR Received!</b>\n"
-                    f"Order: <code>{html.escape(order_id)}</code>\n"
-                    f"Business: {html.escape(str(updated['business_name']))} ({html.escape(str(updated.get('gstin') or 'Unregistered'))})\n"
-                    f"Email: {html.escape(str(updated['email']))} | Phone: {html.escape(str(updated.get('phone') or '-'))}\n"
-                    f"Plan: {html.escape(str(updated['plan_tier']))} (₹{html.escape(str(updated['amount_inr']))})\n"
-                    f"UTR: <code>{html.escape(clean_utr)}</code>\n"
-                    "Activate via: /algorise-accounting/billing-admin.html"
-                ),
-            )
+        if not os.getenv("PYTEST_CURRENT_TEST") or os.getenv("ALLOW_TELEGRAM_IN_TESTS") == "1":
+            cfg = get_settings()
+            tg = AlgoriseTelegramService(token=(os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token or None))
+            chat_id = (os.getenv("TELEGRAM_CHAT_ID") or cfg.telegram_chat_id or "").strip()
+            if tg.configured and chat_id:
+                tg.send_message(
+                    chat_id,
+                    (
+                        "💰 <b>BooksOS UTR Received!</b>\n"
+                        f"Order: <code>{html.escape(order_id)}</code>\n"
+                        f"Business: {html.escape(str(updated['business_name']))} ({html.escape(str(updated.get('gstin') or 'Unregistered'))})\n"
+                        f"Email: {html.escape(str(updated['email']))} | Phone: {html.escape(str(updated.get('phone') or '-'))}\n"
+                        f"Plan: {html.escape(str(updated['plan_tier']))} (₹{html.escape(str(updated['amount_inr']))})\n"
+                        f"UTR: <code>{html.escape(clean_utr)}</code>\n"
+                        "Activate via: /algorise-accounting/billing-admin.html"
+                    ),
+                )
     except Exception:
         pass
 
