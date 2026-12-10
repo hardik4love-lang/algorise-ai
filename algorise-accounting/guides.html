@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Algorise BooksOS User Guides — English | हिन्दी | ગુજરાતી</title>
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261204" />
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif; background: #F8FAFC; color: #0F172A; line-height: 1.65; }
+    .page-shell { max-width: 960px; margin: 0 auto; padding: 22px 16px 64px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    .tablist { display: flex; overflow-x: auto; border-bottom: 2px solid #E2E8F0; gap: 6px; margin-bottom: 18px; }
+    .tablist button[role="tab"] { position: relative; background: none; border: none; padding: 11px 18px; font-size: 14px; font-weight: 700; color: #475569; cursor: pointer; flex: none; }
+    .tablist button[aria-selected="true"] { color: #1D4ED8; }
+    .tablist button[aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -2px; border-block-end: 3px solid #1D4ED8; }
+    .tablist button:focus-visible { outline: 3px solid #2563EB; outline-offset: -2px; }
+    .guide-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+    .guide-card h2 { margin: 8px 0 6px; font-size: 17px; color: #0F172A; border-bottom: 1px solid #F1F5F9; padding-bottom: 6px; }
+    .guide-card table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+    .guide-card th, .guide-card td { border: 1px solid #CBD5E1; padding: 8px 10px; text-align: left; }
+    .guide-card th { background: #F1F5F9; }
+    code { background: #F1F5F9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+    .action-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; text-decoration: none; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .action-btn-primary { background: #2563EB; color: #FFFFFF; border-color: #2563EB; }
+    @media print { .no-print { display: none !important; } .guide-card { border: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar no-print">
+      <div>
+        <h1 style="margin:0;font-size:20px;">Algorise BooksOS — Operating Guides</h1>
+        <p style="margin:2px 0 0;font-size:12.5px;color:#475569;">Choose your preferred language below. Click Print / Save PDF to keep a copy at your shop counter.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/algorise-accounting/download.html" class="action-btn">Offline App &amp; Demo Video</a>
+        <button type="button" onclick="window.print()" class="action-btn">Print / Save PDF</button>
+        <a href="/algorise-accounting/" class="action-btn action-btn-primary">Open BooksOS App</a>
+      </div>
+    </header>
+
+    <div class="tablist no-print" role="tablist" aria-label="Guide Language">
+      <button type="button" role="tab" id="tab-en" aria-selected="true" onclick="selectGuide('en')">English Guide</button>
+      <button type="button" role="tab" id="tab-hi" aria-selected="false" onclick="selectGuide('hi')">हिंदी गाइड (Hindi)</button>
+      <button type="button" role="tab" id="tab-gu" aria-selected="false" onclick="selectGuide('gu')">ગુજરાતી ગાઈડ (Gujarati)</button>
+    </div>
+
+    <!-- ENGLISH PANEL -->
+    <section id="panel-en" role="tabpanel" aria-labelledby="tab-en">
+      <div class="guide-card">
+        <div>
+          <span style="font-size:11.5px;font-weight:700;color:#1D4ED8;text-transform:uppercase;">English Manual</span>
+          <h2 style="margin-top:4px;font-size:21px;border:none;">Algorise BooksOS — Step-by-Step User Guide</h2>
+        </div>
+
+        <div>
+          <h2>1. Install &amp; Run Offline Safely (Non-C: Drive Protection)</h2>
+          <table>
+            <thead><tr><th>Mode</th><th>Best For</th><th>Offline Support</th><th>Storage Safety</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Windows Desktop App</strong></td><td>Shop billing PC / laptop</td><td>100% offline after initial setup</td><td><code>D:\AlgoriseBooksOS</code> + rolling backups + optional Cloud Mirror</td></tr>
+              <tr><td><strong>Browser / Phone PWA</strong></td><td>Owner phone, tablet &amp; branches</td><td>Queues new entries offline in IndexedDB</td><td>Cloud Postgres + auto-sync when internet returns</td></tr>
+            </tbody>
+          </table>
+          <ol>
+            <li>Open <a href="/algorise-accounting/download.html">Download Offline App &amp; Video</a> and click <strong>Download Windows Offline Bundle (.zip)</strong>.</li>
+            <li>Extract the ZIP (for example into <code>D:\BooksOS_App</code>) and double-click <code>Setup_Offline_Desktop.bat</code> once. It installs local dependencies, creates your data vault on <code>D:\AlgoriseBooksOS</code> (outside <code>C:</code>), and adds an <strong>Algorise BooksOS</strong> shortcut on your Desktop.</li>
+            <li>From next time, double-click <strong>Algorise BooksOS</strong> on Desktop — it runs with or without internet, and the top bar shows <strong>✓ D: Protected</strong>.</li>
+            <li>For Mobile/Chrome PWA: open BooksOS while online -> click <strong>Install App</strong> -> sign in once -> it continues creating invoices cleanly even if internet disconnects (<code>Offline · N Queued</code> -> syncs automatically when online).</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>2. Practice Safely or Start Your 7-Day Free Trial</h2>
+          <ol>
+            <li>Click <strong>Account</strong> (top-right) -> click <strong>Explore Interactive Sample Company →</strong> to practice, or fill <strong>Start 7-Day Free Trial</strong> for real GST books (up to 25 vouchers free for 7 days).</li>
+            <li>Click <strong>Seed Sample</strong> in the top bar anytime inside Sample Mode to populate realistic Textile items, BOMs, invoices, BRS, and payroll.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>3. Fast Daily Billing: Barcode POS, A4 Invoice &amp; 80mm Slip</h2>
+          <ol>
+            <li><strong>Add Stock Items (Key <code>K</code>):</strong> Enter Item Name, <strong>Barcode / SKU</strong>, HSN Code, Unit (<code>Kg</code> / <code>Nos</code> / <code>Mtr</code>), GST %, Selling Rate -> <strong>Save Stock Item</strong>.</li>
+            <li><strong>Create Bill (Key <code>F8</code>):</strong> Click <strong>+ New Invoice</strong> -> choose <strong>Item Invoice</strong> -> select Customer -> scan or type in <strong>POS Barcode / SKU Scan</strong> and press Enter / <strong>+ Quick Add</strong>.</li>
+            <li>Click <strong>Save &amp; Print Tax Invoice</strong> -> A4 Tax Invoice PDF opens with automatic CGST/SGST or IGST and UPI QR. Click <strong>Thermal 80mm POS</strong> to switch to counter thermal receipt. <em>Works offline too!</em></li>
+            <li><strong>1-Line Quick Entry:</strong> Type <code>Sold 40000 to Arvind Fab 5% GST</code> on the Dashboard bar -> click <strong>Draft Voucher</strong> -> <strong>Post Voucher</strong>.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>4. Import Tally XML, Vyapar, Zoho or Excel</h2>
+          <p>Go to <strong>Import &amp; Backups (Key <code>B</code>)</strong> -> <strong>Import Data</strong> -> upload <code>.xml</code> (Tally Masters/DayBook), <code>.xlsx</code>, or <code>.csv</code> -> click <strong>Preview</strong> -> <strong>Commit</strong>.</p>
+        </div>
+
+        <div>
+          <h2>5. 0% Data Loss Setup: Local Checkpoints, Cloud Mirror &amp; Encrypted Vault</h2>
+          <ul>
+            <li><strong>Instant D: Drive Checkpoint:</strong> Under <strong>Import &amp; Backups (<code>B</code>)</strong>, click <strong>Save Local Hot Checkpoint</strong> anytime (keeps the latest 10 verified snapshots in <code>rolling_backups</code>).</li>
+            <li><strong>Desktop &lt;-&gt; Cloud Auto-Mirror (Starter ₹2,499/yr+):</strong> Enter your Cloud Email + PIN -> click <strong>Link Cloud Account</strong> -> tick <strong>Auto-sync Desktop books to Cloud whenever internet is online</strong>.</li>
+            <li><strong>Zero-Knowledge <code>.algobook</code> / Gmail / Google Drive:</strong> Type your secret passphrase (min 6 chars) -> click <strong>Download Encrypted File</strong> or send straight to Gmail / Drive.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2>6. Essential Keyboard Shortcuts</h2>
+          <table>
+            <thead><tr><th>Key</th><th>Action</th><th>Key</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr><td><code>F3</code></td><td>Switch / Add GSTIN Company</td><td><code>Alt + C</code></td><td>New Ledger Account</td></tr>
+              <tr><td><code>F4</code>–<code>F9</code></td><td>Contra, Payment, Receipt, Journal, Sales, Purchase</td><td><code>Alt + G</code></td><td>Quick Jump / Search</td></tr>
+              <tr><td><code>Alt + F2</code></td><td>Period Date Filter</td><td><code>Ctrl + L</code></td><td>PIN Privacy Lock Screen</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- HINDI PANEL -->
+    <section id="panel-hi" role="tabpanel" aria-labelledby="tab-hi" hidden="until-found">
+      <div class="guide-card">
+        <div>
+          <span style="font-size:11.5px;font-weight:700;color:#1D4ED8;">हिंदी गाइड (Hindi Manual)</span>
+          <h2 style="margin-top:4px;font-size:21px;border:none;">Algorise BooksOS — आसान हिंदी यूज़र गाइड</h2>
+        </div>
+
+        <div>
+          <h2>1. सुरक्षित ऑफलाइन ऐप इनस्टॉल करें (<code>D:</code> ड्राइव में, 0% डेटा लॉस)</h2>
+          <table>
+            <thead><tr><th>मोड</th><th>किसके लिए बेस्ट</th><th>ऑफलाइन सुविधा</th><th>डेटा कहाँ सेव होता है</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Windows डेस्कटॉप ऐप</strong></td><td>दुकान / ऑफिस का PC</td><td>100% ऑफलाइन चलता है</td><td>सुरक्षित <code>D:\AlgoriseBooksOS</code> + ऑटो बैकअप + क्लाउड मिरर</td></tr>
+              <tr><td><strong>मोबाइल / ब्राउज़र PWA</strong></td><td>मालिक का फोन और ब्रांच</td><td>बिना नेट बिलिंग सेव (IndexedDB)</td><td>नेट आते ही ऑटो क्लाउड सिंक</td></tr>
+            </tbody>
+          </table>
+          <ol>
+            <li><a href="/algorise-accounting/download.html">ऑफलाइन ऐप डाउनलोड पेज</a> से <strong>Download Windows Offline Bundle (.zip)</strong> डाउनलोड करें।</li>
+            <li>फाइल को Extract करके <code>Setup_Offline_Desktop.bat</code> पर डबल-क्लिक करें। यह डेटा को <code>C:</code> से बचाकर <code>D:\AlgoriseBooksOS</code> में सेट करेगा और Desktop पर <strong>Algorise BooksOS</strong> आइकॉन बना देगा।</li>
+            <li>अब बिना इंटरनेट के भी बस Desktop आइकॉन पर क्लिक करें — ऊपर हरा निशान <strong>✓ D: Protected</strong> दिखेगा।</li>
+            <li>मोबाइल/Chrome में: नेट चालू रखते हुए <strong>Install App</strong> दबाकर एक बार Sign In करें — फिर ऑफलाइन में भी बिल बनेंगे और नेट आते ही ऑटो सिंक होंगे।</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>2. नया खाता खोलें या सैंपल में प्रैक्टिस करें</h2>
+          <ol>
+            <li>ऊपर <strong>Account</strong> दबाएं -> सीखने के लिए <strong>Explore Interactive Sample Company →</strong> चुनें या असली बिज़नेस के लिए <strong>Start 7-Day Free Trial</strong> भरें।</li>
+            <li>सैंपल में रेडीमेड आइटम व बिल भरने के लिए ऊपर <strong>Seed Sample</strong> बटन दबाएं।</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>3. रोज़ाना बिल बनाना: बारकोड POS, A4 PDF और 80mm थर्मल पर्ची</h2>
+          <ol>
+            <li><strong>आइटम जोड़ें (<code>K</code> दबाएं):</strong> आइटम का नाम, <strong>Barcode / SKU</strong>, HSN, यूनिट, GST % और रेट भरकर <strong>Save Stock Item</strong> करें।</li>
+            <li><strong>बिल बनाएं (<code>F8</code> दबाएं):</strong> <strong>+ New Invoice</strong> -> <strong>Item Invoice</strong> -> ग्राहक चुनें -> <strong>POS Barcode / SKU Scan</strong> में स्कैन/टाइप करके <strong>Enter</strong> या <strong>+ Quick Add</strong> दबाएं।</li>
+            <li><strong>Save &amp; Print Tax Invoice</strong> दबाएं -> तुरंत A4 बिल (UPI QR के साथ) और <strong>Thermal 80mm POS</strong> छोटी पर्ची तैयार है! <em>(ऑफलाइन में भी तुरंत प्रिंट होता है।)</em></li>
+            <li><strong>1-लाइन एंट्री:</strong> डैशबोर्ड पर <code>Sold 40000 to Arvind Fab 5% GST</code> लिखकर <strong>Draft Voucher</strong> दबाएं — डेबिट/क्रेडिट और GST अपने-आप बन जाएगा।</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>4. Tally, Vyapar, Zoho या Excel डेटा 1 मिनट में लाएं</h2>
+          <p><strong>Import &amp; Backups (<code>B</code>)</strong> -> <strong>Import Data</strong> खोलें -> <code>.xml</code>, <code>.xlsx</code> या <code>.csv</code> अपलोड करें -> <strong>Preview</strong> देखकर <strong>Commit</strong> करें।</p>
+        </div>
+
+        <div>
+          <h2>5. 0% डेटा लॉस सुरक्षा: लोकल चेकपॉइंट, क्लाउड मिरर और Gmail/Drive</h2>
+          <ul>
+            <li><strong>तुरंत लोकल चेकपॉइंट:</strong> <strong>Import &amp; Backups (<code>B</code>)</strong> में <strong>Save Local Hot Checkpoint</strong> दबाकर <code>rolling_backups</code> में तुरंत बैकअप सेव करें।</li>
+            <li><strong>Desktop &lt;-&gt; Cloud Auto-Mirror (Starter ₹2,499/साल से):</strong> अपना Cloud ईमेल व PIN डालकर <strong>Link Cloud Account</strong> करें और ऑटो-सिंक चालू करें — नेट आते ही सारा ऑफलाइन डेटा क्लाउड में सेव रहेगा।</li>
+            <li><strong>एन्क्रिप्टेड <code>.algobook</code> बैकअप:</strong> अपना गुप्त पासवर्ड डालकर फाइल डाउनलोड करें या सीधे अपनी Gmail / Google Drive पर भेजें।</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2>6. जरूरी कीबोर्ड शॉर्टकट</h2>
+          <table>
+            <thead><tr><th>की (Key)</th><th>काम</th><th>की (Key)</th><th>काम</th></tr></thead>
+            <tbody>
+              <tr><td><code>F3</code></td><td>कंपनी बदलें / जोड़ें</td><td><code>Alt + C</code></td><td>नया खाता (Ledger)</td></tr>
+              <tr><td><code>F4</code>–<code>F9</code></td><td>Contra, Payment, Receipt, Journal, Sales, Purchase</td><td><code>Alt + G</code></td><td>कहीं भी तुरंत सर्च</td></tr>
+              <tr><td><code>Alt + F2</code></td><td>तारीख पीरियड बदलें</td><td><code>Ctrl + L</code></td><td>PIN स्क्रीन लॉक</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUJARATI PANEL -->
+    <section id="panel-gu" role="tabpanel" aria-labelledby="tab-gu" hidden="until-found">
+      <div class="guide-card">
+        <div>
+          <span style="font-size:11.5px;font-weight:700;color:#1D4ED8;">ગુજરાતી ગાઈડ (Gujarati Manual)</span>
+          <h2 style="margin-top:4px;font-size:21px;border:none;">Algorise BooksOS — સરળ ગુજરાતી યુઝર ગાઈડ</h2>
+        </div>
+
+        <div>
+          <h2>1. સુરક્ષિત ઓફલાઈન એપ ઇન્સ્ટોલ કરો (<code>D:</code> ડ્રાઇવમાં, 0% ડેટા લોસ)</h2>
+          <table>
+            <thead><tr><th>મોડ</th><th>કોના માટે બેસ્ટ</th><th>ઓફલાઈન સપોર્ટ</th><th>ડેટા સુરક્ષા</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Windows ડેસ્કટોપ એપ</strong></td><td>દુકાન / ઓફિસનું કોમ્પ્યુટર</td><td>100% ઓફલાઈન ચાલે</td><td>સુરક્ષિત <code>D:\AlgoriseBooksOS</code> + ઓટો બેકઅપ + ક્લાઉડ મિરર</td></tr>
+              <tr><td><strong>મોબાઈલ / બ્રાઉઝર PWA</strong></td><td>શેઠનો ફોન અને અન્ય બ્રાન્ચ</td><td>નેટ વગર બિલ સેવ (IndexedDB)</td><td>નેટ આવે એટલે ઓટો ક્લાઉડ સિંક</td></tr>
+            </tbody>
+          </table>
+          <ol>
+            <li><a href="/algorise-accounting/download.html">ઓફલાઈન એપ ડાઉનલોડ પેજ</a> પરથી <strong>Download Windows Offline Bundle (.zip)</strong> ડાઉનલોડ કરો.</li>
+            <li>ફાઇલ Extract કરી એકવાર <code>Setup_Offline_Desktop.bat</code> પર ડબલ-ક્લિક કરો. તે ડેટાને <code>C:</code> થી બચાવી <code>D:\AlgoriseBooksOS</code> માં રાખશે અને Desktop પર <strong>Algorise BooksOS</strong> શોર્ટકટ બનાવશે.</li>
+            <li>પછી દરરોજ ઇન્ટરનેટ વગર પણ Desktop આઇકોનથી ચાલુ કરો — ઉપર લીલું બેજ <strong>✓ D: Protected</strong> દેખાશે.</li>
+            <li>મોબાઈલ/Chrome માં: નેટ ચાલુ રાખી <strong>Install App</strong> દબાવી એકવાર Sign In કરો — ત્યારબાદ ઓફલાઈન બિલ પણ બનશે અને નેટ આવતા જ ઓટો સિંક થશે.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>2. નવું એકાઉન્ટ શરૂ કરો અથવા સેમ્પલમાં પ્રેક્ટિસ કરો</h2>
+          <ol>
+            <li>ઉપર <strong>Account</strong> દબાવો -> શીખવા માટે <strong>Explore Interactive Sample Company →</strong> પસંદ કરો અથવા અસલી બિઝનેસ માટે <strong>Start 7-Day Free Trial</strong> ભરો.</li>
+            <li>સેમ્પલમાં તૈયાર સ્ટોક, GST બિલ અને બેંક એન્ટ્રી જોવા ઉપર <strong>Seed Sample</strong> બટન દબાવો.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>3. રોજિંદુ બિલિંગ: બારકોડ POS, A4 PDF અને 80mm થર્મલ સ્લિપ</h2>
+          <ol>
+            <li><strong>આઇટમ ઉમેરો (<code>K</code> દબાવો):</strong> માલનું નામ, <strong>Barcode / SKU</strong>, HSN, યુનિટ, GST % અને ભાવ નાખી <strong>Save Stock Item</strong> કરો.</li>
+            <li><strong>બિલ બનાવો (<code>F8</code> દબાવો):</strong> <strong>+ New Invoice</strong> -> <strong>Item Invoice</strong> -> ગ્રાહક પસંદ કરો -> <strong>POS Barcode / SKU Scan</strong> માં સ્કેન કે ટાઈપ કરી <strong>Enter</strong> / <strong>+ Quick Add</strong> દબાવો.</li>
+            <li><strong>Save &amp; Print Tax Invoice</strong> દબાવો -> તરત A4 બિલ (UPI QR સાથે) અને <strong>Thermal 80mm POS</strong> કાઉન્ટર સ્લિપ ખુલશે! <em>(ઓફલાઈન મોડમાં પણ પ્રિન્ટ થશે.)</em></li>
+            <li><strong>1-લાઈન એન્ટ્રી:</strong> ડેશબોર્ડ પર <code>Sold 40000 to Arvind Fab 5% GST</code> લખી <strong>Draft Voucher</strong> દબાવો — જમા/ઉધાર અને GST આપોઆપ ભરાઈ જશે.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2>4. Tally, Vyapar, Zoho કે Excel નો ડેટા 1 મિનિટમાં લાવો</h2>
+          <p><strong>Import &amp; Backups (<code>B</code>)</strong> -> <strong>Import Data</strong> ખોલો -> <code>.xml</code>, <code>.xlsx</code> કે <code>.csv</code> અપલોડ કરો -> <strong>Preview</strong> ચેક કરી <strong>Commit</strong> દબાવો.</p>
+        </div>
+
+        <div>
+          <h2>5. 0% ડેટા લોસ સુરક્ષા: લોકલ ચેકપોઇન્ટ, ક્લાઉડ મિરર અને Gmail/Drive</h2>
+          <ul>
+            <li><strong>તાત્કાલિક ચેકપોઇન્ટ:</strong> <strong>Import &amp; Backups (<code>B</code>)</strong> માં <strong>Save Local Hot Checkpoint</strong> દબાવી <code>rolling_backups</code> માં સુરક્ષિત બેકઅપ રાખો.</li>
+            <li><strong>Desktop &lt;-&gt; Cloud Auto-Mirror (Starter ₹2,499/વર્ષથી):</strong> તમારો Cloud ઈમેલ અને PIN નાખી <strong>Link Cloud Account</strong> કરો અને ઓટો-સિંક ટિક કરો — નેટ આવતા જ ડેટા ક્લાઉડમાં સેવ રહેશે.</li>
+            <li><strong>એન્ક્રિપ્ટેડ <code>.algobook</code> બેકઅપ:</strong> તમારો ગુપ્ત પાસવર્ડ નાખી ફાઇલ ડાઉનલોડ કરો અથવા સીધી Gmail / Google Drive પર મોકલો.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2>6. ખાસ કીબોર્ડ શોર્ટકટ્સ</h2>
+          <table>
+            <thead><tr><th>કી (Key)</th><th>કામ</th><th>કી (Key)</th><th>કામ</th></tr></thead>
+            <tbody>
+              <tr><td><code>F3</code></td><td>કંપની બદલો / નવી ઉમેરો</td><td><code>Alt + C</code></td><td>નવું ખાતું (Ledger) બનાવો</td></tr>
+              <tr><td><code>F4</code>–<code>F9</code></td><td>Contra, Payment, Receipt, Journal, Sales, Purchase</td><td><code>Alt + G</code></td><td>આખા એપમાં તરત સર્ચ કરો</td></tr>
+              <tr><td><code>Alt + F2</code></td><td>તારીખ પિરિયડ બદલો</td><td><code>Ctrl + L</code></td><td>PIN પ્રાઇવસી લોક</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const tabs = ["en", "hi", "gu"];
+    function selectGuide(lang) {
+      const target = tabs.includes(lang) ? lang : "en";
+      for (const code of tabs) {
+        const btn = document.getElementById("tab-" + code);
+        const panel = document.getElementById("panel-" + code);
+        const active = code === target;
+        if (btn) btn.setAttribute("aria-selected", String(active));
+        if (panel) {
+          if (active) panel.removeAttribute("hidden");
+          else panel.setAttribute("hidden", "until-found");
+        }
+      }
+      if (window.location.hash !== "#" + target) {
+        history.replaceState(null, "", "#" + target);
+      }
+    }
+    for (const code of tabs) {
+      const panel = document.getElementById("panel-" + code);
+      if (panel) panel.addEventListener("beforematch", () => selectGuide(code));
+    }
+    window.addEventListener("DOMContentLoaded", () => {
+      const hashLang = (window.location.hash || "").replace("#", "").toLowerCase();
+      if (tabs.includes(hashLang)) selectGuide(hashLang);
+    });
+  </script>
+  <script src="/config.js"></script>
+</body>
+</html>

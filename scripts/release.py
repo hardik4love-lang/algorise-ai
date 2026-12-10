@@ -42,6 +42,8 @@ SURFACES = [
     "realtor_sales_console.html", "admin.html", "cocopeat.html",
     "field_pitch.html", "hrms.html", "crm.html", "security.html", "api-docs.html",
     "algorise-accounting/index.html",
+    "algorise-accounting/download.html",
+    "algorise-accounting/guides.html",
     "algorise-accounting/ca-console.html",
     "algorise-accounting/billing-admin.html",
     "algorise-payroll/index.html", "algorise-payroll/location-logs.html",

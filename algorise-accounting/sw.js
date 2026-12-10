@@ -8,6 +8,8 @@ const CACHE_NAME = "booksos-shell-v20261210";
 const APP_SHELL_ASSETS = [
   "/algorise-accounting/",
   "/algorise-accounting/index.html",
+  "/algorise-accounting/download.html",
+  "/algorise-accounting/guides.html",
   "/algorise-accounting/booksos.css?v=20261204",
   "/algorise-accounting/app.js?v=20261210",
   "/algorise-accounting/offline-sync.js?v=20261210",

@@ -546,6 +546,37 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             assert "pushDesktopToCloudMirror" in app_js
             assert "Offline browser storage is unavailable or full" in off_js
             assert (ROOT / "Install_BooksOS_Other_Drive.bat").is_file()
+            assert (ROOT / "Setup_Offline_Desktop.bat").is_file()
+
+            # Verify Offline Download Bundle, Demo Video & EN/HI/GU Guides
+            import io
+            import zipfile
+
+            dl_html = client.get("/algorise-accounting/download.html")
+            assert dl_html.status_code == 200
+            assert "Algorise-BooksOS-Offline-Desktop.zip" in dl_html.text
+            assert "booksos-demo.mp4" in dl_html.text
+
+            g_html = client.get("/algorise-accounting/guides.html")
+            assert g_html.status_code == 200
+            assert "English Manual" in g_html.text
+            assert "हिंदी गाइड" in g_html.text
+            assert "ગુજરાતી ગાઈડ" in g_html.text
+
+            vid = client.get("/assets/media/booksos-demo.mp4")
+            assert vid.status_code == 200
+            assert len(vid.content) > 100_000
+
+            pkg = client.get("/algorise-accounting/downloads/Algorise-BooksOS-Offline-Desktop.zip")
+            assert pkg.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(pkg.content)) as zf:
+                names = set(zf.namelist())
+                assert "AlgoriseBooksOS/Setup_Offline_Desktop.bat" in names
+                assert "AlgoriseBooksOS/Install_BooksOS_Other_Drive.bat" in names
+                assert "AlgoriseBooksOS/booksos_desktop.py" in names
+                assert "AlgoriseBooksOS/engine/main.py" in names
+                assert "AlgoriseBooksOS/dist/algorise-accounting/index.html" in names
+                assert not any(n.endswith(".env") or n.endswith(".db") or ".sqlite" in n for n in names)
     finally:
         import engine.config as cfg_mod
         cfg_mod.get_settings.cache_clear()

@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -165,6 +166,8 @@ SURFACES = [
     "algorise-payroll/users.html",
     "algorise-payroll/warning.html",
     "algorise-accounting/index.html",
+    "algorise-accounting/download.html",
+    "algorise-accounting/guides.html",
     "algorise-accounting/booksos.css",
     "algorise-accounting/offline-sync.js",
     "algorise-accounting/app.js",
@@ -209,6 +212,65 @@ GENERATED = {
     "hrms/index.html": "hrms.html",
     "crm/index.html": "crm.html",
 }
+
+OFFLINE_ZIP_REL = "algorise-accounting/downloads/Algorise-BooksOS-Offline-Desktop.zip"
+GENERATED_ARCHIVES = {OFFLINE_ZIP_REL}
+
+
+def _zip_write_file(zf: zipfile.ZipFile, src: Path, arcname: str) -> None:
+    """Write a file deterministically into a zip archive with normalized permissions/date."""
+    zinfo = zipfile.ZipInfo(arcname, date_time=(2026, 12, 10, 0, 0, 0))
+    zinfo.compress_type = zipfile.ZIP_DEFLATED
+    zinfo.external_attr = 0o644 << 16
+    zf.writestr(zinfo, src.read_bytes())
+
+
+def build_offline_desktop_zip() -> str:
+    """Package lightweight, self-contained Offline Desktop BooksOS kit (<2 MB) into dist/."""
+    dest = DIST / OFFLINE_ZIP_REL
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    bundle_root = "AlgoriseBooksOS"
+    top_files = [
+        "Setup_Offline_Desktop.bat",
+        "Launch_BooksOS.bat",
+        "Install_BooksOS_Other_Drive.bat",
+        "Create_Desktop_Shortcut.bat",
+        "booksos_desktop.py",
+        "requirements.txt",
+        "scripts/gen_config.py",
+    ]
+    books_assets = {
+        "assets/logo.jpg",
+        "assets/icon-192.png",
+        "assets/icon-512.png",
+        "assets/algorise-shell.js",
+    }
+    tmp_zip = dest.with_suffix(".zip.tmp")
+    with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel in top_files:
+            p = ROOT / rel
+            if p.is_file():
+                _zip_write_file(zf, p, f"{bundle_root}/{rel}")
+        engine_dir = ROOT / "engine"
+        if engine_dir.is_dir():
+            for p in sorted(engine_dir.rglob("*")):
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(ROOT).as_posix()
+                if "__pycache__" in rel or rel.endswith(".pyc") or rel.startswith("engine/packages/"):
+                    continue
+                _zip_write_file(zf, p, f"{bundle_root}/{rel}")
+        # Include pre-built dist/ static runtime needed by offline engine/main.py cleanly
+        for p in sorted(DIST.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(DIST).as_posix()
+            if rel.startswith("algorise-accounting/downloads/") or rel.endswith(".zip"):
+                continue
+            if rel in {"app.css", "config.js"} or rel in books_assets or rel.startswith("algorise-accounting/"):
+                _zip_write_file(zf, p, f"{bundle_root}/dist/{rel}")
+    tmp_zip.replace(dest)
+    return OFFLINE_ZIP_REL
 
 
 def sync(verbose: bool = True) -> list[str]:
@@ -286,6 +348,7 @@ def sync(verbose: bool = True) -> list[str]:
         print(f"  gen_config failed:\n{cfg.stderr}")
         raise SystemExit(1)
     copied.append("config.js")
+    copied.append(build_offline_desktop_zip())
 
     if verbose:
         print(f"  built {len(copied)} entries into dist/")
@@ -308,6 +371,9 @@ def is_stale() -> list[str]:
         stale.append("config.js (missing; run gen_config.py)")
     if not (DIST / "app.css").exists() or (DIST / "app.css").stat().st_size < 1000:
         stale.append("app.css (missing or uncompiled in dist/)")
+    zip_path = DIST / OFFLINE_ZIP_REL
+    if not zip_path.exists() or zip_path.stat().st_size < 10_000:
+        stale.append(f"{OFFLINE_ZIP_REL} (missing or incomplete; run scripts/build.py)")
     return stale
 
 
@@ -319,7 +385,7 @@ def untracked_in_dist() -> list[str]:
     """
     expected = (
         set(SURFACES) | set(STATIC_FILES) | {"config.js", "app.css"} | set(STATIC_DIRS)
-        | set(GENERATED)
+        | set(GENERATED) | set(GENERATED_ARCHIVES)
     )
     found = []
     for p in DIST.rglob("*"):
