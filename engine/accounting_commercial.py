@@ -58,9 +58,9 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
         "ca_console": False,
         "badge": "7-Day Trial",
         "features": [
-            "1 Business GSTIN Workspace",
-            "Up to 25 Double-Entry & Item Invoices",
-            "A4 Tax Invoice Print + UPI QR",
+            "1 Business GSTIN Workspace (Offline + Web)",
+            "Non-C: Drive Rolling Backups + 25 Vouchers",
+            "A4 Tax Invoice PDF + 80mm POS + UPI QR",
             "Offline Encrypted .algobook Download",
         ],
     },
@@ -73,9 +73,9 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
         "ca_console": False,
         "badge": "₹2,499/yr per GSTIN",
         "features": [
-            "1 GSTIN · Unlimited Invoices & Vouchers",
-            "Stock & HSN Inventory + A4 Tax Invoice PDF",
-            "Zero-Knowledge Cloud E2EE Anywhere Sync",
+            "1 GSTIN · Unlimited Invoices & Offline POS",
+            "0-Data-Loss Cloud Mirror (Desktop <-> Cloud Auto-Sync)",
+            "Non-C: Drive Hot Checkpoints + E2EE Cloud Relay",
             "Own Gmail & Google Drive Automated Backup",
         ],
     },
@@ -88,7 +88,7 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
         "ca_console": False,
         "badge": "₹5,999/yr · Most Popular",
         "features": [
-            "Up to 3 GSTIN Companies / Branches",
+            "Up to 3 GSTIN Companies · 0-Loss Cloud Mirror",
             "AlgoBridge Tally Port 9000 Live Sync",
             "Fuzzy GSTR-2B / IMS & Sec 43B(h) Radar",
             "WhatsApp Khata Reminders + Gmail/Drive E2EE",
@@ -103,7 +103,7 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
         "ca_console": True,
         "badge": "₹14,999/yr · 25% Rev-Share",
         "features": [
-            "Up to 25 GSTIN Client Companies",
+            "Up to 25 GSTIN Client Companies · 0-Loss Cloud Mirror",
             "CA Super-Console (Schedule III & GSTR-9)",
             "Batch MCA Rule 11(g) Merkle Audit",
             "25% Lifetime Partner Rev-Share Dashboard",

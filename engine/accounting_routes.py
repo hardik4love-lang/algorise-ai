@@ -12,11 +12,15 @@ Security Policy:
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
+import os
 import re
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -51,7 +55,9 @@ from engine.accounting_vault import (
     HEADER_LEN,
     GmailVaultDispatcher,
     GoogleFreeVaultClient,
+    create_local_sqlite_checkpoint,
     export_company_snapshot,
+    inspect_local_storage_protection,
     list_backup_history,
     pull_encrypted_vault_blob,
     push_encrypted_vault_blob,
@@ -634,6 +640,57 @@ class VaultSnapshotRestoreRequest(BaseModel):
     actor: str = Field("vault_browser_restore", max_length=64)
 
 
+class CloudLoginRelayRequest(BaseModel):
+    cloud_api_base: Optional[str] = None
+    email: str = Field(..., min_length=3, max_length=160)
+    pin: str = Field(..., min_length=4, max_length=64)
+
+
+class CloudMirrorRelayRequest(BaseModel):
+    cloud_api_base: Optional[str] = None
+    cloud_company_id: str = Field(..., min_length=2, max_length=64)
+    cloud_api_key: str = Field(..., min_length=8, max_length=256)
+    actor: str = Field("desktop_cloud_mirror", max_length=64)
+
+
+DEFAULT_CLOUD_MIRROR_BASE = "https://algorise-ai-backend.onrender.com/api/v1"
+
+
+def _normalize_cloud_mirror_base(raw_base: Optional[str]) -> str:
+    """Validate target Cloud Mirror API URL against an explicit HTTPS allowlist (SSRF-safe)."""
+    candidate = (raw_base or DEFAULT_CLOUD_MIRROR_BASE).strip().rstrip("/")
+    parsed = urllib.parse.urlparse(candidate)
+    host = (parsed.hostname or "").lower()
+    settings = get_settings()
+    allowed_https = {
+        "algorise-ai-backend.onrender.com",
+        "algorise-ai.com",
+        "www.algorise-ai.com",
+        "algorise.ai",
+        "www.algorise.ai",
+    }
+    extra = os.getenv("ALGORISE_CLOUD_MIRROR_HOSTS", "")
+    for item in extra.split(","):
+        if item.strip():
+            allowed_https.add(item.strip().lower())
+
+    is_dev_loopback = (
+        settings.environment != "production"
+        and parsed.scheme in {"http", "https"}
+        and host in {"127.0.0.1", "localhost"}
+    )
+    if not (is_dev_loopback or (parsed.scheme == "https" and host in allowed_https)):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported Cloud Mirror host. Use official https://algorise-ai-backend.onrender.com/api/v1.",
+        )
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/api/v1"):
+        path = "/api/v1" if not path else f"{path}/api/v1"
+    netloc = parsed.netloc
+    return f"{parsed.scheme}://{netloc}{path}"
+
+
 class VaultSyncPushRequest(BaseModel):
     device_id: str = Field("web_client", max_length=64)
     envelope_b64: str = Field(..., min_length=32)
@@ -803,6 +860,179 @@ async def restore_decrypted_vault_snapshot(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid snapshot payload: {exc}") from exc
+
+
+@router.get("/system/storage-health")
+async def get_storage_protection_health():
+    """Report non-C: Windows drive protection and rolling SQLite backup status safely."""
+    settings = get_settings()
+    if settings.environment == "production":
+        return {
+            "mode": "cloud_managed",
+            "storage_drive": "CLOUD",
+            "system_drive": "C:",
+            "is_protected_non_c": True,
+            "cloud_replication": True,
+            "available_non_c_drives": [],
+            "rolling_backup_count": 0,
+            "latest_backup_at": "",
+            "wal_mode": True,
+        }
+    return {
+        "mode": "desktop_local",
+        "cloud_replication": False,
+        **inspect_local_storage_protection(accounting_store),
+    }
+
+
+@router.get("/companies/{company_id}/vault/snapshot")
+async def export_vault_snapshot_endpoint(
+    company_id: str,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Export deterministic full company ledger/stock/voucher snapshot for Cloud Mirror."""
+    cid = await _authorize_company(company_id, x_algorise_key)
+    try:
+        return export_company_snapshot(accounting_store, cid)
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/companies/{company_id}/vault/cloud-mirror")
+async def receive_cloud_mirror_snapshot(
+    company_id: str,
+    req: VaultSnapshotRestoreRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Receive an idempotent Cloud Mirror snapshot push (Premium Starter+ Zero-Loss Shield)."""
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    _enforce_entitlement(cid, "cloud_vault")
+    try:
+        res = restore_company_snapshot(accounting_store, cid, req.snapshot, actor=req.actor)
+        marker = json.dumps(
+            {
+                "restored_ledgers": res.get("restored_ledgers", 0),
+                "restored_vouchers": res.get("restored_vouchers", 0),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        record_backup_event(accounting_store, cid, "CLOUD_MIRROR_SYNC", req.actor, marker, "MIRRORED")
+        return {**res, "mirrored_at": datetime.now(timezone.utc).isoformat()}
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid cloud mirror payload: {exc}") from exc
+
+
+@router.post("/companies/{company_id}/vault/local-checkpoint")
+async def create_local_checkpoint_endpoint(
+    company_id: str,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Write an immediate SQLite hot-backup snapshot into the local rolling_backups folder."""
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    try:
+        return create_local_sqlite_checkpoint(accounting_store, cid)
+    except AccountingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/vault/relay-cloud-login")
+async def relay_desktop_cloud_login(req: CloudLoginRelayRequest):
+    """Sign in to the user's Algorise Cloud workspace from local Desktop mode without CORS friction."""
+    if get_settings().environment == "production":
+        raise HTTPException(status_code=403, detail="Desktop cloud relay is disabled on cloud hosts")
+    cloud_base = _normalize_cloud_mirror_base(req.cloud_api_base)
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                f"{cloud_base}/accounting/workspace/login",
+                json={"email": req.email, "pin": req.pin},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Cloud host unreachable: {exc}") from exc
+    try:
+        data = resp.json()
+    except ValueError:
+        data = {"detail": resp.text[:250]}
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=resp.status_code, detail=data.get("detail") or f"Cloud login failed ({resp.status_code})")
+    return {**data, "cloud_api_base": cloud_base}
+
+
+@router.post("/companies/{company_id}/vault/relay-cloud-mirror")
+async def relay_desktop_snapshot_to_cloud(
+    company_id: str,
+    req: CloudMirrorRelayRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Push local Desktop SQLite books idempotently up to the linked Cloud Mirror workspace."""
+    if get_settings().environment == "production":
+        raise HTTPException(status_code=403, detail="Desktop cloud relay is disabled on cloud hosts")
+    cid = await _authorize_company(company_id, x_algorise_key)
+    cloud_base = _normalize_cloud_mirror_base(req.cloud_api_base)
+    snap = export_company_snapshot(accounting_store, cid)
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{cloud_base}/accounting/companies/{urllib.parse.quote(req.cloud_company_id, safe='')}/vault/cloud-mirror",
+                headers={"X-Algorise-Key": req.cloud_api_key, "Content-Type": "application/json"},
+                json={"snapshot": snap, "actor": req.actor},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Cloud host unreachable: {exc}") from exc
+    try:
+        data = resp.json()
+    except ValueError:
+        data = {"detail": resp.text[:250]}
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=resp.status_code, detail=data.get("detail") or f"Cloud Mirror failed ({resp.status_code})")
+    try:
+        create_local_sqlite_checkpoint(accounting_store, cid)
+    except AccountingError:
+        pass
+    return {
+        "status": "MIRRORED_TO_CLOUD",
+        "local_company_id": cid,
+        "cloud_company_id": req.cloud_company_id,
+        "cloud_api_base": cloud_base,
+        **data,
+    }
+
+
+@router.post("/companies/{company_id}/vault/relay-cloud-pull")
+async def relay_pull_cloud_snapshot_to_desktop(
+    company_id: str,
+    req: CloudMirrorRelayRequest,
+    x_algorise_key: Optional[str] = Header(default=None),
+):
+    """Pull latest books from the linked Cloud Mirror workspace down into local Desktop SQLite."""
+    if get_settings().environment == "production":
+        raise HTTPException(status_code=403, detail="Desktop cloud relay is disabled on cloud hosts")
+    cid = await _authorize_company(company_id, x_algorise_key, write=True)
+    cloud_base = _normalize_cloud_mirror_base(req.cloud_api_base)
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(
+                f"{cloud_base}/accounting/companies/{urllib.parse.quote(req.cloud_company_id, safe='')}/vault/snapshot",
+                headers={"X-Algorise-Key": req.cloud_api_key},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Cloud host unreachable: {exc}") from exc
+    try:
+        snap = resp.json()
+    except ValueError:
+        snap = {"detail": resp.text[:250]}
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=resp.status_code, detail=snap.get("detail") or f"Cloud pull failed ({resp.status_code})")
+    restored = restore_company_snapshot(accounting_store, cid, snap, actor="cloud_mirror_pull")
+    return {
+        "status": "PULLED_FROM_CLOUD",
+        "local_company_id": cid,
+        "cloud_company_id": req.cloud_company_id,
+        "cloud_api_base": cloud_base,
+        **restored,
+    }
 
 
 @router.post("/companies/{company_id}/vault/sync-push")

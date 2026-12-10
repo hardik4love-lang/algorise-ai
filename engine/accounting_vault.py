@@ -18,16 +18,20 @@ Neither Algorise Cloud nor Gmail/Google Drive ever sees plaintext or the passphr
 from __future__ import annotations
 
 import base64
+from contextlib import closing
+import ctypes
 import gzip
 import hashlib
 import json
 import os
 import smtplib
+import sqlite3
 import struct
 import urllib.parse
 from datetime import datetime, timezone
 from decimal import Decimal
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -853,3 +857,98 @@ class GoogleFreeVaultClient:
             if resp.status_code >= 400:
                 raise AccountingError(f"Google Sheets sync failed ({resp.status_code}): {resp.text[:200]}")
             return {"status": "SYNCED_OPTIN_SHEETS", "spreadsheet_id": spreadsheet_id, "rows_written": len(summary_rows)}
+
+
+def detect_windows_non_c_fixed_drives() -> List[str]:
+    """Return available non-system fixed drives on Windows (e.g. ['D:', 'E:'])."""
+    if os.name != "nt":
+        return []
+    sys_drive = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\/")
+    drives: List[str] = []
+    get_drive_type = ctypes.windll.kernel32.GetDriveTypeW
+    for code in range(ord("A"), ord("Z") + 1):
+        letter = chr(code)
+        if f"{letter}:" == sys_drive:
+            continue
+        root = f"{letter}:\\"
+        try:
+            if get_drive_type(root) == 3 and os.path.isdir(root):
+                drives.append(f"{letter}:")
+        except OSError:
+            continue
+    return drives
+
+
+def resolve_vault_backup_dir(db_path: Path) -> Path:
+    """Resolve rolling SQLite hot-backup directory beside the storage root."""
+    acct_dir = Path(db_path).resolve().parent
+    if acct_dir.name == "accounting" and acct_dir.parent.name == "data":
+        return (acct_dir.parent.parent / "rolling_backups").resolve()
+    return (acct_dir / "rolling_backups").resolve()
+
+
+def inspect_local_storage_protection(store: AccountingStore) -> Dict[str, Any]:
+    """Inspect whether local SQLite DB sits on a non-C: protected Windows drive."""
+    db_path = Path(store.db_path).resolve()
+    drive = (db_path.drive or "").upper()
+    sys_drive = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\/")
+    backup_dir = resolve_vault_backup_dir(db_path)
+    baks = (
+        sorted(
+            list(backup_dir.glob("books_os_auto_*.sqlite.bak")) + list(backup_dir.glob("*_checkpoint_*.sqlite.bak")),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if backup_dir.is_dir()
+        else []
+    )
+    latest_iso = datetime.fromtimestamp(baks[0].stat().st_mtime, tz=timezone.utc).isoformat() if baks else ""
+    is_protected = bool(os.name == "nt" and drive and drive != sys_drive)
+    return {
+        "storage_drive": drive or str(db_path.anchor or "/"),
+        "system_drive": sys_drive if os.name == "nt" else "/",
+        "is_protected_non_c": is_protected,
+        "available_non_c_drives": detect_windows_non_c_fixed_drives(),
+        "rolling_backup_count": len(baks),
+        "latest_backup_at": latest_iso,
+        "wal_mode": True,
+    }
+
+
+def create_local_sqlite_checkpoint(
+    store: AccountingStore,
+    company_id: str,
+    keep: int = 10,
+) -> Dict[str, Any]:
+    """Write an immediate transaction-consistent SQLite hot backup into rolling_backups."""
+    db_path = Path(store.db_path).resolve()
+    if not db_path.is_file():
+        raise AccountingError("Local SQLite database file not found for local checkpoint")
+    backup_dir = resolve_vault_backup_dir(db_path)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+    safe_cid = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in company_id)[:40]
+    dest = backup_dir / f"{safe_cid}_checkpoint_{ts}.sqlite.bak"
+    with closing(sqlite3.connect(str(db_path), timeout=15.0)) as src, closing(sqlite3.connect(str(dest), timeout=15.0)) as dst:
+        src.backup(dst)
+    existing = sorted(
+        list(backup_dir.glob("*_checkpoint_*.sqlite.bak")) + list(backup_dir.glob("books_os_auto_*.sqlite.bak")),
+        key=lambda p: (p.stat().st_mtime, p.name),
+        reverse=True,
+    )
+    for stale in existing[max(1, int(keep)):]:
+        try:
+            stale.unlink(missing_ok=True)
+        except OSError:
+            pass
+    raw_bytes = dest.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    record_backup_event(store, company_id, "LOCAL_SQLITE_CHECKPOINT", dest.name, raw_bytes[:65536] or b"bak", "BACKUP_SAVED")
+    prot = inspect_local_storage_protection(store)
+    return {
+        "status": "BACKUP_SAVED",
+        "file_name": dest.name,
+        "size_bytes": len(raw_bytes),
+        "sha256": digest,
+        **prot,
+    }

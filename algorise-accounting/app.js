@@ -324,6 +324,8 @@
       }
       badge.textContent = session.mode === "tenant" ? "Synced" : "Sample Mode";
       renderAll();
+      refreshStorageProtectionUI();
+      window.autoPushCloudMirrorIfEnabled?.();
     } catch (err) {
       if (window.BooksOffline) {
         const snap = await window.BooksOffline.loadSnapshot(session.activeCompanyId);
@@ -438,7 +440,7 @@
       map[l.name] = { ledgerName: l.name, parentGroup: l.parentGroup, nature: l.nature || GROUP_NATURE[l.parentGroup] || "ASSET", dr: l.openingDrCr === "DR" ? l.openingPaise : 0, cr: l.openingDrCr === "CR" ? l.openingPaise : 0 };
     }
     for (const v of state.vouchers) {
-      if (v.status !== "POSTED" || v.isPdc) continue;
+      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc) continue;
       for (const e of v.entries) {
         if (!map[e.ledgerName]) map[e.ledgerName] = { ledgerName: e.ledgerName, parentGroup: "Indirect Expenses", nature: "EXPENSE", dr: 0, cr: 0 };
         if (e.drCr === "DR") map[e.ledgerName].dr += e.amountPaise; else map[e.ledgerName].cr += e.amountPaise;
@@ -543,8 +545,8 @@
             <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
             <td class="text-right action-col">
               <div style="display:inline-flex;gap:4px;align-items:center;">
-                ${!isQueued ? `<button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>` : '<span style="font-size:11px;color:var(--text-muted);">Pending Sync</span>'}
-                ${!isQueued && ["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-xs" title="Print 80mm Thermal POS Slip">POS</button>` : ""}
+                <button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>
+                ${["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-xs" title="Print 80mm Thermal POS Slip">POS</button>` : ""}
                 ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.openAlterModal('${safeId}')" class="btn btn-xs">Edit</button>` : ""}
                 ${!isQueued ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('INVOICE','${safeId}')" class="btn btn-xs">WA</button>` : ""}
                 ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.cancelVoucher('${safeId}')" class="btn btn-xs" style="color:var(--danger);">Cancel</button>` : ""}
@@ -592,11 +594,15 @@
       opening_value: Number(document.getElementById("stOpenQty").value || 0) * Number(document.getElementById("stBuyRate").value || 0),
     };
     try {
-      await apiFetch(`/accounting/companies/${state.company.id}/stock-items`, { method: "POST", body: JSON.stringify(payload) });
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/stock-items`, { method: "POST", body: JSON.stringify(payload) });
       document.getElementById("stName").value = "";
       if (document.getElementById("stBarcode")) document.getElementById("stBarcode").value = "";
-      showElMsg("stockFormFeedback", `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}${payload.barcode ? `, Barcode ${payload.barcode}` : ""}).`, false);
-      await window.syncWithBackend();
+      showElMsg("stockFormFeedback", res && res.queued_offline ? `Queued OFFLINE "${payload.name}" in IndexedDB — will auto-sync when online.` : `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}${payload.barcode ? `, Barcode ${payload.barcode}` : ""}).`, false);
+      if (!res || !res.queued_offline) {
+        await window.syncWithBackend();
+      } else if (window.BooksOffline && session && session.activeCompanyId) {
+        await window.BooksOffline.saveSnapshot(session.activeCompanyId, { boot: { company: state.company, license: state.license, groups: state.groups, ledgers: state.ledgers, stock_items: state.stockItems, vouchers: state.vouchers.filter((v) => v.status !== "QUEUED_OFFLINE"), einvoices: state.einvoices }, auditBlocks: state.auditBlocks });
+      }
     } catch (err) { showElMsg("stockFormFeedback", String(err.message || err), true); }
   };
 
@@ -708,6 +714,81 @@
     document.getElementById("ivTaxSummary").textContent = `Taxable: ${formatINR(taxableP)} · GST: ${formatINR(taxP)} · Total: ${formatINR(taxableP + taxP)}`;
   }
 
+  function generateNextVoucherNumber(vtype) {
+    const prefix = vtype === "SALES" ? ((state.license && state.license.invoice_prefix) || "INV/26-27/") : `${vtype.slice(0, 3)}/`;
+    let maxNum = 100;
+    for (const v of state.vouchers || []) {
+      const m = String(v.voucherNo || "").match(/(\d+)$/);
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isFinite(n) && n > maxNum && n < 9999999) maxNum = n;
+      }
+    }
+    return `${prefix}${Math.max(maxNum + 1, state.vouchers.length + 101)}`;
+  }
+
+  function buildLocalPrintablePayload(v) {
+    if (!v) return null;
+    const ledMap = Object.fromEntries((state.ledgers || []).map((l) => [l.name, l]));
+    const partyEntry = (v.entries || []).find((e) => ledMap[e.ledgerName] && ["Sundry Debtors", "Sundry Creditors"].includes(ledMap[e.ledgerName].parentGroup)) || (v.entries || [])[0] || {};
+    const partyName = v.partyName || partyEntry.ledgerName || "Customer";
+    const partyGstin = v.partyGstin || (ledMap[partyName] && ledMap[partyName].gstin) || "";
+    const totalPaise = (v.entries || []).filter((e) => e.drCr === "DR").reduce((a, e) => a + Number(e.amountPaise || 0), 0);
+    let items = Array.isArray(v.itemLines) && v.itemLines.length ? v.itemLines : null;
+    let totals = v.totals || null;
+    if (!items) {
+      let taxableP = 0; let cgstP = 0; let sgstP = 0; let igstP = 0;
+      for (const e of v.entries || []) {
+        const ln = String(e.ledgerName || "").toLowerCase();
+        const amt = Number(e.amountPaise || 0);
+        if (ln.includes("cgst")) cgstP += amt;
+        else if (ln.includes("sgst")) sgstP += amt;
+        else if (ln.includes("igst")) igstP += amt;
+        else if (ln.includes("sales") || ln.includes("purchase")) taxableP += amt;
+      }
+      if (taxableP === 0) taxableP = totalPaise;
+      const taxPct = taxableP > 0 ? (((cgstP + sgstP + igstP) * 100) / taxableP).toFixed(2) : "0.00";
+      items = [{
+        item_name: v.narration || `${v.voucherType} Supply`,
+        hsn_code: "5407",
+        qty: "1.00",
+        unit: "Lot",
+        rate: (taxableP / 100).toFixed(2),
+        taxable_value: (taxableP / 100).toFixed(2),
+        gst_rate: taxPct,
+        cgst: (cgstP / 100).toFixed(2),
+        sgst: (sgstP / 100).toFixed(2),
+        igst: (igstP / 100).toFixed(2),
+        line_total: (totalPaise / 100).toFixed(2),
+      }];
+      totals = {
+        taxable_value: (taxableP / 100).toFixed(2),
+        cgst: (cgstP / 100).toFixed(2),
+        sgst: (sgstP / 100).toFixed(2),
+        igst: (igstP / 100).toFixed(2),
+        grand_total: (totalPaise / 100).toFixed(2),
+        amount_in_words: `INR ${Math.round(totalPaise / 100).toLocaleString("en-IN")} Only (Offline Print)`,
+      };
+    } else if (!totals.amount_in_words) {
+      totals = { ...totals, amount_in_words: `INR ${Math.round(Number(totals.grand_total || 0)).toLocaleString("en-IN")} Only (Offline Print)` };
+    }
+    const upiVpa = state.company.upiVpa || "";
+    const upiUri = upiVpa ? `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent((state.company.name || "Merchant").slice(0, 35))}&am=${Number(totals.grand_total || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Inv ${v.voucherNo}`)}` : "";
+    const docTitles = { SALES: "TAX INVOICE", PURCHASE: "PURCHASE BILL", CREDIT_NOTE: "CREDIT NOTE (GST RETURN)", DEBIT_NOTE: "DEBIT NOTE" };
+    return {
+      document_title: docTitles[v.voucherType] || `${v.voucherType} VOUCHER`,
+      voucher_id: v.id,
+      voucher_no: v.voucherNo,
+      voucher_date: v.date,
+      seller: { name: state.company.name, gstin: state.company.gstin, state_code: state.company.stateCode, upi_vpa: upiVpa, bank_details: state.company.bankDetails || {} },
+      buyer: { name: partyName, gstin: partyGstin },
+      einvoice: null,
+      items,
+      totals,
+      upi_uri: upiUri,
+    };
+  }
+
   window.submitItemInvoiceForm = async function (event) {
     event.preventDefault();
     try {
@@ -723,14 +804,23 @@
           items: itemInvoiceDrafts,
         }),
       });
-      if (!res.queued_offline) await window.syncWithBackend();
+      if (!res.queued_offline) {
+        await window.syncWithBackend();
+      } else {
+        document.getElementById("ivNo").value = generateNextVoucherNumber(res.voucher_type || currentVoucherType);
+        resetItemInvoiceRows();
+      }
       const fb = document.getElementById("ivFeedback");
       fb.className = "notice notice-success";
       fb.classList.remove("hidden");
-      if (res.queued_offline) {
-        fb.textContent = `Saved OFFLINE ${res.voucher_type} ${res.voucher_no} (₹${res.total_amount}) — queued in IndexedDB and will auto-sync when online.`;
+      const statusLead = res.queued_offline
+        ? `Saved OFFLINE ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)}) — Queued for Cloud Sync`
+        : `Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})`;
+      fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>${statusLead}</span><div style="display:flex;gap:6px;"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">A4 Tax Invoice PDF</button><button type="button" onclick="openThermalReceiptById('${escapeHtml(res.voucher_id)}')" class="btn btn-sm">80mm Thermal POS</button></div></div>`;
+      if (res.queued_offline && res.localVoucher) {
+        const localDto = buildLocalPrintablePayload(res.localVoucher);
+        if (localDto) window.BooksPrint.openTaxInvoiceModal(localDto);
       } else {
-        fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})</span><div style="display:flex;gap:6px;"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">A4 Tax Invoice PDF</button><button type="button" onclick="openThermalReceiptById('${escapeHtml(res.voucher_id)}')" class="btn btn-sm">80mm Thermal POS</button></div></div>`;
         await window.openTaxInvoiceById(res.voucher_id);
       }
     } catch (err) { showElMsg("ivFeedback", String(err.message || err), true); }
@@ -767,9 +857,7 @@
       btn.className = btn.getAttribute("data-vtype") === vtype ? "vtype-btn btn btn-sm btn-primary" : "vtype-btn btn btn-sm";
     });
     document.getElementById("beginnerHintText").textContent = BEGINNER_HINTS[vtype] || BEGINNER_HINTS.JOURNAL;
-    const prefix = (state.license && state.license.invoice_prefix) || "INV/26-27/";
-    const nextNum = String(state.vouchers.length + 101);
-    const vNoDefault = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
+    const vNoDefault = generateNextVoucherNumber(vtype);
     document.getElementById("vchNo").value = vNoDefault;
     document.getElementById("ivNo").value = vtype === "SALES" ? `${prefix}${nextNum}` : `${vtype.slice(0, 3)}/${nextNum}`;
     document.getElementById("ivDate").value = isoToday();
@@ -933,13 +1021,29 @@
   };
 
   // Print & Party Khata
+  async function loadPrintableDtoWithOfflineFallback(voucherId) {
+    const cached = (state.vouchers || []).find((v) => v.id === voucherId);
+    if (cached && cached.status === "QUEUED_OFFLINE") {
+      return buildLocalPrintablePayload(cached);
+    }
+    try {
+      return await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`);
+    } catch (err) {
+      if (cached) return buildLocalPrintablePayload(cached);
+      throw err;
+    }
+  }
   window.openTaxInvoiceById = async function (voucherId) {
-    try { window.BooksPrint.openTaxInvoiceModal(await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`)); }
-    catch (err) { alert(String(err.message || err)); }
+    try {
+      const dto = await loadPrintableDtoWithOfflineFallback(voucherId);
+      if (dto) window.BooksPrint.openTaxInvoiceModal(dto);
+    } catch (err) { alert(String(err.message || err)); }
   };
   window.openThermalReceiptById = async function (voucherId) {
-    try { window.BooksPrint.openThermalReceiptModal(await apiFetch(`/accounting/companies/${state.company.id}/vouchers/${encodeURIComponent(voucherId)}/print`), 80); }
-    catch (err) { alert(String(err.message || err)); }
+    try {
+      const dto = await loadPrintableDtoWithOfflineFallback(voucherId);
+      if (dto) window.BooksPrint.openThermalReceiptModal(dto, 80);
+    } catch (err) { alert(String(err.message || err)); }
   };
 
   window.loadPartyStatementUI = async function () {
@@ -1242,6 +1346,169 @@
       showElMsg("vaultStatusBanner", "Google authorization tab opened.", false);
     } catch (err) { showElMsg("vaultStatusBanner", String(err.message || err), true); }
   };
+  const CLOUD_MIRROR_KEY = "algorise_booksos_cloud_mirror_v1";
+  let autoMirrorInFlight = false;
+
+  function loadCloudMirrorCfg() {
+    try { return JSON.parse(localStorage.getItem(CLOUD_MIRROR_KEY) || "null"); } catch (_e) { return null; }
+  }
+  function saveCloudMirrorCfg(cfg) {
+    try {
+      if (cfg) localStorage.setItem(CLOUD_MIRROR_KEY, JSON.stringify(cfg));
+      else localStorage.removeItem(CLOUD_MIRROR_KEY);
+    } catch (_e) {}
+  }
+
+  async function refreshStorageProtectionUI() {
+    const pill = document.getElementById("storageDriveBadge");
+    const summary = document.getElementById("storageProtectionSummary");
+    const cfg = loadCloudMirrorCfg();
+    const autoChk = document.getElementById("cloudMirrorAutoSync");
+    const hostEl = document.getElementById("cloudMirrorHost");
+    if (autoChk && cfg) autoChk.checked = Boolean(cfg.autoSync);
+    if (hostEl && cfg && cfg.cloudApiBase) hostEl.value = cfg.cloudApiBase;
+
+    try {
+      const h = await apiFetch("/accounting/system/storage-health");
+      if (pill) {
+        if (h.mode === "cloud_managed") {
+          pill.className = "badge badge-success";
+          pill.textContent = "Cloud Vault Active";
+          pill.title = "Cloud Postgres backed workspace + PWA offline outbox";
+        } else if (h.is_protected_non_c) {
+          pill.className = "badge badge-success";
+          pill.textContent = `✓ ${h.storage_drive} Protected`;
+          pill.title = `Desktop SQLite stored off C: drive (${h.rolling_backup_count || 0} rolling checkpoints)`;
+        } else {
+          pill.className = "badge badge-warning";
+          pill.textContent = `⚠ ${h.storage_drive || "C:"} OS Drive`;
+          pill.title = "Data is on OS C: drive. Run Install_BooksOS_Other_Drive.bat or link Cloud Mirror.";
+        }
+      }
+      if (summary) {
+        const bakTxt = `${h.rolling_backup_count || 0} rolling SQLite checkpoint(s)` + (h.latest_backup_at ? ` · Last: ${h.latest_backup_at.slice(0, 19).replace("T", " ")} UTC` : "");
+        const mirrorTxt = cfg && cfg.companyId ? ` · Linked Cloud: ${cfg.businessName || cfg.companyId}${cfg.lastMirroredAt ? ` (Synced ${cfg.lastMirroredAt.slice(11, 19)} UTC)` : ""}` : " · Cloud Mirror not linked yet";
+        summary.textContent = h.mode === "cloud_managed"
+          ? `Managed Cloud Postgres active${mirrorTxt}`
+          : `${h.is_protected_non_c ? `Protected Non-C: Drive (${h.storage_drive})` : `Warning: OS Drive (${h.storage_drive}) — move via Install_BooksOS_Other_Drive.bat`} · ${bakTxt}${mirrorTxt}`;
+      }
+    } catch (_e) {
+      if (pill) { pill.className = "badge badge-warning"; pill.textContent = "Offline Local"; }
+    }
+  }
+
+  window.createLocalCheckpointUI = async function () {
+    try {
+      const d = await apiFetch(`/accounting/companies/${state.company.id}/vault/local-checkpoint`, { method: "POST" });
+      showElMsg("cloudMirrorStatusBanner", `Saved hot SQLite checkpoint "${d.file_name}" on ${d.storage_drive} (${d.rolling_backup_count} backups kept).`, false);
+      refreshStorageProtectionUI();
+    } catch (err) {
+      showElMsg("cloudMirrorStatusBanner", String(err.message || err), true);
+    }
+  };
+
+  window.linkCloudMirrorAccount = async function (event) {
+    event.preventDefault();
+    const cloudApiBase = (document.getElementById("cloudMirrorHost")?.value || "").trim();
+    const email = (document.getElementById("cloudMirrorEmail")?.value || "").trim();
+    const pin = document.getElementById("cloudMirrorPin")?.value || "";
+    const autoSync = Boolean(document.getElementById("cloudMirrorAutoSync")?.checked);
+    try {
+      const data = await apiFetch("/accounting/vault/relay-cloud-login", {
+        method: "POST",
+        body: JSON.stringify({ cloud_api_base: cloudApiBase || null, email, pin }),
+      });
+      const active = data.active_company || (data.companies && data.companies[0]) || {};
+      const cfg = {
+        cloudApiBase: data.cloud_api_base || cloudApiBase,
+        companyId: active.company_id || "",
+        businessName: active.business_name || email,
+        apiKey: data.api_key,
+        autoSync,
+        lastMirroredAt: "",
+      };
+      saveCloudMirrorCfg(cfg);
+      if (document.getElementById("cloudMirrorPin")) document.getElementById("cloudMirrorPin").value = "";
+      showElMsg("cloudMirrorStatusBanner", `Linked Cloud Mirror workspace: ${cfg.businessName} (${cfg.companyId}). Ready to sync 0-loss backups.`, false);
+      refreshStorageProtectionUI();
+      if (autoSync) await window.pushDesktopToCloudMirror(true);
+    } catch (err) {
+      showElMsg("cloudMirrorStatusBanner", `Cloud link failed: ${err.message || err}`, true);
+    }
+  };
+
+  window.toggleCloudMirrorAutoSync = function () {
+    const cfg = loadCloudMirrorCfg();
+    const checked = Boolean(document.getElementById("cloudMirrorAutoSync")?.checked);
+    if (cfg) {
+      cfg.autoSync = checked;
+      saveCloudMirrorCfg(cfg);
+      refreshStorageProtectionUI();
+    }
+  };
+
+  window.pushDesktopToCloudMirror = async function (silent = false) {
+    const cfg = loadCloudMirrorCfg();
+    if (!cfg || !cfg.apiKey || !cfg.companyId) {
+      if (!silent) showElMsg("cloudMirrorStatusBanner", "Link your Cloud Workspace Email & PIN first above.", true);
+      return;
+    }
+    if (autoMirrorInFlight || navigator.onLine === false) return;
+    autoMirrorInFlight = true;
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/vault/relay-cloud-mirror`, {
+        method: "POST",
+        body: JSON.stringify({
+          cloud_api_base: cfg.cloudApiBase || null,
+          cloud_company_id: cfg.companyId,
+          cloud_api_key: cfg.apiKey,
+          actor: silent ? "desktop_auto_mirror" : "desktop_manual_mirror",
+        }),
+      });
+      cfg.lastMirroredAt = res.mirrored_at || new Date().toISOString();
+      saveCloudMirrorCfg(cfg);
+      if (!silent) {
+        showElMsg("cloudMirrorStatusBanner", `Cloud Mirror synced cleanly (${res.restored_ledgers} ledgers, ${res.restored_vouchers} new vouchers, TB Balanced: ${res.trial_balance_balanced}).`, false);
+      }
+      refreshStorageProtectionUI();
+    } catch (err) {
+      showElMsg("cloudMirrorStatusBanner", `Cloud Mirror sync: ${err.message || err}`, true);
+    } finally {
+      autoMirrorInFlight = false;
+    }
+  };
+
+  window.pullCloudMirrorToDesktop = async function () {
+    const cfg = loadCloudMirrorCfg();
+    if (!cfg || !cfg.apiKey || !cfg.companyId) {
+      showElMsg("cloudMirrorStatusBanner", "Link your Cloud Workspace Email & PIN first above.", true);
+      return;
+    }
+    try {
+      const res = await apiFetch(`/accounting/companies/${state.company.id}/vault/relay-cloud-pull`, {
+        method: "POST",
+        body: JSON.stringify({
+          cloud_api_base: cfg.cloudApiBase || null,
+          cloud_company_id: cfg.companyId,
+          cloud_api_key: cfg.apiKey,
+          actor: "desktop_pull",
+        }),
+      });
+      await window.syncWithBackend();
+      showElMsg("cloudMirrorStatusBanner", `Pulled from Cloud into local SQLite (${res.restored_ledgers} ledgers, ${res.restored_vouchers} new vouchers).`, false);
+    } catch (err) {
+      showElMsg("cloudMirrorStatusBanner", `Cloud Pull failed: ${err.message || err}`, true);
+    }
+  };
+
+  window.autoPushCloudMirrorIfEnabled = function () {
+    const cfg = loadCloudMirrorCfg();
+    if (!cfg || !cfg.autoSync || !cfg.apiKey || !cfg.companyId) return;
+    if (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") {
+      window.pushDesktopToCloudMirror(true);
+    }
+  };
+
   window.uploadToGoogleDriveVault = async function () {
     try {
       const env = await sealAlgobkBrowser({ schema: "algorise_booksos_v2", exported_at: new Date().toISOString(), state }, document.getElementById("vaultPassphrase").value);
@@ -1661,6 +1928,6 @@
     if (reqView && VIEW_TITLES[reqView]) window.switchView(reqView);
 
     if (session && session.activeCompanyId) await window.syncWithBackend();
-    else { renderAll(); window.openAuthModal(); }
+    else { renderAll(); refreshStorageProtectionUI(); window.openAuthModal(); }
   });
 })();

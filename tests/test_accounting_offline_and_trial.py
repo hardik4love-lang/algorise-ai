@@ -345,3 +345,202 @@ def test_launch_security_audit_hardening(tmp_path, monkeypatch):
     finally:
         os.environ.clear()
         os.environ.update(previous)
+
+
+def test_non_c_drive_protection_and_rolling_sqlite_backup(tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    acct_dir = tmp_path / "data" / "accounting"
+    store = AccountingStore(db_path=acct_dir / "books_os.db")
+    store.ensure_company("nonc_comp", "D-Drive Silks", gstin="24AABCA1234F1Z5")
+
+    baks = []
+    for _ in range(4):
+        p = booksos_desktop.create_rolling_sqlite_backup(acct_dir, keep=3)
+        assert p is not None and p.is_file()
+        baks.append(p)
+
+    bak_dir = booksos_desktop.resolve_rolling_backup_dir(acct_dir)
+    kept = list(bak_dir.glob("books_os_auto_*.sqlite.bak"))
+    assert len(kept) == 3
+    with closing(sqlite3.connect(str(kept[0]))) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+    info = booksos_desktop.inspect_storage_protection(acct_dir)
+    assert info["rolling_backup_count"] == 3
+    assert info["latest_backup_at"]
+
+    # Frozen build picks detected non-C: fixed drive cleanly when writable and no legacy C: DB exists
+    mock_non_c = tmp_path / "mock_d_drive"
+    monkeypatch.setattr(booksos_desktop.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(booksos_desktop, "detect_non_system_fixed_drives", lambda: [str(mock_non_c)])
+    monkeypatch.setattr(booksos_desktop, "_read_persisted_storage_root", lambda: None)
+    monkeypatch.delenv("ALGORISE_BOOKS_HOME", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "empty_localappdata"))
+    chosen = booksos_desktop.resolve_runtime_storage_root(None, prefer_non_c=True)
+    assert chosen.resolve() == (mock_non_c / "AlgoriseBooksOS").resolve()
+
+
+def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, monkeypatch):
+    from scripts.build import sync
+
+    sync(verbose=False)
+
+    import engine.accounting_routes as accounting_routes
+
+    store = AccountingStore(db_path=tmp_path / "mirror_api.db")
+    monkeypatch.setattr(accounting_routes, "accounting_store", store)
+    previous = dict(os.environ)
+    os.environ["ENVIRONMENT"] = "development"
+    os.environ["MIGRATE_ON_START"] = "false"
+    os.environ["REDIS_REQUIRED"] = "false"
+    os.environ["ENABLE_EMBEDDED_SCHEDULER"] = "false"
+
+    try:
+        from fastapi.testclient import TestClient
+        from engine.main import app
+
+        with TestClient(app) as client:
+            health = client.get("/api/v1/accounting/system/storage-health")
+            assert health.status_code == 200
+            hdata = health.json()
+            assert hdata["mode"] == "desktop_local"
+            assert hdata["wal_mode"] is True
+
+            # Verify production mode masks host paths cleanly
+            monkeypatch.setenv("ENVIRONMENT", "production")
+            import engine.config as cfg_mod
+            cfg_mod.get_settings.cache_clear()
+            prod_health = client.get("/api/v1/accounting/system/storage-health").json()
+            assert prod_health["mode"] == "cloud_managed"
+            assert prod_health["is_protected_non_c"] is True
+            monkeypatch.setenv("ENVIRONMENT", "development")
+            cfg_mod.get_settings.cache_clear()
+
+            # Register local Desktop workspace and destination Cloud workspace
+            local_reg = client.post(
+                "/api/v1/accounting/workspace/register",
+                json={
+                    "business_name": "Kakkad Desktop Store",
+                    "owner_name": "Hardik",
+                    "email": "desktop@kakkad.in",
+                    "pin": "1122",
+                    "gstin": "24AABCA1234F1Z5",
+                },
+            ).json()
+            l_cid = local_reg["active_company"]["company_id"]
+            l_hdr = {"X-Algorise-Key": local_reg["api_key"]}
+
+            cloud_reg = client.post(
+                "/api/v1/accounting/workspace/register",
+                json={
+                    "business_name": "Kakkad Cloud Mirror",
+                    "owner_name": "Hardik",
+                    "email": "cloud@kakkad.in",
+                    "pin": "3344",
+                    "gstin": "24AABCA1234F1Z5",
+                },
+            ).json()
+            c_cid = cloud_reg["active_company"]["company_id"]
+            c_hdr = {"X-Algorise-Key": cloud_reg["api_key"]}
+
+            # Create voucher in local workspace & local SQLite checkpoint
+            v_post = client.post(
+                f"/api/v1/accounting/companies/{l_cid}/vouchers",
+                headers=l_hdr,
+                json={
+                    "voucher_type": "JOURNAL",
+                    "voucher_no": "DSK-101",
+                    "voucher_date": "2026-12-10",
+                    "narration": "Offline Desktop Sale Sync Test",
+                    "entries": [
+                        {"ledger_name": "Cash", "dr_cr": "DR", "amount": 5000.0},
+                        {"ledger_name": "Sales GST", "dr_cr": "CR", "amount": 5000.0},
+                    ],
+                },
+            )
+            assert v_post.status_code == 200
+
+            chk = client.post(
+                f"/api/v1/accounting/companies/{l_cid}/vault/local-checkpoint",
+                headers=l_hdr,
+            )
+            assert chk.status_code == 200
+            assert chk.json()["status"] == "BACKUP_SAVED"
+            assert chk.json()["rolling_backup_count"] >= 1
+
+            snap_resp = client.get(
+                f"/api/v1/accounting/companies/{l_cid}/vault/snapshot",
+                headers=l_hdr,
+            )
+            assert snap_resp.status_code == 200
+            snap = snap_resp.json()
+
+            # Cloud Mirror enforces Starter+ entitlement (402 on Trial)
+            blocked_mirror = client.post(
+                f"/api/v1/accounting/companies/{c_cid}/vault/cloud-mirror",
+                headers=c_hdr,
+                json={"snapshot": snap, "actor": "test_trial_block"},
+            )
+            assert blocked_mirror.status_code == 402
+
+            # Upgrade Cloud workspace to STARTER -> mirror succeeds & stays idempotent
+            future_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
+            with store._connect() as conn:
+                conn.execute(
+                    "UPDATE books_accounts SET plan_tier='STARTER', license_status='PAID_ACTIVE', valid_until=? WHERE company_id=?",
+                    (future_iso, c_cid),
+                )
+
+            ok_mirror = client.post(
+                f"/api/v1/accounting/companies/{c_cid}/vault/cloud-mirror",
+                headers=c_hdr,
+                json={"snapshot": snap, "actor": "desktop_cloud_mirror"},
+            )
+            assert ok_mirror.status_code == 200
+            m_data = ok_mirror.json()
+            assert m_data["restored_vouchers"] >= 1
+            assert m_data["trial_balance_balanced"] is True
+
+            # Repeat push must be 100% idempotent (zero duplicate vouchers)
+            repeat_mirror = client.post(
+                f"/api/v1/accounting/companies/{c_cid}/vault/cloud-mirror",
+                headers=c_hdr,
+                json={"snapshot": snap, "actor": "desktop_cloud_mirror"},
+            )
+            assert repeat_mirror.status_code == 200
+            assert repeat_mirror.json()["restored_vouchers"] == 0
+            assert repeat_mirror.json()["skipped_duplicates"] >= 1
+
+            # SSRF defense on Cloud Mirror relay URL
+            ssrf = client.post(
+                f"/api/v1/accounting/companies/{l_cid}/vault/relay-cloud-mirror",
+                headers=l_hdr,
+                json={
+                    "cloud_api_base": "http://169.254.169.254/latest/meta-data",
+                    "cloud_company_id": c_cid,
+                    "cloud_api_key": cloud_reg["api_key"],
+                },
+            )
+            assert ssrf.status_code == 400
+
+            # Verify PWA cache bust + offline POS/invoice numbering + non-C installer script
+            sw_js = client.get("/algorise-accounting/sw.js").text
+            idx_html = client.get("/algorise-accounting/index.html").text
+            app_js = client.get("/algorise-accounting/app.js").text
+            off_js = client.get("/algorise-accounting/offline-sync.js").text
+            assert "booksos-shell-v20261210" in sw_js
+            assert "app.js?v=20261210" in idx_html
+            assert "offline-sync.js?v=20261210" in idx_html
+            assert "buildLocalPrintablePayload" in app_js
+            assert "generateNextVoucherNumber" in app_js
+            assert "pushDesktopToCloudMirror" in app_js
+            assert "Offline browser storage is unavailable or full" in off_js
+            assert (ROOT / "Install_BooksOS_Other_Drive.bat").is_file()
+    finally:
+        import engine.config as cfg_mod
+        cfg_mod.get_settings.cache_clear()
+        os.environ.clear()
+        os.environ.update(previous)

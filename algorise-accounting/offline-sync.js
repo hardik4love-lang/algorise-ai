@@ -104,17 +104,24 @@
   }
 
   async function putOutboxItem(item) {
+    let saved = false;
     try {
       const done = await idbTx(STORE_OUTBOX, "readwrite", (s) => s.put(item));
-      if (done) return;
+      if (done) saved = true;
     } catch (_err) {}
-    try {
-      const rows = await listOutbox();
-      const idx = rows.findIndex((r) => r.id === item.id);
-      if (idx >= 0) rows[idx] = item;
-      else rows.push(item);
-      localStorage.setItem(OUTBOX_FALLBACK_KEY, JSON.stringify(rows));
-    } catch (_err) {}
+    if (!saved) {
+      try {
+        const rows = await listOutbox();
+        const idx = rows.findIndex((r) => r.id === item.id);
+        if (idx >= 0) rows[idx] = item;
+        else rows.push(item);
+        localStorage.setItem(OUTBOX_FALLBACK_KEY, JSON.stringify(rows));
+        saved = true;
+      } catch (_err) {}
+    }
+    if (!saved) {
+      throw new Error("Offline browser storage is unavailable or full (exit Private/Incognito mode or connect to save safely).");
+    }
   }
 
   async function deleteOutboxItem(id) {
@@ -155,34 +162,97 @@
     return !blocked.some((b) => path.includes(b));
   }
 
-  function buildOptimisticResult(path, payload, queueId) {
+  function buildOptimisticResult(path, payload, queueId, coreState) {
     const today = new Date().toISOString().slice(0, 10);
     if (path.endsWith("/invoices/itemized")) {
       const items = Array.isArray(payload.items) ? payload.items : [];
-      let total = 0;
+      const compState = (coreState && coreState.company && coreState.company.stateCode) || "24";
+      let partyGstin = String(payload.party_gstin || "").trim().toUpperCase();
+      if (!partyGstin && coreState && Array.isArray(coreState.ledgers)) {
+        const matchedParty = coreState.ledgers.find((l) => l.name === payload.party_name);
+        if (matchedParty && matchedParty.gstin) partyGstin = matchedParty.gstin;
+      }
+      const partyState = String(payload.party_state_code || (partyGstin.length >= 2 ? partyGstin.slice(0, 2) : compState)).padStart(2, "0");
+      const isInter = partyState !== String(compState).padStart(2, "0");
+      let taxable = 0;
+      let cgst = 0;
+      let sgst = 0;
+      let igst = 0;
+      const itemLines = [];
       for (const it of items) {
-        const sub = Number(it.qty || 0) * Number(it.rate || 0);
-        total += sub + (sub * Number(it.gst_rate || 0)) / 100;
+        const qty = Number(it.qty || 0);
+        const rate = Number(it.rate || 0);
+        const gstRate = Number(it.gst_rate || 0);
+        const sub = qty * rate;
+        const tax = (sub * gstRate) / 100;
+        const c = isInter ? 0 : tax / 2;
+        const s = isInter ? 0 : tax - c;
+        const i = isInter ? tax : 0;
+        taxable += sub;
+        cgst += c;
+        sgst += s;
+        igst += i;
+        itemLines.push({
+          item_name: it.item_name || "Item",
+          hsn_code: it.hsn_code || "5407",
+          qty: qty.toFixed(2),
+          unit: it.unit || "Nos",
+          rate: rate.toFixed(2),
+          taxable_value: sub.toFixed(2),
+          gst_rate: gstRate.toFixed(2),
+          cgst: c.toFixed(2),
+          sgst: s.toFixed(2),
+          igst: i.toFixed(2),
+          line_total: (sub + tax).toFixed(2),
+        });
+      }
+      const total = taxable + cgst + sgst + igst;
+      const vType = payload.voucher_type || "SALES";
+      const isCreditParty = vType === "PURCHASE" || vType === "CREDIT_NOTE";
+      const baseLedger = vType === "PURCHASE" || vType === "DEBIT_NOTE" ? "Purchase GST" : "Sales GST";
+      const partySide = isCreditParty ? "CR" : "DR";
+      const baseSide = isCreditParty ? "DR" : "CR";
+      const isInputTax = vType === "PURCHASE" || vType === "DEBIT_NOTE";
+      const entries = [
+        { ledgerName: payload.party_name || "Customer", drCr: partySide, amountPaise: Math.round(total * 100), billRef: payload.voucher_no || "" },
+        { ledgerName: baseLedger, drCr: baseSide, amountPaise: Math.round(taxable * 100), billRef: "" },
+      ];
+      if (isInter && igst > 0) {
+        entries.push({ ledgerName: isInputTax ? "IGST Input" : "IGST Output", drCr: baseSide, amountPaise: Math.round(igst * 100), billRef: "" });
+      } else {
+        if (cgst > 0) entries.push({ ledgerName: isInputTax ? "CGST Input" : "CGST Output", drCr: baseSide, amountPaise: Math.round(cgst * 100), billRef: "" });
+        if (sgst > 0) entries.push({ ledgerName: isInputTax ? "SGST Input" : "SGST Output", drCr: baseSide, amountPaise: Math.round(sgst * 100), billRef: "" });
       }
       return {
         voucher_id: queueId,
-        voucher_type: payload.voucher_type || "SALES",
+        voucher_type: vType,
         voucher_no: payload.voucher_no || "OFFLINE-INV",
         total_amount: total.toFixed(2),
         queued_offline: true,
+        stockDeltas: itemLines.map((l) => ({
+          item_name: l.item_name,
+          deltaQty: (vType === "PURCHASE" || vType === "CREDIT_NOTE" ? 1 : -1) * Number(l.qty || 0),
+        })),
         localVoucher: {
           id: queueId,
           voucherNo: payload.voucher_no || "OFFLINE-INV",
-          voucherType: payload.voucher_type || "SALES",
+          voucherType: vType,
           date: payload.voucher_date || today,
           narration: `[QUEUED OFFLINE] ${payload.narration || payload.party_name || "Itemized Invoice"}`,
           status: "QUEUED_OFFLINE",
           isPdc: false,
           pdcDate: "",
-          entries: [
-            { ledgerName: payload.party_name || "Customer", drCr: "DR", amountPaise: Math.round(total * 100), billRef: payload.voucher_no || "" },
-            { ledgerName: "Sales GST", drCr: "CR", amountPaise: Math.round(total * 100), billRef: "" },
-          ],
+          partyName: payload.party_name || "Customer",
+          partyGstin,
+          itemLines,
+          totals: {
+            taxable_value: taxable.toFixed(2),
+            cgst: cgst.toFixed(2),
+            sgst: sgst.toFixed(2),
+            igst: igst.toFixed(2),
+            grand_total: total.toFixed(2),
+          },
+          entries,
         },
       };
     }
@@ -243,6 +313,17 @@
     return { queued_offline: true };
   }
 
+  function applyStockDeltas(st, deltas) {
+    if (!Array.isArray(deltas) || !Array.isArray(st.stockItems)) return;
+    for (const d of deltas) {
+      const it = st.stockItems.find((s) => String(s.name || "").toLowerCase() === String(d.item_name || "").toLowerCase());
+      if (it) {
+        const cur = Number(it.closing_qty ?? it.opening_qty ?? 0);
+        it.closing_qty = Number((cur + Number(d.deltaQty || 0)).toFixed(2));
+      }
+    }
+  }
+
   async function handleOfflineMutation(companyId, path, options) {
     if (!isOfflineQueueable(path, options)) return null;
     let payload = {};
@@ -265,7 +346,9 @@
       lastError: "",
     };
     await putOutboxItem(item);
-    const optimistic = buildOptimisticResult(path, payload, queueId);
+    const core = window.BooksCore;
+    const coreState = core && typeof core.getState === "function" ? core.getState() : null;
+    const optimistic = buildOptimisticResult(path, payload, queueId, coreState);
     applyOptimisticToCoreState(optimistic);
     await refreshStatusUi();
     return optimistic;
@@ -285,7 +368,12 @@
       }
     }
     if (optimistic.localStockItem && Array.isArray(st.stockItems)) {
-      st.stockItems.push(optimistic.localStockItem);
+      if (!st.stockItems.some((s) => s.name === optimistic.localStockItem.name)) {
+        st.stockItems.push(optimistic.localStockItem);
+      }
+    }
+    if (optimistic.stockDeltas) {
+      applyStockDeltas(st, optimistic.stockDeltas);
     }
     if (typeof core.renderAll === "function") core.renderAll();
   }
@@ -297,21 +385,22 @@
       if (r.companyId !== companyId) continue;
       try {
         const payload = JSON.parse(r.bodyJson);
-        const opt = buildOptimisticResult(r.path, payload, r.id);
-        if (opt.localVoucher && !st.vouchers.some((v) => v.id === r.id)) {
-          st.vouchers.unshift(opt.localVoucher);
-        }
+        const opt = buildOptimisticResult(r.path, payload, r.id, st);
         if (opt.localLedger && Array.isArray(st.ledgers) && !st.ledgers.some((l) => l.name === opt.localLedger.name)) {
           st.ledgers.push(opt.localLedger);
         }
         if (opt.localStockItem && Array.isArray(st.stockItems) && !st.stockItems.some((s) => s.name === opt.localStockItem.name)) {
           st.stockItems.push(opt.localStockItem);
         }
+        if (opt.localVoucher && !st.vouchers.some((v) => v.id === r.id)) {
+          st.vouchers.unshift(opt.localVoucher);
+          if (opt.stockDeltas) applyStockDeltas(st, opt.stockDeltas);
+        }
       } catch (_err) {}
     }
   }
 
-  async function flushOutbox() {
+  async function flushOutbox(forceRetry = false) {
     if (isFlushing) return { flushed: 0, remaining: 0, errors: 0 };
     if (navigator.onLine === false) {
       await refreshStatusUi();
@@ -336,7 +425,7 @@
 
     try {
       for (const item of items) {
-        if (item.lastError && item.attempts >= 3) {
+        if (!forceRetry && item.lastError && item.attempts >= 3) {
           errors += 1;
           continue;
         }
@@ -355,7 +444,7 @@
             flushed += 1;
           } else if (resp.status >= 400 && resp.status < 500) {
             const txt = await resp.text();
-            item.attempts = Number(item.attempts || 0) + 1;
+            item.attempts = forceRetry ? 1 : Number(item.attempts || 0) + 1;
             item.lastError = txt || `HTTP ${resp.status}`;
             await putOutboxItem(item);
             errors += 1;
@@ -372,10 +461,15 @@
 
     const remaining = (await listOutbox()).length;
     await refreshStatusUi();
-    if (flushed > 0 && core && typeof core.syncWithBackend === "function") {
-      try {
-        await core.syncWithBackend();
-      } catch (_e) {}
+    if (flushed > 0) {
+      if (core && typeof core.syncWithBackend === "function") {
+        try {
+          await core.syncWithBackend();
+        } catch (_e) {}
+      }
+      if (typeof window.autoPushCloudMirrorIfEnabled === "function") {
+        window.autoPushCloudMirrorIfEnabled();
+      }
     }
     return { flushed, remaining, errors };
   }
@@ -482,11 +576,25 @@
   }
 
   window.addEventListener("online", () => {
-    flushOutbox();
+    flushOutbox(true);
+    if (typeof window.autoPushCloudMirrorIfEnabled === "function") {
+      window.autoPushCloudMirrorIfEnabled();
+    }
   });
   window.addEventListener("offline", () => {
     refreshStatusUi();
   });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && navigator.onLine !== false) {
+      flushOutbox(false);
+    }
+  });
+  setInterval(() => {
+    if (navigator.onLine === false || isFlushing) return;
+    listOutbox().then((rows) => {
+      if (rows && rows.length > 0) flushOutbox(false);
+    });
+  }, 30000);
 
   document.addEventListener("DOMContentLoaded", () => {
     setupPwaInstallAndSw();
@@ -494,7 +602,7 @@
     const pill = document.getElementById("offlineStatusPill");
     if (pill) {
       pill.addEventListener("click", () => {
-        flushOutbox();
+        flushOutbox(true);
       });
     }
   });

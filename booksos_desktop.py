@@ -10,9 +10,13 @@ falling back cleanly to the default OS browser.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
+import ctypes
+from datetime import datetime, timezone
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -21,12 +25,13 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 
 APP_PATH = "/algorise-accounting/"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+DRIVE_FIXED = 3
 
 
 def resolve_app_root() -> Path:
@@ -36,31 +41,195 @@ def resolve_app_root() -> Path:
     return Path(__file__).resolve().parent
 
 
-def resolve_runtime_storage_root(custom_dir: Optional[str] = None) -> Path:
-    """Pick writable directory for accounting SQLite DB, backups, and Edge profile."""
+def detect_non_system_fixed_drives() -> list[str]:
+    """Return fixed local Windows drive roots excluding the OS system drive (e.g. D:\\)."""
+    if os.name != "nt":
+        return []
+    sys_drive = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\/")
+    drives: list[str] = []
+    get_drive_type = ctypes.windll.kernel32.GetDriveTypeW
+    for code in range(ord("A"), ord("Z") + 1):
+        letter = chr(code)
+        if f"{letter}:" == sys_drive:
+            continue
+        root = f"{letter}:\\"
+        try:
+            if get_drive_type(root) == DRIVE_FIXED and os.path.isdir(root):
+                drives.append(root)
+        except OSError:
+            continue
+    return drives
+
+
+def _is_dir_writable(path: Path) -> bool:
+    """Verify target directory can be created and written cleanly."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".booksos_write_probe_{os.getpid()}.tmp"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _read_persisted_storage_root() -> Optional[Path]:
+    """Read sticky custom non-C: storage path saved by the protected drive installer."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    candidates = [resolve_app_root() / "storage_root.txt"]
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    candidates.append(Path(local_app) / "AlgoriseBooksOS" / "storage_root.txt")
+    for cfg in candidates:
+        try:
+            if cfg.is_file():
+                raw = cfg.read_text(encoding="utf-8").strip()
+                if raw:
+                    p = Path(raw).expanduser().resolve()
+                    if _is_dir_writable(p):
+                        return p
+        except OSError:
+            continue
+    return None
+
+
+def resolve_runtime_storage_root(
+    custom_dir: Optional[str] = None,
+    prefer_non_c: bool = True,
+) -> Path:
+    """Pick writable directory for accounting SQLite DB, backups, and Edge profile.
+
+    Prioritizes explicit CLI/env overrides, persisted installer non-C: location, and
+    non-system fixed drives (e.g. D:\\AlgoriseBooksOS) over OS C: AppData when safe.
+    """
     if custom_dir:
         root = Path(custom_dir).expanduser().resolve()
-    elif os.environ.get("ALGORISE_BOOKS_HOME"):
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    if os.environ.get("ALGORISE_BOOKS_HOME"):
         root = Path(os.environ["ALGORISE_BOOKS_HOME"]).expanduser().resolve()
-    elif getattr(sys, "frozen", False):
-        local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        root = Path(local_app) / "AlgoriseBooksOS"
-    else:
-        root = Path(__file__).resolve().parent
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    persisted = _read_persisted_storage_root()
+    if persisted is not None:
+        return persisted
+
+    repo_root = Path(__file__).resolve().parent
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    legacy_c_root = Path(local_app) / "AlgoriseBooksOS"
+
+    if getattr(sys, "frozen", False):
+        if (legacy_c_root / "data" / "accounting" / "books_os.db").is_file():
+            legacy_c_root.mkdir(parents=True, exist_ok=True)
+            return legacy_c_root
+        if prefer_non_c and not os.environ.get("PYTEST_CURRENT_TEST"):
+            for drv in detect_non_system_fixed_drives():
+                candidate = Path(drv) / "AlgoriseBooksOS"
+                if _is_dir_writable(candidate):
+                    return candidate
+        legacy_c_root.mkdir(parents=True, exist_ok=True)
+        return legacy_c_root
+
+    if (repo_root / "data" / "accounting" / "books_os.db").is_file():
+        repo_root.mkdir(parents=True, exist_ok=True)
+        return repo_root
+
+    if prefer_non_c and not os.environ.get("PYTEST_CURRENT_TEST"):
+        for drv in detect_non_system_fixed_drives():
+            candidate = Path(drv) / "AlgoriseBooksOS"
+            if _is_dir_writable(candidate):
+                return candidate
+
+    repo_root.mkdir(parents=True, exist_ok=True)
+    return repo_root
 
 
-def configure_offline_environment(custom_data_dir: Optional[str] = None) -> dict[str, str]:
+def resolve_rolling_backup_dir(acct_dir: Path) -> Path:
+    """Resolve rolling SQLite hot-backup directory alongside the BooksOS storage root."""
+    resolved = acct_dir.resolve()
+    if resolved.name == "accounting" and resolved.parent.name == "data":
+        return (resolved.parent.parent / "rolling_backups").resolve()
+    return (resolved / "rolling_backups").resolve()
+
+
+def create_rolling_sqlite_backup(
+    acct_dir: Path,
+    backup_dir: Optional[Path] = None,
+    keep: int = 10,
+) -> Optional[Path]:
+    """Create a transaction-consistent SQLite hot backup via sqlite3.Connection.backup()."""
+    db_path = Path(acct_dir).resolve() / "books_os.db"
+    if not db_path.is_file() or db_path.stat().st_size == 0:
+        return None
+    target_dir = (backup_dir or resolve_rolling_backup_dir(acct_dir)).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+    dest = target_dir / f"books_os_auto_{ts}.sqlite.bak"
+    with closing(sqlite3.connect(str(db_path), timeout=15.0)) as src, closing(sqlite3.connect(str(dest), timeout=15.0)) as dst:
+        src.backup(dst)
+    existing = sorted(
+        target_dir.glob("books_os_auto_*.sqlite.bak"),
+        key=lambda p: (p.stat().st_mtime, p.name),
+        reverse=True,
+    )
+    for stale in existing[max(1, int(keep)):]:
+        try:
+            stale.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return dest
+
+
+def inspect_storage_protection(acct_dir: Path) -> dict[str, Any]:
+    """Inspect whether local accounting data is isolated off the Windows OS C: drive."""
+    resolved = Path(acct_dir).resolve()
+    drive = (resolved.drive or "").upper()
+    sys_drive = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\/")
+    available_non_c = [d.rstrip("\\/") for d in detect_non_system_fixed_drives()]
+    backup_dir = resolve_rolling_backup_dir(resolved)
+    backups = (
+        sorted(backup_dir.glob("books_os_auto_*.sqlite.bak"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if backup_dir.is_dir()
+        else []
+    )
+    latest_iso = (
+        datetime.fromtimestamp(backups[0].stat().st_mtime, tz=timezone.utc).isoformat()
+        if backups
+        else ""
+    )
+    is_protected = bool(os.name == "nt" and drive and drive != sys_drive)
+    return {
+        "accounting_dir": str(resolved),
+        "storage_drive": drive or str(resolved.anchor or "/"),
+        "system_drive": sys_drive if os.name == "nt" else "/",
+        "is_protected_non_c": is_protected,
+        "available_non_c_drives": available_non_c,
+        "backup_dir": str(backup_dir),
+        "rolling_backup_count": len(backups),
+        "latest_backup_at": latest_iso,
+    }
+
+
+def configure_offline_environment(
+    custom_data_dir: Optional[str] = None,
+    prefer_non_c: bool = True,
+) -> dict[str, str]:
     """Ensure local SQLite + offline accounting env vars are set before engine import."""
-    storage_root = resolve_runtime_storage_root(custom_data_dir)
     if custom_data_dir:
         acct_dir = Path(custom_data_dir).expanduser().resolve()
-    elif os.environ.get("ALGORISE_ACCOUNTING_DIR"):
-        acct_dir = Path(os.environ["ALGORISE_ACCOUNTING_DIR"]).expanduser().resolve()
+        storage_root = acct_dir.parent.parent if (acct_dir.name == "accounting" and acct_dir.parent.name == "data") else acct_dir
     else:
-        acct_dir = storage_root / "data" / "accounting"
+        storage_root = resolve_runtime_storage_root(None, prefer_non_c=prefer_non_c)
+        acct_dir = (
+            Path(os.environ["ALGORISE_ACCOUNTING_DIR"]).expanduser().resolve()
+            if os.environ.get("ALGORISE_ACCOUNTING_DIR")
+            else (storage_root / "data" / "accounting")
+        )
     acct_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = resolve_rolling_backup_dir(acct_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
 
     os.environ["ALGORISE_ACCOUNTING_DIR"] = str(acct_dir)
     os.environ["ENVIRONMENT"] = os.environ.get("ALGORISE_DESKTOP_ENV", "development")
@@ -71,9 +240,13 @@ def configure_offline_environment(custom_data_dir: Optional[str] = None) -> dict
         db_file = (storage_root / "algorise_prod.db").as_posix()
         os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
 
+    info = inspect_storage_protection(acct_dir)
     return {
         "storage_root": str(storage_root),
         "accounting_dir": str(acct_dir),
+        "backup_dir": str(backup_dir),
+        "storage_drive": str(info["storage_drive"]),
+        "is_protected_non_c": "true" if info["is_protected_non_c"] else "false",
         "profile_dir": str((storage_root / ".desktop_browser_profile").resolve()),
         "log_file": str((storage_root / "booksos_desktop.log").resolve()),
     }
@@ -169,13 +342,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--data-dir", default=None, help="Override local SQLite data directory")
     parser.add_argument("--no-browser", action="store_true", help="Start offline server only")
+    parser.add_argument(
+        "--no-prefer-non-c",
+        action="store_true",
+        help="Disable automatic non-C: fixed drive selection",
+    )
     args = parser.parse_args(argv)
 
-    paths = configure_offline_environment(args.data_dir)
+    paths = configure_offline_environment(args.data_dir, prefer_non_c=not args.no_prefer_non_c)
     app_root = resolve_app_root()
     if str(app_root) not in sys.path:
         sys.path.insert(0, str(app_root))
     os.chdir(app_root)
+
+    try:
+        create_rolling_sqlite_backup(Path(paths["accounting_dir"]), Path(paths["backup_dir"]))
+    except OSError:
+        pass
 
     allow_reuse = args.data_dir is None and not os.environ.get("ALGORISE_BOOKS_HOME")
     port, already_running = choose_port(args.host, args.port, allow_reuse=allow_reuse)
@@ -208,10 +391,17 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"ERROR: Timed out waiting for Algorise BooksOS offline engine. Check {paths['log_file']}")
             return 1
 
+    drive_label = (
+        f"PROTECTED (Non-OS Drive {paths['storage_drive']})"
+        if paths.get("is_protected_non_c") == "true"
+        else f"OS Drive {paths['storage_drive']} (Run Install_BooksOS_Other_Drive.bat or sync Cloud Mirror)"
+    )
     print("============================================================")
     print("  Algorise BooksOS — Offline Desktop Accounting Engine")
     print(f"  Workspace URL : {url}")
     print(f"  Local Vault   : {paths['accounting_dir']}")
+    print(f"  Rolling Back  : {paths['backup_dir']}")
+    print(f"  Drive Guard   : {drive_label}")
     print("  Trial Policy  : 7-Day Full Free Trial")
     print("============================================================")
 

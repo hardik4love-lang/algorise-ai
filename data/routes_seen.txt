@@ -80,11 +80,16 @@
 /api/v1/accounting/companies/{company_id}/tds/sections
 /api/v1/accounting/companies/{company_id}/users
 /api/v1/accounting/companies/{company_id}/users/{user_id}
+/api/v1/accounting/companies/{company_id}/vault/cloud-mirror
 /api/v1/accounting/companies/{company_id}/vault/gmail-smtp-backup
 /api/v1/accounting/companies/{company_id}/vault/google-cloud-backup
 /api/v1/accounting/companies/{company_id}/vault/history
+/api/v1/accounting/companies/{company_id}/vault/local-checkpoint
+/api/v1/accounting/companies/{company_id}/vault/relay-cloud-mirror
+/api/v1/accounting/companies/{company_id}/vault/relay-cloud-pull
 /api/v1/accounting/companies/{company_id}/vault/restore-snapshot
 /api/v1/accounting/companies/{company_id}/vault/seal
+/api/v1/accounting/companies/{company_id}/vault/snapshot
 /api/v1/accounting/companies/{company_id}/vault/sync-pull
 /api/v1/accounting/companies/{company_id}/vault/sync-push
 /api/v1/accounting/companies/{company_id}/vault/unseal-restore
@@ -104,7 +109,9 @@
 /api/v1/accounting/natural-entry/parse
 /api/v1/accounting/plans
 /api/v1/accounting/shadow-audit
+/api/v1/accounting/system/storage-health
 /api/v1/accounting/vault/google-oauth-url
+/api/v1/accounting/vault/relay-cloud-login
 /api/v1/accounting/workspace/companies
 /api/v1/accounting/workspace/login
 /api/v1/accounting/workspace/register

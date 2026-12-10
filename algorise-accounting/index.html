@@ -152,6 +152,7 @@
         <button type="button" id="periodBadgeBtn" onclick="BooksTallyPro && BooksTallyPro.openPeriodDialog()" class="btn btn-sm" title="Filter Period (Alt+F2)">FY 26-27 (Alt+F2)</button>
         <button type="button" onclick="switchView('voucher'); setVoucherType('SALES')" class="btn btn-primary btn-sm">+ New Invoice</button>
         <button type="button" id="offlineStatusPill" class="badge badge-success" style="border:none;cursor:pointer;" title="Offline status and sync queue">Offline Ready</button>
+        <button type="button" id="storageDriveBadge" onclick="switchView('backup-import'); switchBackupTab('vault')" class="badge badge-info" style="border:none;cursor:pointer;" title="Zero-Loss Storage Drive and Cloud Mirror status">Checking Drive...</button>
         <button type="button" id="installPwaBtn" hidden class="btn btn-sm btn-primary" title="Install Algorise BooksOS App">Install App</button>
         <span id="staffRoleBadge" class="badge badge-info" title="Active RBAC Role">OWNER</span>
         <button type="button" id="activePlanBadge" onclick="openPlansTab()" class="badge badge-warning" style="border:none;cursor:pointer;">TRIAL</button>
@@ -772,6 +773,46 @@
             </div>
 
             <div id="btab-vault" class="btab-pane" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <h2 class="card-title" style="margin-bottom:2px;">0-Loss Drive Guard &amp; Cloud Mirror <span class="badge badge-info">Starter+ Auto-Sync</span></h2>
+                    <p id="storageProtectionSummary" class="card-subtitle" style="margin:0;">Inspecting drive protection and rolling SQLite hot backups...</p>
+                  </div>
+                  <button type="button" onclick="createLocalCheckpointUI()" class="btn btn-sm btn-primary">Save Local Hot Checkpoint</button>
+                </div>
+
+                <form id="cloudMirrorForm" onsubmit="linkCloudMirrorAccount(event)" aria-labelledby="cloudMirrorHeading" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:10px;">
+                  <div id="cloudMirrorHeading" style="font-size:12px;font-weight:700;">Desktop &lt;-&gt; Cloud Auto-Mirror (Protected Offline + Cloud Postgres Backup)</div>
+                  <div class="form-row-3" style="align-items:end;">
+                    <div>
+                      <label for="cloudMirrorHost" class="field-label">Cloud Mirror API Host</label>
+                      <input type="url" id="cloudMirrorHost" name="cloudMirrorHost" value="https://algorise-ai-backend.onrender.com/api/v1" class="num" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                    </div>
+                    <div>
+                      <label for="cloudMirrorEmail" class="field-label">Cloud Workspace Email *</label>
+                      <input type="email" id="cloudMirrorEmail" name="cloudMirrorEmail" required autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="accounts@yourfirm.com" />
+                    </div>
+                    <div>
+                      <label for="cloudMirrorPin" class="field-label">Cloud Security PIN *</label>
+                      <input type="password" id="cloudMirrorPin" name="cloudMirrorPin" required minlength="4" inputmode="numeric" autocomplete="current-password" class="num" placeholder="4+ digit PIN" />
+                    </div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <input type="checkbox" id="cloudMirrorAutoSync" name="cloudMirrorAutoSync" onchange="toggleCloudMirrorAutoSync()" style="width:auto;" />
+                      <label for="cloudMirrorAutoSync" style="font-size:12px;">Auto-sync Desktop books to Cloud whenever internet is online</label>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="submit" class="btn btn-sm btn-primary">Link Cloud Account</button>
+                      <button type="button" onclick="pushDesktopToCloudMirror(false)" class="btn btn-sm btn-success">Push Desktop -&gt; Cloud</button>
+                      <button type="button" onclick="pullCloudMirrorToDesktop()" class="btn btn-sm">Pull Cloud -&gt; Desktop</button>
+                    </div>
+                  </div>
+                  <div id="cloudMirrorStatusBanner" class="hidden notice num" aria-live="polite"></div>
+                </form>
+              </div>
+
               <div class="notice notice-info">Zero-Knowledge AES-256-GCM: Backups are sealed inside your browser BEFORE upload or Gmail dispatch. Neither the server nor Google ever receives your passphrase.</div>
               <div class="form-row-2" style="align-items:end;">
                 <div><label class="field-label">Master Backup Passphrase (Stays 100% in Browser)</label><input type="password" id="vaultPassphrase" placeholder="Minimum 6+ characters" class="num" /></div>
@@ -974,7 +1015,8 @@
           <div style="font-size:16px;font-weight:700;color:#FFFFFF;margin-bottom:8px;">Algorise BooksOS</div>
           <p style="font-size:12px;color:#94A3B8;margin:0 0 18px;">Commercial GST billing, inventory, and Tally-speed accounting built for privacy.</p>
           <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;font-size:12px;">
-            <li>✓ Stock/HSN invoicing &amp; A4 Tax Invoice PDF with UPI QR</li>
+            <li>✓ 0-Loss Offline Desktop (Non-C: Drive) + Auto Cloud Mirror</li>
+            <li>✓ Stock/HSN &amp; Barcode POS + 80mm Slip &amp; A4 GST PDF</li>
             <li>✓ Import Tally XML, Vyapar, Zoho, Busy, Marg &amp; Excel</li>
             <li>✓ Encrypted backups to your own Gmail &amp; Google Drive</li>
           </ul>
@@ -1193,8 +1235,8 @@
   <script src="/algorise-accounting/qr.js?v=20261205"></script>
   <script src="/algorise-accounting/invoice-print.js?v=20261205"></script>
   <script src="/algorise-accounting/tally-pro-print.js?v=20261205"></script>
-  <script src="/algorise-accounting/offline-sync.js?v=20261206"></script>
-  <script src="/algorise-accounting/app.js?v=20261206"></script>
+  <script src="/algorise-accounting/offline-sync.js?v=20261210"></script>
+  <script src="/algorise-accounting/app.js?v=20261210"></script>
   <script src="/algorise-accounting/tally-pro.js?v=20261205"></script>
 </body>
 </html>
