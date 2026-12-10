@@ -65,6 +65,11 @@ dist/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.sqlite.bak
+rolling_backups/
+storage_root.txt
+dist_exe/
+.desktop_browser_profile/
 coverage.xml
 .coverage
 htmlcov/
