@@ -574,9 +574,17 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
                 assert "AlgoriseBooksOS/Setup_Offline_Desktop.bat" in names
                 assert "AlgoriseBooksOS/Install_BooksOS_Other_Drive.bat" in names
                 assert "AlgoriseBooksOS/booksos_desktop.py" in names
-                assert "AlgoriseBooksOS/engine/main.py" in names
+                assert "AlgoriseBooksOS/requirements_desktop.txt" in names
+                assert "AlgoriseBooksOS/engine/booksos_desktop_app.py" in names
                 assert "AlgoriseBooksOS/dist/algorise-accounting/index.html" in names
                 assert not any(n.endswith(".env") or n.endswith(".db") or ".sqlite" in n for n in names)
+
+            # Verify lightweight desktop FastAPI entrypoint serves UI and Accounting API cleanly
+            from engine.booksos_desktop_app import app as desktop_app
+            with TestClient(desktop_app) as dclient:
+                assert dclient.get("/health").status_code == 200
+                assert dclient.get("/api/v1/accounting/plans").status_code == 200
+                assert dclient.get("/algorise-accounting/index.html").status_code == 200
     finally:
         import engine.config as cfg_mod
         cfg_mod.get_settings.cache_clear()

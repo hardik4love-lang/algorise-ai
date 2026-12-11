@@ -218,11 +218,31 @@ GENERATED_ARCHIVES = {OFFLINE_ZIP_REL}
 
 
 def _zip_write_file(zf: zipfile.ZipFile, src: Path, arcname: str) -> None:
-    """Write a file deterministically into a zip archive with normalized permissions/date."""
+    """Write a file deterministically into a zip archive with Windows CRLF on .bat scripts."""
+    data = src.read_bytes()
+    if src.suffix.lower() == ".bat":
+        data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     zinfo = zipfile.ZipInfo(arcname, date_time=(2026, 12, 10, 0, 0, 0))
     zinfo.compress_type = zipfile.ZIP_DEFLATED
     zinfo.external_attr = 0o644 << 16
-    zf.writestr(zinfo, src.read_bytes())
+    zf.writestr(zinfo, data)
+
+
+DESKTOP_REQUIREMENTS = """# Lightweight offline desktop dependencies for Algorise BooksOS (Python 3.10-3.14)
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+pydantic>=2.7,<3.0
+pydantic-settings>=2.2,<3.0
+python-dotenv>=1.0
+python-multipart>=0.0.9
+httpx>=0.27
+cryptography>=42.0
+redis>=5.0
+structlog>=24.1
+python-json-logger>=2.0
+prometheus-client>=0.20
+colorama>=0.4.6; sys_platform == "win32"
+"""
 
 
 def build_offline_desktop_zip() -> str:
@@ -251,6 +271,10 @@ def build_offline_desktop_zip() -> str:
             p = ROOT / rel
             if p.is_file():
                 _zip_write_file(zf, p, f"{bundle_root}/{rel}")
+        zinfo_req = zipfile.ZipInfo(f"{bundle_root}/requirements_desktop.txt", date_time=(2026, 12, 10, 0, 0, 0))
+        zinfo_req.compress_type = zipfile.ZIP_DEFLATED
+        zinfo_req.external_attr = 0o644 << 16
+        zf.writestr(zinfo_req, DESKTOP_REQUIREMENTS.encode("utf-8"))
         engine_dir = ROOT / "engine"
         if engine_dir.is_dir():
             for p in sorted(engine_dir.rglob("*")):

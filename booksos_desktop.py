@@ -371,7 +371,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         import uvicorn
 
         config = uvicorn.Config(
-            "engine.main:app",
+            "engine.booksos_desktop_app:app",
             host=args.host,
             port=port,
             log_level="warning",
