@@ -1187,6 +1187,73 @@
     let _map = null;
     let _mapLayerGroup = null;
     let _lastTriggerBtn = null;
+    let _backendSupportsComplaints = true;
+    const LOCAL_DESK_ID = "algorise_field_local_desk_v1";
+
+    function buildLocalDemoComplaints() {
+      const now = new Date().toISOString();
+      const rows = [
+        ["TKT-1001", "Patel Diagnostics Center", "+919825011220", "402 Medical Plaza, Ring Road", "Surat", "HP LaserJet Pro MFP M428fdw", "SN-HP-99421", "Paper jam sensor & fuser heating alert", "VISIT", "CRITICAL", "REP-01", "Aarav Shah", "0.00", "", "Today 16:30"],
+        ["TKT-1002", "Navkar Synthetics Pvt Ltd", "+919825122334", "Plot 18, Sachin GIDC", "Surat", "Zebra ZT411 Barcode Printer", "SN-ZB-31088", "Thermal printhead calibration drift", "VISIT", "HIGH", "REP-01", "Aarav Shah", "0.00", "", "Today 17:45"],
+        ["TKT-1003", "Riddhi Siddhi Jewels", "+919820044551", "210 Opera House", "Mumbai", "Hikvision 16-Ch NVR Server", "SN-HK-77410", "RAID disk bay #2 smart failure alarm", "PENDING", "CRITICAL", "REP-02", "Neha Kulkarni", "8500.00", "Awaiting 4TB HDD", "Pending Stock"],
+        ["TKT-1004", "Mehta Textile Exports", "+919898033412", "Millennium Market Gate 3", "Surat", "Dell OptiPlex 7010 Tally Terminal", "SN-DL-55209", "PSU voltage drop & BIOS reset", "IN_SERVICE", "HIGH", "REP-01", "Aarav Shah", "3400.00", "Workbench #2", "Bench Active"],
+        ["TKT-1005", "Shreeji Packaging Solutions", "+919879511900", "Navrangpura Hub", "Ahmedabad", "Epson L15150 A3 Tank Printer", "SN-EP-66120", "Main logic board error 0x97 sent to OEM", "OUTSIDE_REPAIR", "NORMAL", "REP-03", "Vikram Joshi", "6200.00", "Epson Service Hub", "Challan #OR-209"],
+        ["TKT-1006", "Kaveri Silks LLP", "+919824199011", "Udhna Magdalla Road", "Surat", "APC Smart-UPS 3kVA Online", "SN-AP-11890", "Battery bank replacement quote", "QUOTATION_GIVEN", "HIGH", "REP-01", "Aarav Shah", "14800.00", "Quote #QT-884", "Awaiting PO"],
+        ["TKT-1007", "Apollo Care Pharmacy", "+919821177882", "Bandra West Link Road", "Mumbai", "Biometric Face Kiosk Pro", "SN-ZK-44102", "New branch entry gate deployment", "NEW_INSTALLATION", "NORMAL", "REP-02", "Neha Kulkarni", "18500.00", "Site Ready", "Mon 10:00 AM"],
+        ["TKT-1008", "Mahalaxmi Realty Group", "+919819055610", "BKC Tower B", "Mumbai", "Lenovo ThinkPad X1 Carbon", "SN-LN-90231", "Cloud ERP VPN & Port 9000 sync", "TROUBLESHOOT_ONLINE", "NORMAL", "REP-02", "Neha Kulkarni", "500.00", "AnyDesk Queue", "Remote Queue"],
+        ["TKT-1009", "Saurashtra Agro Exports", "+919825488710", "C.G. Road, Block 4", "Ahmedabad", "Tally Server Workstation", "SN-AS-30911", "SSD thermal throttling during audit", "OFFLINE_TROUBLESHOOT", "NORMAL", "REP-03", "Vikram Joshi", "2200.00", "Workshop Bay 1", "In Diagnostics"],
+        ["TKT-1010", "Aurelia Boutique Studio", "+919825811230", "Piplod Main Road", "Surat", "POS Thermal Receipt Printer", "SN-TV-71204", "Ready after cutter gear lubrication", "DELIVERY", "NORMAL", "REP-01", "Aarav Shah", "950.00", "Local Rider", "Today 18:30"],
+        ["TKT-1011", "Vardhman Diamond", "+919879144512", "Varachha Mini Bazar", "Surat", "Industrial UPS 5kVA", "SN-LU-20411", "Defective inverter unit pickup", "PICKUP", "HIGH", "REP-01", "Aarav Shah", "0.00", "Van GJ-05", "Tomorrow 09:30"],
+        ["TKT-1012", "Harmony Dental Clinic", "+919820733901", "Baner High Street", "Pune", "Wi-Fi 6 Mesh Gateway", "SN-TP-88012", "DOA router swapped under replacement", "REPLACEMENT", "HIGH", "REP-04", "Priya Nair", "0.00", "Swap Approved", "Ready for Swap"],
+        ["TKT-1013", "Shanti Textiles & Sarees", "+919825066318", "Textile Market Wing A", "Surat", "CCTV 8-Ch Dome Kit", "SN-CP-19044", "Annual preventive check completed", "RESOLVED", "LOW", "REP-01", "Aarav Shah", "2500.00", "Signed Job Sheet", "Completed"],
+        ["TKT-1014", "Global Logistics Hub", "+919898211044", "Hazira Port Road", "Surat", "Barcode Scanner", "SN-HN-55010", "Duplicate ticket merged", "CANCELED", "LOW", "REP-03", "Vikram Joshi", "0.00", "", "Closed"],
+        ["TKT-1015", "Zenith Diagnostic Labs", "+919820411988", "Andheri East MIDC", "Mumbai", "Server Rack 2kVA UPS", "SN-AP-77210", "Quarterly AMC battery load test", "SERVICE_PRODUCT", "NORMAL", "REP-02", "Neha Kulkarni", "0.00", "AMC #2026-09", "Scheduled"],
+      ];
+      return rows.map((r, i) => ({
+        complaint_id: `CMP-LOC-${1001 + i}`, ticket_no: r[0], customer_name: r[1], customer_phone: r[2],
+        customer_address: r[3], city: r[4], product_name: r[5], serial_no: r[6], issue_summary: r[7],
+        status: r[8], priority: r[9], assigned_rep_code: r[10], assigned_rep_name: r[11],
+        quotation_amount_inr: r[12], vendor_or_courier: r[13], scheduled_at: r[14],
+        sla_due_at: new Date(Date.now() + 86400000).toISOString(), resolution_notes: "", created_at: now, updated_at: now,
+      }));
+    }
+
+    function readLocalDeskStore(id) {
+      try {
+        const raw = localStorage.getItem(`${LOCAL_DESK_ID}:${id}`);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+      const init = {
+        complaints: id.startsWith("demo_") ? buildLocalDemoComplaints() : [],
+        service_products: id.startsWith("demo_") ? [
+          { asset_id: "AST-LOC-1", customer_name: "Patel Diagnostics Center", customer_phone: "+919825011220", product_name: "HP LaserJet Pro MFP M428fdw", brand_model: "HP M428fdw", serial_no: "SN-HP-99421", amc_status: "ACTIVE_AMC", expiry_date: "2027-06-30" },
+          { asset_id: "AST-LOC-2", customer_name: "Zenith Diagnostic Labs", customer_phone: "+919820411988", product_name: "Server Rack 2kVA UPS", brand_model: "APC Smart-UPS 2200", serial_no: "SN-AP-77210", amc_status: "ACTIVE_AMC", expiry_date: "2027-03-31" },
+          { asset_id: "AST-LOC-3", customer_name: "Apollo Care Pharmacy", customer_phone: "+919821177882", product_name: "Biometric Face Kiosk Pro", brand_model: "Algorise Sentinel K2", serial_no: "SN-ZK-44102", amc_status: "IN_WARRANTY", expiry_date: "2027-12-12" },
+        ] : [],
+      };
+      try { localStorage.setItem(`${LOCAL_DESK_ID}:${id}`, JSON.stringify(init)); } catch (_) {}
+      return init;
+    }
+
+    function saveLocalDeskStore(id, store) {
+      try { localStorage.setItem(`${LOCAL_DESK_ID}:${id}`, JSON.stringify(store)); } catch (_) {}
+    }
+
+    function hydrateLocalCounts(data) {
+      const store = readLocalDeskStore(wsId());
+      const counts = { ALL_COMPLAINS: store.complaints.length };
+      STATUS_OPTIONS.forEach((t) => { counts[t.key] = 0; });
+      store.complaints.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
+      data.complaint_counts = counts;
+      data.complaints = store.complaints;
+      data.service_products = store.service_products;
+      data.kpis = data.kpis || {};
+      data.kpis.total_complaints = store.complaints.length;
+      data.kpis.open_complaints = store.complaints.filter((c) => c.status !== "RESOLVED" && c.status !== "CANCELED").length;
+      data.kpis.resolved_complaints = counts.RESOLVED || 0;
+      data.kpis.sla_at_risk_count = 0;
+      return data;
+    }
 
     function loadSession() {
       try {
@@ -1783,6 +1850,30 @@
       const endpoint = editId ? `/field/complaints/${encodeURIComponent(editId)}` : "/field/complaints";
       const method = editId ? "PATCH" : "POST";
 
+      if (!_backendSupportsComplaints) {
+        const store = readLocalDeskStore(wsId());
+        const now = new Date().toISOString();
+        const repObj = (_overview.reps || []).find((r) => r.rep_code === payload.assigned_rep_code);
+        if (editId) {
+          const idx = store.complaints.findIndex((x) => x.complaint_id === editId);
+          if (idx >= 0) Object.assign(store.complaints[idx], payload, { assigned_rep_name: repObj ? repObj.full_name : payload.assigned_rep_code, updated_at: now });
+        } else {
+          store.complaints.unshift(Object.assign({}, payload, {
+            complaint_id: `CMP-LOC-${Date.now()}`,
+            ticket_no: `TKT-${1001 + store.complaints.length}`,
+            assigned_rep_name: repObj ? repObj.full_name : payload.assigned_rep_code,
+            sla_due_at: new Date(Date.now() + 86400000).toISOString(),
+            created_at: now, updated_at: now,
+          }));
+        }
+        saveLocalDeskStore(wsId(), store);
+        closeDialog("complaintModal");
+        showToast(editId ? "Ticket updated locally" : "Complaint saved locally", "ok");
+        btn.disabled = false;
+        await syncFieldWorkspace(false);
+        return;
+      }
+
       try {
         await crmFetch(endpoint, { method, body: JSON.stringify(payload) });
         closeDialog("complaintModal");
@@ -1808,6 +1899,16 @@
         status: newStatus,
         actor_name: _session.operatorName || "Desk Operator",
       };
+      if (!_backendSupportsComplaints) {
+        const store = readLocalDeskStore(wsId());
+        const item = store.complaints.find((x) => x.complaint_id === complaintId);
+        if (item) { item.status = newStatus; item.updated_at = new Date().toISOString(); }
+        saveLocalDeskStore(wsId(), store);
+        const meta = TILE_BY_KEY[newStatus];
+        showToast(`Updated status to ${(meta && meta.label) || newStatus}`, "ok");
+        await syncFieldWorkspace(false);
+        return;
+      }
       const endpoint = `/field/complaints/${encodeURIComponent(complaintId)}`;
       try {
         await crmFetch(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
@@ -2275,12 +2376,19 @@
       try {
         await flushOfflineQueue();
         const data = await crmFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
-        _overview = data;
+        if (data && data.complaint_counts) {
+          _backendSupportsComplaints = true;
+          _overview = data;
+          setSyncPill("Live Synced", "ok");
+        } else {
+          _backendSupportsComplaints = false;
+          _overview = hydrateLocalCounts(data);
+          setSyncPill("Local Desk + Live GPS", "warn");
+        }
         try {
-          localStorage.setItem(`${CACHE_STORAGE_ID}:${wsId()}`, JSON.stringify(data));
+          localStorage.setItem(`${CACHE_STORAGE_ID}:${wsId()}`, JSON.stringify(_overview));
         } catch (_) {}
         renderAllPanels();
-        setSyncPill("Live Synced", "ok");
         if (showFeedback) showToast("Workspace synced", "ok");
       } catch (err) {
         if (err && err.status === 401) {
