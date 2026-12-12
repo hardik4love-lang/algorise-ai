@@ -59,32 +59,56 @@ body.theme-dark {
 }
 
 body.theme-tally {
-  --bg-app: #F0F7EE;
+  --bg-app: #E8F1FA;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #FAFDF6;
+  --bg-subtle: #F2F7FC;
   --bg-input: #FFFDE7;
-  --bg-sidebar: #004D40;
+  --bg-sidebar: #183E73;
   --bg-sidebar-hover: rgba(255, 255, 255, 0.12);
   --bg-sidebar-active: #FFF59D;
-  --text-sidebar: #E0F2F1;
-  --text-sidebar-active: #004D40;
-  --border: #C8E6C9;
-  --border-strong: #81C784;
-  --text-primary: #102A24;
-  --text-secondary: #2E4A42;
-  --text-muted: #4A685F;
-  --brand: #00695C;
-  --brand-hover: #004D40;
-  --brand-soft: #E0F2F1;
-  --brand-text: #004D40;
-  --success: #1B5E20;
-  --success-soft: #E8F5E9;
+  --text-sidebar: #E2EEFF;
+  --text-sidebar-active: #102A43;
+  --border: #C2D6EA;
+  --border-strong: #8EB2D6;
+  --text-primary: #0F233C;
+  --text-secondary: #2B4563;
+  --text-muted: #516B8A;
+  --brand: #1D4E89;
+  --brand-hover: #143A68;
+  --brand-soft: #DCECFB;
+  --brand-text: #103A70;
+  --success: #0B6E4F;
+  --success-soft: #E3F6EE;
   --warning: #B45309;
   --warning-soft: #FEF3C7;
   --danger: #B91C1C;
   --danger-soft: #FEE2E2;
-  --shadow-sm: 0 1px 2px rgba(0, 77, 64, 0.08);
-  --shadow-md: 0 12px 30px rgba(0, 77, 64, 0.18);
+  --shadow-sm: 0 1px 2px rgba(24, 62, 115, 0.08);
+  --shadow-md: 0 12px 30px rgba(24, 62, 115, 0.18);
+}
+
+body.theme-tally .app-header {
+  background: #1B4F91;
+  border-bottom-color: #133B6E;
+  color: #FFFFFF;
+}
+body.theme-tally .app-header .page-title,
+body.theme-tally .app-header .btn:not(.btn-primary),
+body.theme-tally .app-header .search-trigger,
+body.theme-tally .app-header .header-sync-btn {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+}
+body.theme-tally .app-header .page-title { background: transparent; border: none; }
+body.theme-tally .app-header .btn-primary {
+  background: #00796B;
+  border-color: #00695C;
+}
+body.theme-tally .app-header .search-trigger .kbd-pill,
+body.theme-tally .app-header span[style*="var(--text-muted)"] {
+  color: #CFE3FA !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -108,17 +132,27 @@ html, body {
 .hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 
-/* App Shell Layout using CSS Grid Areas */
+/* App Shell Layout using CSS Grid Areas (+ Right Tally Function Rail on >=1200px) */
 .app-shell {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  grid-template-rows: minmax(56px, auto) minmax(0, 1fr) 32px;
+  grid-template-columns: 236px minmax(0, 1fr) 120px;
+  grid-template-rows: 54px minmax(0, 1fr) 30px;
   grid-template-areas:
-    "sidebar header"
-    "sidebar main"
-    "sidebar footer";
+    "sidebar header header"
+    "sidebar main fkeys"
+    "sidebar footer footer";
   height: 100dvh;
   overflow: hidden;
+}
+@media (max-width: 1199px) {
+  .app-shell {
+    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-areas:
+      "sidebar header"
+      "sidebar main"
+      "sidebar footer";
+  }
+  .right-fkey-rail { display: none !important; }
 }
 
 .app-sidebar {
@@ -179,11 +213,23 @@ html, body {
   .app-header {
     flex-direction: column;
     align-items: stretch;
-    padding: 8px 14px;
+    height: auto;
+    min-height: 54px;
+    padding: 8px 12px;
     gap: 8px;
   }
   .header-actions {
     justify-content: flex-start;
+    flex-wrap: wrap;
+    flex: initial;
+    min-width: 0;
+    gap: 6px;
+  }
+  .app-footer {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 12px;
+    gap: 4px 12px;
   }
   .app-sidebar {
     display: none;
@@ -1069,3 +1115,233 @@ dialog.erp-drawer::backdrop {
   border-radius: 4px;
 }
 .toast-close:hover { background: var(--bg-subtle); color: var(--text-primary); }
+
+/* ============================================================================
+   TallyPrime 10/10 Visual Upgrade: Right Function Rail, Gateway, Bell, Stripe View
+   ============================================================================ */
+
+/* TallyPrime 5.0 Alternating Stripe View */
+body.stripe-view table.data-table tbody tr:nth-child(even):not(.group-parent-row) {
+  background: rgba(148, 163, 184, 0.065);
+}
+body.theme-tally.stripe-view table.data-table tbody tr:nth-child(even):not(.group-parent-row) {
+  background: #F4F9FE;
+}
+
+/* Signature Right-Edge Context Function Key Rail */
+.right-fkey-rail {
+  grid-area: fkeys;
+  background: var(--bg-subtle);
+  border-left: 1px solid var(--border);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.theme-tally .right-fkey-rail { background: #E1EEFA; border-left-color: #B6CFE6; }
+.fkey-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.fkey-btn:hover { border-color: var(--brand); background: var(--brand-soft); }
+.fkey-btn.fkey-primary { border-color: var(--brand); background: var(--brand-soft); }
+.fkey-code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--brand);
+}
+.fkey-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.fkey-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 2px;
+}
+
+/* Top Notification Bell */
+.notif-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.notif-bell-btn:hover { background: var(--bg-subtle); border-color: var(--brand); }
+.notif-count-dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #FFFFFF;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Compact Above-the-Fold Dashboard Toolbar & Gateway of Tally Card */
+.dash-top-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.dash-view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  gap: 2px;
+}
+.gateway-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 14px;
+}
+.gateway-col {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.gateway-col-title {
+  background: var(--brand);
+  color: #FFFFFF;
+  padding: 7px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.gateway-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.gateway-item:last-child { border-bottom: none; }
+.gateway-item:hover { background: var(--brand-soft); color: var(--brand-text); }
+.gateway-hk { text-decoration: underline; text-underline-offset: 2px; color: var(--brand); font-weight: 700; }
+
+/* Inline Current Balance & Pending Bill Settlement Pills */
+.cur-bal-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-top: 3px;
+  min-height: 15px;
+  color: var(--text-muted);
+}
+.cur-bal-hint.is-dr { color: var(--brand-text); }
+.cur-bal-hint.is-cr { color: var(--success); }
+.cur-bal-hint.is-warn { color: var(--danger); }
+
+.pending-bills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  font-size: 11.5px;
+}
+
+/* Visual Strip Cards for Banking & Stock */
+.accounts-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+}
+.acct-mini-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.acct-mini-card:hover { border-color: var(--brand); background: var(--brand-soft); }
+
+@media (max-width: 640px) {
+  .app-main { padding: 14px 12px 22px; }
+  .dash-top-toolbar { gap: 6px; }
+  .dash-top-toolbar .btn-xs { font-size: 11px; padding: 4px 7px; }
+  #notificationsPopover { inset: 96px 12px auto auto !important; }
+}
+
+/* Compact Item Invoice Line Grid & Mobile Header Overflow Guard */
+.iv-lines-table thead th,
+.iv-lines-table tbody td {
+  padding: 6px 5px;
+}
+.iv-lines-table td:first-child { min-width: 145px; }
+.iv-lines-table th:nth-child(3), .iv-lines-table td:nth-child(3) { min-width: 64px; }
+.iv-lines-table th:nth-child(5), .iv-lines-table td:nth-child(5) { min-width: 78px; }
+.iv-lines-table th:nth-child(6), .iv-lines-table td:nth-child(6) { min-width: 56px; }
+.iv-lines-table input[type="text"],
+.iv-lines-table input[type="number"] {
+  padding: 5px 6px;
+  min-width: 0;
+  font-size: 12px;
+  -moz-appearance: textfield;
+}
+.iv-lines-table input[type="number"]::-webkit-inner-spin-button,
+.iv-lines-table input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.header-sync-btn { white-space: nowrap; }
+@media (max-width: 1023px) {
+  .app-header { height: auto; min-height: 54px; }
+  .header-actions {
+    flex-wrap: wrap;
+    flex: initial;
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+}

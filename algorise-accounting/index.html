@@ -14,7 +14,7 @@
   <link rel="manifest" href="/algorise-accounting/manifest.webmanifest" />
   <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261211" />
 </head>
-<body class="theme-light">
+<body class="theme-light stripe-view">
 
   <div class="app-shell">
     <!-- LEFT EXECUTIVE SIDEBAR -->
@@ -158,7 +158,11 @@
         </button>
         <button type="button" id="periodBadgeBtn" onclick="BooksTallyPro && BooksTallyPro.openPeriodDialog()" class="btn btn-sm" title="Filter Period (Alt+F2)">FY 26-27 <span class="header-period-label">(Alt+F2)</span></button>
         <button type="button" onclick="switchView('voucher'); setVoucherType('SALES')" class="btn btn-primary btn-sm">+ New Invoice</button>
-        <button type="button" id="workspaceUtilityBtn" popovertarget="workspaceUtilityPopover" onclick="BooksUI && BooksUI.toggleUtilityPopover(this)" class="header-sync-btn" aria-expanded="false" aria-controls="workspaceUtilityPopover" title="Sync Status, Offline Drive, Role, Theme & Tools">
+        <button type="button" id="notifBellBtn" popovertarget="notificationsPopover" onclick="BooksUI && BooksUI.togglePopoverById('notificationsPopover', this)" class="notif-bell-btn" aria-expanded="false" aria-controls="notificationsPopover" title="Compliance &amp; Payment Alerts">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notifCountBadge" class="notif-count-dot hidden">0</span>
+        </button>
+        <button type="button" id="workspaceUtilityBtn" popovertarget="workspaceUtilityPopover" onclick="BooksUI && BooksUI.toggleUtilityPopover(this)" class="header-sync-btn" aria-expanded="false" aria-controls="workspaceUtilityPopover" title="Sync Status, Offline Drive, Role, Theme &amp; Tools">
           <span id="headerSyncDot" class="sync-dot"></span>
           <span id="syncModeBadge">Ready</span>
           <span aria-hidden="true" style="color:var(--text-muted);">▾</span>
@@ -167,8 +171,17 @@
       </div>
     </header>
 
+    <!-- TALLYPRIME 5.0/6.0 PROACTIVE NOTIFICATION BELL POPOVER -->
+    <div id="notificationsPopover" popover="auto" class="utility-popover" style="inset:58px 86px auto auto;width:min(360px,calc(100dvw - 24px));" role="region" aria-label="Business Alerts &amp; Compliance Notifications">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);">
+        <strong style="font-size:12.5px;">Compliance &amp; Payment Alerts</strong>
+        <span style="font-size:10.5px;color:var(--text-muted);">Live Ledger Pulse</span>
+      </div>
+      <div id="notificationsListBox" style="display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto;"></div>
+    </div>
+
     <!-- SECONDARY WORKSPACE UTILITY POPOVER (modern-web-guidance noise reduction) -->
-    <div id="workspaceUtilityPopover" popover="auto" class="utility-popover" role="region" aria-label="Workspace Status & Tools">
+    <div id="workspaceUtilityPopover" popover="auto" class="utility-popover" role="region" aria-label="Workspace Status &amp; Tools">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <strong style="font-size:12.5px;">Workspace &amp; Sync Controls</strong>
         <button type="button" onclick="lockVaultPrivacyScreen()" class="btn btn-xs" title="Privacy Lock (Ctrl+L)">Lock (Ctrl+L)</button>
@@ -192,6 +205,7 @@
         <button type="button" onclick="cycleTheme()" class="btn btn-sm" title="Switch Theme (Ctrl+Shift+T)">Theme: <span id="themeToggleLabel">Light</span></button>
         <button type="button" id="seedSampleBtn" onclick="BooksUI && BooksUI.closeUtilityPopover(); BooksTallyPro && BooksTallyPro.seedSample()" class="btn btn-sm" title="Populate realistic TallyPrime sample data">Load Sample Data</button>
       </div>
+      <button type="button" id="stripeToggleBtn" onclick="toggleStripeView()" class="btn btn-sm" style="width:100%;margin-top:8px;" title="Toggle Zebra Stripe Row Highlighting (Alt+S)">Stripe View: On</button>
       <button type="button" id="installPwaBtn" hidden class="btn btn-sm btn-primary" style="width:100%;margin-top:8px;" title="Install Algorise BooksOS App">Install Offline App</button>
     </div>
 
@@ -199,89 +213,109 @@
     <main class="app-main">
       <div class="content-wrap">
 
-        <!-- VIEW 1: EXECUTIVE DASHBOARD -->
-        <section id="view-dashboard" class="view-section" style="display:flex;flex-direction:column;gap:14px;">
-          <div style="display:flex;flex-direction:column;gap:7px;">
-            <form onsubmit="runNaturalEntryParse(event)" class="ai-bar">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" style="flex:none;margin-left:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <input type="text" id="naturalEntryInput" placeholder="Instant Voucher AI: e.g. 'Sold 40000 to Arvind Fab 5% GST' or 'Paid 25000 to Navkar Dyeing via HDFC'" />
-              <button type="submit" class="btn btn-primary btn-sm">Draft Voucher</button>
-            </form>
+        <!-- VIEW 1: EXECUTIVE DASHBOARD / GATEWAY OF TALLY -->
+        <section id="view-dashboard" class="view-section" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="dash-top-toolbar">
+            <div class="dash-view-switch" role="tablist" aria-label="Home Workspace Mode">
+              <button type="button" id="dashModeTilesBtn" onclick="setDashboardMode('tiles')" class="btn btn-xs btn-primary" role="tab" aria-selected="true">Dashboard Tiles</button>
+              <button type="button" id="dashModeGatewayBtn" onclick="setDashboardMode('gateway')" class="btn btn-xs btn-ghost" role="tab" aria-selected="false">Gateway of Tally</button>
+            </div>
             <div class="ai-sample-chips">
-              <span style="font-size:11px;color:var(--text-muted);font-weight:600;">Try:</span>
-              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Sold 45000 to Mahalaxmi Saree House 5% GST')">Sales ₹45,000 GST</button>
-              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Paid 25000 to Navkar Dyeing Mills via HDFC')">Pay Supplier HDFC</button>
-              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Received 18000 from Mahalaxmi Saree House via Cash')">Receipt Cash</button>
+              <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="btn btn-xs">+ Sales (F8)</button>
+              <button type="button" onclick="switchView('voucher'); setVoucherType('RECEIPT'); setBillingEntryMode('ledger')" class="btn btn-xs">+ Receipt (F6)</button>
+              <button type="button" onclick="switchView('voucher'); setVoucherType('PAYMENT'); setBillingEntryMode('ledger')" class="btn btn-xs">+ Payment (F5)</button>
+              <button type="button" onclick="openMasterModal()" class="btn btn-xs">+ Ledger (Alt+C)</button>
+              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Sold 45000 to Mahalaxmi Saree House 5% GST')">AI: Sales ₹45k</button>
+              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Paid 25000 to Navkar Dyeing Mills via HDFC')">AI: Pay HDF</button>
             </div>
           </div>
+
+          <form onsubmit="runNaturalEntryParse(event)" class="ai-bar" style="padding:5px 8px;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="2" style="flex:none;margin-left:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <input type="text" id="naturalEntryInput" placeholder="1-Line Smart Voucher AI: 'Sold 40000 to Arvind Fab 5% GST' or 'Paid 25000 to Navkar Dyeing via HDFC'" />
+            <button type="submit" class="btn btn-primary btn-xs">Draft Voucher</button>
+          </form>
           <div id="naturalEntryStatus" class="hidden notice"></div>
 
-          <!-- Action-First Fast Shortcuts -->
-          <div class="quick-actions-row">
-            <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="quick-action-tile">
-              <span class="qa-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M12 18v-6M9 15h6"/></svg></span>
-              <div><div style="font-weight:700;font-size:12.5px;">Create Sales Invoice</div><div style="font-size:11px;color:var(--text-muted);">Live A4 / 80mm POS + QR</div></div>
-            </button>
-            <button type="button" onclick="switchView('voucher'); setVoucherType('RECEIPT'); setBillingEntryMode('ledger')" class="quick-action-tile">
-              <span class="qa-icon qa-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
-              <div><div style="font-weight:700;font-size:12.5px;">Record Payment / Receipt</div><div style="font-size:11px;color:var(--text-muted);">Settle against pending bills</div></div>
-            </button>
-            <button type="button" onclick="openMasterModal()" class="quick-action-tile">
-              <span class="qa-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></span>
-              <div><div style="font-weight:700;font-size:12.5px;">+ Add Party / Ledger</div><div style="font-size:11px;color:var(--text-muted);">Live GSTIN &amp; MSME check</div></div>
-            </button>
-            <button type="button" onclick="switchView('reports'); renderReports('ageing')" class="quick-action-tile">
-              <span class="qa-icon qa-amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
-              <div><div style="font-weight:700;font-size:12.5px;">Collections &amp; Ageing</div><div style="font-size:11px;color:var(--text-muted);">Overdue 0-30 / &gt;90d buckets</div></div>
-            </button>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-card kpi-brand">
-              <div class="kpi-label">Cash &amp; Bank Balance</div>
-              <div id="kpiLiquidity" class="kpi-value num">₹0.00</div>
-              <div class="kpi-meta">Available liquid funds</div>
-            </div>
-            <div class="kpi-card kpi-success">
-              <div class="kpi-label">Net Profit (FY 26-27)</div>
-              <div id="kpiNetProfit" class="kpi-value num">₹0.00</div>
-              <div id="kpiIncomeExpense" class="kpi-meta">Income ₹0 · Expense ₹0</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Accounts Receivable</div>
-              <div id="kpiDebtors" class="kpi-value num">₹0.00</div>
-              <div id="kpiDebtorsMeta" class="kpi-meta">Customer outstandings</div>
-            </div>
-            <div class="kpi-card kpi-warning">
-              <div class="kpi-label">MSME 43B(h) Payables Due</div>
-              <div id="kpiMsmeRisk" class="kpi-value num">₹0.00</div>
-              <div id="kpiMsmeCount" class="kpi-meta">0 bills near 15/45-day limit</div>
+          <!-- CLASSIC GATEWAY OF TALLY VIEW (Switchable via top tab) -->
+          <div id="gatewayOfTallyPanel" class="hidden">
+            <div class="gateway-grid">
+              <div class="gateway-col">
+                <div class="gateway-col-title">Masters</div>
+                <button type="button" onclick="openMasterModal()" class="gateway-item"><span><span class="gateway-hk">C</span>reate Ledger / Party</span><span class="num" style="font-size:10px;color:var(--text-muted);">Alt+C</span></button>
+                <button type="button" onclick="switchView('stock'); document.getElementById('stockFormDisclosure').open = true;" class="gateway-item"><span>Create Stock <span class="gateway-hk">I</span>tem</span><span class="num" style="font-size:10px;color:var(--text-muted);">K</span></button>
+                <button type="button" onclick="switchView('reports'); renderReports('tb')" class="gateway-item"><span>C<span class="gateway-hk">h</span>art of Accounts</span><span class="num" style="font-size:10px;color:var(--text-muted);">R</span></button>
+              </div>
+              <div class="gateway-col">
+                <div class="gateway-col-title">Transactions</div>
+                <button type="button" onclick="switchView('voucher'); setVoucherType('SALES')" class="gateway-item"><span><span class="gateway-hk">V</span>ouchers (F4–F9)</span><span class="num" style="font-size:10px;color:var(--text-muted);">V / F8</span></button>
+                <button type="button" onclick="setDashboardMode('tiles'); document.getElementById('daybookSearch')?.focus()" class="gateway-item"><span>Day Boo<span class="gateway-hk">k</span> Register</span><span class="num" style="font-size:10px;color:var(--text-muted);">D</span></button>
+                <button type="button" onclick="switchView('voucher'); BooksTallyPro && BooksTallyPro.showOrdersMode()" class="gateway-item"><span><span class="gateway-hk">O</span>rders &amp; Challans</span><span class="num" style="font-size:10px;color:var(--text-muted);">Alt+F5</span></button>
+              </div>
+              <div class="gateway-col">
+                <div class="gateway-col-title">Utilities &amp; Banking</div>
+                <button type="button" onclick="switchView('banking')" class="gateway-item"><span><span class="gateway-hk">B</span>anking &amp; BRS Sync</span><span class="num" style="font-size:10px;color:var(--text-muted);">N</span></button>
+                <button type="button" onclick="switchView('backup-import')" class="gateway-item"><span>I<span class="gateway-hk">m</span>port &amp; Encrypted Vault</span><span class="num" style="font-size:10px;color:var(--text-muted);">B / I</span></button>
+                <button type="button" onclick="switchView('payroll')" class="gateway-item"><span>Pa<span class="gateway-hk">y</span>roll (EPF/ESI)</span><span class="num" style="font-size:10px;color:var(--text-muted);">Y</span></button>
+              </div>
+              <div class="gateway-col">
+                <div class="gateway-col-title">Financial Reports</div>
+                <button type="button" onclick="switchView('reports'); renderReports('bs')" class="gateway-item"><span>Balance <span class="gateway-hk">S</span>heet</span><span class="num" style="font-size:10px;color:var(--text-muted);">R</span></button>
+                <button type="button" onclick="switchView('reports'); renderReports('pnl')" class="gateway-item"><span><span class="gateway-hk">P</span>rofit &amp; Loss A/c</span><span class="num" style="font-size:10px;color:var(--text-muted);">R</span></button>
+                <button type="button" onclick="switchView('stock'); BooksTallyPro && BooksTallyPro.switchSub('ktab','data-ktab','analytics'); BooksTallyPro.loadInventoryAnalytics()" class="gateway-item"><span>Stoc<span class="gateway-hk">k</span> Summary</span><span class="num" style="font-size:10px;color:var(--text-muted);">K</span></button>
+                <button type="button" onclick="switchView('compliance')" class="gateway-item"><span><span class="gateway-hk">G</span>ST, 2B &amp; TDS Reports</span><span class="num" style="font-size:10px;color:var(--text-muted);">G</span></button>
+              </div>
             </div>
           </div>
 
-          <!-- EXECUTIVE FINANCIAL VISUALIZATIONS (100% OFFLINE SVG) -->
-          <div class="dash-charts-grid">
-            <div class="card">
-              <div class="card-header" style="margin-bottom:8px;">
-                <div>
-                  <h2 class="card-title">Monthly Cashflow &amp; Turnover</h2>
-                  <p class="card-subtitle">Revenue billed vs. expenses &amp; purchases across the active FY.</p>
-                </div>
-                <div class="chart-legend">
-                  <span><span class="legend-swatch" style="background:var(--brand);"></span>Sales</span>
-                  <span><span class="legend-swatch" style="background:var(--warning);"></span>Expense</span>
-                </div>
+          <div id="dashboardTilesPane" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="kpi-grid">
+              <div class="kpi-card kpi-brand" style="cursor:pointer;" onclick="switchView('banking')">
+                <div class="kpi-label">Cash &amp; Bank Balance</div>
+                <div id="kpiLiquidity" class="kpi-value num">₹0.00</div>
+                <div id="kpiLiquidityMeta" class="kpi-meta">Available liquid funds</div>
               </div>
-              <div id="dashCashflowChart" class="svg-chart-box"></div>
+              <div class="kpi-card kpi-success" style="cursor:pointer;" onclick="switchView('reports'); renderReports('pnl')">
+                <div class="kpi-label">Net Profit (FY 26-27)</div>
+                <div id="kpiNetProfit" class="kpi-value num">₹0.00</div>
+                <div id="kpiIncomeExpense" class="kpi-meta">Income ₹0 · Expense ₹0</div>
+              </div>
+              <div class="kpi-card" style="cursor:pointer;" onclick="switchView('reports'); renderReports('ageing')">
+                <div class="kpi-label">Accounts Receivable</div>
+                <div id="kpiDebtors" class="kpi-value num">₹0.00</div>
+                <div id="kpiDebtorsMeta" class="kpi-meta">Customer outstandings</div>
+              </div>
+              <div class="kpi-card kpi-warning" style="cursor:pointer;" onclick="switchView('compliance'); switchComplianceTab('msme')">
+                <div class="kpi-label">MSME 43B(h) Payables Due</div>
+                <div id="kpiMsmeRisk" class="kpi-value num">₹0.00</div>
+                <div id="kpiMsmeCount" class="kpi-meta">0 bills near 15/45-day limit</div>
+              </div>
             </div>
-            <div class="card">
-              <div class="card-header" style="margin-bottom:8px;">
-                <div>
-                  <h2 class="card-title">GST Liability &amp; Receivables Ageing</h2>
-                  <p class="card-subtitle">Output tax vs ITC offset &amp; pending bill buckets.</p>
+
+            <!-- EXECUTIVE FINANCIAL VISUALIZATIONS (100% OFFLINE SVG) -->
+            <div class="dash-charts-grid">
+              <div class="card" style="padding:12px 16px;">
+                <div class="card-header" style="margin-bottom:6px;">
+                  <div>
+                    <h2 class="card-title">Monthly Cashflow &amp; Turnover</h2>
+                    <p class="card-subtitle">Revenue billed vs. expenses across the active FY.</p>
+                  </div>
+                  <div class="chart-legend">
+                    <span><span class="legend-swatch" style="background:var(--brand);"></span>Sales</span>
+                    <span><span class="legend-swatch" style="background:var(--warning);"></span>Expense</span>
+                  </div>
                 </div>
+                <div id="dashCashflowChart" class="svg-chart-box"></div>
               </div>
-              <div id="dashPulseChart" class="svg-chart-box"></div>
+              <div class="card" style="padding:12px 16px;">
+                <div class="card-header" style="margin-bottom:6px;">
+                  <div>
+                    <h2 class="card-title">GST Liability &amp; Receivables Ageing</h2>
+                    <p class="card-subtitle">Output tax vs ITC offset &amp; pending bill buckets.</p>
+                  </div>
+                </div>
+                <div id="dashPulseChart" class="svg-chart-box"></div>
+              </div>
             </div>
           </div>
 
@@ -374,8 +408,12 @@
                 <form id="itemVoucherForm" onsubmit="submitItemInvoiceForm(event)" style="display:flex;flex-direction:column;gap:14px;">
                   <div class="form-grid">
                     <div><label class="field-label">Invoice / Bill No</label><input type="text" id="ivNo" class="num" oninput="renderLiveInvoicePreview()" required /></div>
-                    <div><label class="field-label">Invoice Date</label><input type="date" id="ivDate" class="num" onchange="renderLiveInvoicePreview()" required /></div>
-                    <div><label class="field-label">Customer / Supplier</label><select id="ivPartyLedger" onchange="onItemPartyChanged()"></select></div>
+                    <div><label class="field-label">Invoice Date <span id="ivDateDayHint" style="font-weight:500;color:var(--text-muted);"></span></label><input type="date" id="ivDate" class="num" onchange="renderLiveInvoicePreview()" required /></div>
+                    <div>
+                      <label class="field-label">Customer / Supplier (Alt+C)</label>
+                      <select id="ivPartyLedger" onchange="onItemPartyChanged()"></select>
+                      <div id="ivPartyBalHint" class="cur-bal-hint num">Cur Bal: ₹0.00</div>
+                    </div>
                     <div>
                       <label class="field-label">Party GSTIN <span id="ivPartyGstinBadge" style="font-weight:500;"></span></label>
                       <div style="display:flex;gap:6px;">
@@ -395,17 +433,17 @@
                   </div>
 
                   <div class="table-wrap">
-                    <table class="data-table">
+                    <table class="data-table iv-lines-table">
                       <thead>
                         <tr>
                           <th>Item / Service</th>
-                          <th style="width:88px;">HSN/SAC</th>
-                          <th class="text-right" style="width:72px;">Qty</th>
-                          <th style="width:68px;">Unit</th>
-                          <th class="text-right" style="width:96px;">Rate (₹)</th>
-                          <th class="text-right" style="width:70px;">GST %</th>
-                          <th class="text-right" style="width:102px;">Total</th>
-                          <th style="width:32px;"></th>
+                          <th style="width:76px;">HSN/SAC</th>
+                          <th class="text-right" style="width:78px;">Qty</th>
+                          <th style="width:58px;">Unit</th>
+                          <th class="text-right" style="width:88px;">Rate (₹)</th>
+                          <th class="text-right" style="width:72px;">GST %</th>
+                          <th class="text-right" style="width:94px;">Total</th>
+                          <th style="width:30px;"></th>
                         </tr>
                       </thead>
                       <tbody id="ivLinesBody"></tbody>
@@ -416,6 +454,11 @@
                     <button type="button" onclick="addItemInvoiceRow()" class="btn btn-sm">+ Add Item Row</button>
                     <div id="ivTaxSummary" class="num" style="font-weight:700;font-size:13px;">Taxable: ₹0.00 · GST: ₹0.00 · Total: ₹0.00</div>
                   </div>
+
+                  <details id="ivTaxAnalysisDetails" class="create-disclosure" style="margin:0;">
+                    <summary><span>Alt+A: HSN GST Tax Analysis</span><span id="ivTaxModeBadge" style="font-size:11px;color:var(--text-muted);font-weight:500;">Intra-State CGST+SGST</span></summary>
+                    <div id="ivTaxAnalysisBody" class="disclosure-body" style="padding:10px;"></div>
+                  </details>
 
                   <!-- Inline Quick Settlement Split (Zoho / Vyapar style) -->
                   <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
@@ -470,8 +513,12 @@
             <form id="voucherForm" onsubmit="submitVoucherForm(event)" style="display:flex;flex-direction:column;gap:14px;">
               <div class="form-grid">
                 <div><label class="field-label">Voucher No</label><input type="text" id="vchNo" data-enter-next="vchDate" class="enter-chain num" /></div>
-                <div><label class="field-label">Date (F2)</label><input type="date" id="vchDate" data-enter-next="vchPartyLedger" required class="enter-chain num" /></div>
-                <div><label class="field-label">Party Ledger (Alt+C to add)</label><select id="vchPartyLedger" data-enter-next="quickTaxable" onchange="onVoucherPartyChanged()" class="enter-chain"></select></div>
+                <div><label class="field-label">Date (F2) <span id="vchDateDayHint" style="font-weight:500;color:var(--text-muted);"></span></label><input type="date" id="vchDate" data-enter-next="vchPartyLedger" onchange="updateVoucherBalanceHints()" required class="enter-chain num" /></div>
+                <div>
+                  <label class="field-label">Party / Counter Ledger (Alt+C)</label>
+                  <select id="vchPartyLedger" data-enter-next="quickTaxable" onchange="onVoucherPartyChanged()" class="enter-chain"></select>
+                  <div id="vchPartyBalHint" class="cur-bal-hint num">Cur Bal: ₹0.00</div>
+                </div>
                 <div style="display:flex;gap:8px;align-items:flex-end;">
                   <div style="flex:1;"><label class="field-label">GST Rate</label><select id="vchGstRate" onchange="recalcQuickGst()"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
                   <label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="vchIsPdc" onchange="document.getElementById('vchPdcDateWrap')?.classList.toggle('hidden', !this.checked)" style="width:auto;margin:0;" /> PDC</label>
@@ -497,6 +544,8 @@
                 <div id="quickGstPreview" class="num" style="font-size:12px;color:var(--text-secondary);padding-bottom:6px;">CGST: ₹0 · SGST: ₹0 · Total: ₹0</div>
                 <button type="button" onclick="applyQuickGstToLines()" class="btn btn-sm">Auto-Fill Dr/Cr Lines</button>
               </div>
+
+              <div id="vchPendingBillsBar" class="pending-bills-bar hidden"></div>
 
               <div class="table-wrap">
                 <table class="data-table">
@@ -556,6 +605,7 @@
               <div class="card-header">
                 <div><h2 class="card-title">Inventory Items &amp; HSN/SAC Register</h2><p class="card-subtitle">Click any item row to inspect stock valuation, margins, and quick-create sales or purchase entries.</p></div>
               </div>
+              <div id="stockSummaryStrip" style="margin-bottom:14px;"></div>
               <details id="stockFormDisclosure" class="create-disclosure">
                 <summary><span>+ Add New Stock Item / SKU / Barcode</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Click to expand form</span></summary>
                 <div class="disclosure-body">
@@ -851,6 +901,7 @@
               <button type="button" data-nbtab="pdc" onclick="BooksTallyPro && BooksTallyPro.switchSub('nbtab','data-nbtab','pdc'); BooksTallyPro.loadPdcRegister()" class="subtab-btn">PDC Maturity</button>
             </div>
             <div id="nbtab-brs" class="nbtab-pane" style="display:flex;flex-direction:column;gap:14px;">
+              <div id="bankingAccountsStrip"></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
                 <div><label class="field-label">Bank Account</label><select id="brsBankSelect" onchange="BooksTallyPro && BooksTallyPro.loadBrs()"></select></div>
                 <button type="button" onclick="BooksTallyPro && BooksTallyPro.loadBrs()" class="btn btn-primary btn-sm">Load BRS</button>
@@ -1185,6 +1236,9 @@
 
       </div>
     </main>
+
+    <!-- SIGNATURE TALLYPRIME RIGHT-EDGE CONTEXT FUNCTION KEY RAIL -->
+    <aside id="rightFKeyRail" class="right-fkey-rail" aria-label="Tally Function Shortcuts"></aside>
 
     <!-- QUIET KEYBOARD STATUS FOOTER -->
     <footer class="app-footer">

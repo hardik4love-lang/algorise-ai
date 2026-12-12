@@ -348,8 +348,35 @@
     },
 
     // Banking: BRS & Cheques
+    renderBankingAccountsStrip(activeBank) {
+      const strip = document.getElementById("bankingAccountsStrip");
+      if (!strip) return;
+      const st = core().getState() || {};
+      const ledgers = (st.ledgers || []).filter((l) => ["Bank Accounts", "Bank OD A/c", "Cash-in-Hand"].includes(l.parentGroup));
+      if (!ledgers.length) { strip.innerHTML = ""; return; }
+      const balMap = {};
+      for (const l of ledgers) balMap[l.name] = (l.openingDrCr === "DR" ? 1 : -1) * Number(l.openingPaise || 0);
+      for (const v of st.vouchers || []) {
+        if (v.status === "CANCELLED" || v.isPdc) continue;
+        for (const e of v.entries || []) {
+          if (e.ledgerName in balMap) balMap[e.ledgerName] += (e.drCr === "DR" ? 1 : -1) * Number(e.amountPaise || 0);
+        }
+      }
+      strip.innerHTML = `<div class="accounts-strip-grid">${ledgers.map((l) => {
+        const net = (balMap[l.name] || 0) / 100;
+        const isBank = l.parentGroup !== "Cash-in-Hand";
+        const isActive = l.name === activeBank;
+        return `<button type="button" onclick="${isBank ? `const s=document.getElementById('brsBankSelect'); if(s){s.value='${esc(l.name)}'; BooksTallyPro.loadBrs();}` : `BooksCore.openLedgerDrawer('${esc(l.name)}')`}" class="acct-mini-card" style="text-align:left;${isActive ? "border-color:var(--brand);background:var(--brand-soft);" : ""}">
+          <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">${esc(l.parentGroup)}</div>
+          <div style="font-weight:700;font-size:12.5px;margin:2px 0;">${esc(l.name)}</div>
+          <div class="num" style="font-weight:800;font-size:14px;color:${net >= 0 ? "var(--success)" : "var(--danger)"};">${inrNum(Math.abs(net))} ${net >= 0 ? "Dr" : "Cr"}</div>
+        </button>`;
+      }).join("")}</div>`;
+    },
+
     async loadBrs() {
       const bank = document.getElementById("brsBankSelect")?.value || "HDFC Bank Current A/c";
+      this.renderBankingAccountsStrip(bank);
       try {
         const res = await api(`/accounting/companies/${cid()}/banking/brs?bank_ledger=${encodeURIComponent(bank)}`);
         document.getElementById("brsSummaryContainer").innerHTML = `
@@ -842,8 +869,18 @@
       if (c) this.renderFinancialReport("bs", c);
     },
 
+    toggleReportDetail() {
+      window.__tallyReportDetailed = window.__tallyReportDetailed === undefined ? false : !window.__tallyReportDetailed;
+      const tab = window.__activeReportTab || "bs";
+      const c = document.getElementById("reportContainer");
+      if (c && ["pnl", "bs"].includes(tab)) this.renderFinancialReport(tab, c);
+      core().renderRightFKeyRail?.();
+      window.BooksToast?.show(window.__tallyReportDetailed === false ? "Switched to Condensed Group view (Alt+F1)" : "Switched to Detailed Ledger view (Alt+F1)", "info", { durationMs: 2200 });
+    },
+
     // Full Tally Financial Reports
     async renderFinancialReport(tab, container) {
+      const isDetailed = window.__tallyReportDetailed !== false;
       const pWin = window.__tallyPeriod || {};
       const qs = new URLSearchParams({ report: tab });
       if (pWin.from) qs.set("date_from", pWin.from);
@@ -852,24 +889,32 @@
         const data = await api(`/accounting/companies/${cid()}/reports/financials?${qs.toString()}`);
         let html = "";
         if (tab === "pnl") {
+          const sumGroup = (arr, title) => {
+            if (!isDetailed) {
+              const tot = (arr || []).reduce((s, x) => s + Number(x.amount || 0), 0);
+              return tot > 0 ? [{ ledger_name: title, amount: tot, strong: true, expandOnClick: true }] : [];
+            }
+            return arr || [];
+          };
           const drLines = [
             { ledger_name: "Opening Stock", amount: data.opening_stock },
-            ...(data.sections.purchases || []),
-            ...(data.sections.direct_expenses || []),
+            ...sumGroup(data.sections.purchases, "Purchase Accounts (Alt+F1 to expand)"),
+            ...sumGroup(data.sections.direct_expenses, "Direct Expenses"),
             ...(Number(data.gross_profit || 0) >= 0 ? [{ ledger_name: "Gross Profit c/d", amount: data.gross_profit, strong: true }] : []),
-            ...(data.sections.indirect_expenses || []),
+            ...sumGroup(data.sections.indirect_expenses, "Indirect Expenses (Alt+F1 to expand)"),
             ...(Number(data.net_profit || 0) >= 0 ? [{ ledger_name: "Net Profit (Transferred to Capital)", amount: data.net_profit, highlight: true }] : []),
           ];
           const crLines = [
-            ...(data.sections.sales || []),
-            ...(data.sections.direct_incomes || []),
+            ...sumGroup(data.sections.sales, "Sales Accounts (Alt+F1 to expand)"),
+            ...sumGroup(data.sections.direct_incomes, "Direct Incomes"),
             { ledger_name: "Closing Stock", amount: data.closing_stock },
             ...(Number(data.gross_profit || 0) >= 0 ? [{ ledger_name: "Gross Profit b/d", amount: data.gross_profit, strong: true }] : []),
-            ...(data.sections.indirect_incomes || []),
+            ...sumGroup(data.sections.indirect_incomes, "Indirect Incomes"),
             ...(Number(data.net_profit || 0) < 0 ? [{ ledger_name: "Net Loss", amount: Math.abs(Number(data.net_profit || 0)), highlight: true }] : []),
           ];
-          const rowHtml = (l) => `<tr class="${l.strong || l.highlight ? "group-parent-row" : "clickable-row"}" ${l.parent_group ? `onclick="BooksCore.openLedgerDrawer('${esc(l.ledger_name)}')"` : ""}><td>${esc(l.ledger_name)}${l.parent_group ? ` <span style="font-size:10px;color:var(--text-muted);">(${esc(l.parent_group)})</span>` : ""}</td><td class="num text-right" style="${l.highlight ? "color:var(--brand);" : ""}">${inrNum(l.amount)}</td></tr>`;
+          const rowHtml = (l) => `<tr class="${l.strong || l.highlight ? "group-parent-row" : ""} ${l.parent_group || l.expandOnClick ? "clickable-row" : ""}" ${l.expandOnClick ? `onclick="BooksTallyPro.toggleReportDetail()"` : l.parent_group ? `onclick="BooksCore.openLedgerDrawer('${esc(l.ledger_name)}')"` : ""}><td>${esc(l.ledger_name)}${l.parent_group ? ` <span style="font-size:10px;color:var(--text-muted);">(${esc(l.parent_group)})</span>` : ""}</td><td class="num text-right" style="${l.highlight ? "color:var(--brand);" : ""}">${inrNum(l.amount)}</td></tr>`;
           html = `
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" onclick="BooksTallyPro.toggleReportDetail()" class="btn btn-xs">${isDetailed ? "Alt+F1: Condensed View" : "Alt+F1: Detailed Ledgers"}</button></div>
             <div class="kpi-grid" style="margin-bottom:12px;">
               <div class="kpi-card"><div class="kpi-label">Sales Turnover</div><div class="kpi-value num">${inrNum(data.sales_total)}</div></div>
               <div class="kpi-card"><div class="kpi-label">Purchases + Direct</div><div class="kpi-value num">${inrNum(Number(data.purchase_total) + Number(data.direct_expense_total))}</div></div>
@@ -883,14 +928,14 @@
           `;
           lastPrintHtml = { title: "Trading & Profit and Loss Account (T-Format)", subtitle: `Opening Stock ${inrNum(data.opening_stock)} · Closing Stock ${inrNum(data.closing_stock)}`, html };
         } else if (tab === "bs") {
-          const liabRows = Object.entries(data.liabilities_by_group || {}).flatMap(([g, rows]) => [
-            `<tr class="group-parent-row"><td colspan="2">${esc(g)}</td></tr>`,
-            ...rows.map((r) => `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(r.ledger_name)}')"><td style="padding-left:20px;">${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`),
-          ]).join("");
-          const assetRows = Object.entries(data.assets_by_group || {}).flatMap(([g, rows]) => [
-            `<tr class="group-parent-row"><td colspan="2">${esc(g)}</td></tr>`,
-            ...rows.map((r) => `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(r.ledger_name)}')"><td style="padding-left:20px;">${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`),
-          ]).join("");
+          const buildGroupRows = (groupMap) => Object.entries(groupMap || {}).flatMap(([g, rows]) => {
+            const gTotal = (rows || []).reduce((s, r) => s + Number(r.amount || 0), 0);
+            const grpRow = `<tr class="group-parent-row clickable-row" onclick="BooksTallyPro.toggleReportDetail()"><td>${esc(g)} (${rows.length})</td><td class="num text-right">${inrNum(gTotal)}</td></tr>`;
+            if (!isDetailed) return [grpRow];
+            return [grpRow, ...rows.map((r) => `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(r.ledger_name)}')"><td style="padding-left:20px;">${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`)];
+          }).join("");
+          const liabRows = buildGroupRows(data.liabilities_by_group);
+          const assetRows = buildGroupRows(data.assets_by_group);
           const liabTable = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Sources / Liabilities (Click ledger to drill)</th><th class="text-right">Amount</th></tr></thead><tbody>${liabRows}<tr class="group-parent-row"><td>Net Profit (Retained)</td><td class="num text-right">${inrNum(data.net_profit)}</td></tr></tbody></table></div>`;
           const assetTable = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Application / Assets (Click ledger to drill)</th><th class="text-right">Amount</th></tr></thead><tbody>${assetRows}</tbody></table></div>`;
           const gridStyle = lastBsLayout === "horizontal" ? "grid-template-columns:repeat(auto-fit,minmax(280px,1fr));" : "grid-template-columns:minmax(0,1fr);";
@@ -898,6 +943,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
               <div class="notice num" style="flex:1;">Sources: <strong>${inrNum(data.total_liabilities_and_equity)}</strong> · Assets: <strong>${inrNum(data.total_assets)}</strong> · Variance: <strong>${inrNum(data.difference)}</strong></div>
               <div style="display:flex;gap:4px;">
+                <button type="button" onclick="BooksTallyPro.toggleReportDetail()" class="btn btn-sm">${isDetailed ? "Condensed" : "Alt+F1 Detailed"}</button>
                 <button type="button" onclick="BooksTallyPro.setBsLayout('horizontal')" class="btn btn-sm ${lastBsLayout === "horizontal" ? "btn-primary" : ""}">Horizontal T-View</button>
                 <button type="button" onclick="BooksTallyPro.setBsLayout('vertical')" class="btn btn-sm ${lastBsLayout === "vertical" ? "btn-primary" : ""}">Vertical Schedule III</button>
               </div>
