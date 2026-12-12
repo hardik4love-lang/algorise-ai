@@ -443,6 +443,31 @@ def wait_for_server(host: str, port: int, timeout_s: float = 25.0) -> bool:
     return False
 
 
+def _ensure_windowless_stdio(log_file: str) -> None:
+    """Attach safe line-buffered log streams when running under consoleless pythonw.exe."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        log_path = Path(log_file)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        stream = open(log_path, "a", encoding="utf-8", buffering=1)
+    except OSError:
+        stream = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
+
+def _notify_launch_error(message: str) -> None:
+    """Display a clear native Windows alert when windowless startup fails."""
+    if os.name == "nt" and not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            ctypes.windll.user32.MessageBoxW(None, message, "Algorise BooksOS — Launch Error", 0x10)
+        except Exception:
+            pass
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Algorise BooksOS Offline Desktop App")
     parser.add_argument("--host", default=DEFAULT_HOST)
@@ -458,6 +483,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     paths = configure_offline_environment(args.data_dir, prefer_non_c=not args.no_prefer_non_c)
+    _ensure_windowless_stdio(paths["log_file"])
     app_root = resolve_app_root()
     if str(app_root) not in sys.path:
         sys.path.insert(0, str(app_root))
@@ -480,29 +506,46 @@ def main(argv: Optional[list[str]] = None) -> int:
     server_thread = None
 
     if not already_running:
-        import uvicorn
+        try:
+            import uvicorn
 
-        config = uvicorn.Config(
-            "engine.booksos_desktop_app:app",
-            host=args.host,
-            port=port,
-            log_level="warning",
-            workers=1,
-        )
-        server = uvicorn.Server(config)
+            config = uvicorn.Config(
+                "engine.booksos_desktop_app:app",
+                host=args.host,
+                port=port,
+                log_level="warning",
+                use_colors=False,
+                workers=1,
+            )
+            server = uvicorn.Server(config)
+        except Exception as exc:
+            if splash_done is not None:
+                splash_done.set()
+            msg = f"Failed to initialize BooksOS engine: {exc}\nLog: {paths['log_file']}"
+            print(msg, file=sys.stderr, flush=True)
+            _notify_launch_error(msg)
+            return 1
 
         def _run_server() -> None:
             try:
                 server.run()
             except Exception as exc:
-                Path(paths["log_file"]).write_text(f"BooksOS server error: {exc}\n", encoding="utf-8")
+                msg = f"BooksOS server error: {exc}\n"
+                print(msg, file=sys.stderr, flush=True)
+                try:
+                    with open(paths["log_file"], "a", encoding="utf-8") as lf:
+                        lf.write(msg)
+                except OSError:
+                    pass
 
         server_thread = threading.Thread(target=_run_server, daemon=True)
         server_thread.start()
         if not wait_for_server(args.host, port):
             if splash_done is not None:
                 splash_done.set()
-            print(f"ERROR: Timed out waiting for Algorise BooksOS offline engine. Check {paths['log_file']}")
+            msg = f"Timed out waiting for Algorise BooksOS offline engine.\nCheck log: {paths['log_file']}"
+            print(f"ERROR: {msg}", flush=True)
+            _notify_launch_error(msg)
             return 1
 
     drive_label = (

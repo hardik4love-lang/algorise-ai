@@ -371,6 +371,27 @@ def test_non_c_drive_protection_and_rolling_sqlite_backup(tmp_path, monkeypatch)
     assert info["rolling_backup_count"] == 3
     assert info["latest_backup_at"]
 
+    # Windowless pythonw.exe stdio guard handles None stdout/stderr without uvicorn logging crash
+    prev_out, prev_err = sys.stdout, sys.stderr
+    try:
+        sys.stdout = None
+        sys.stderr = None
+        log_file = tmp_path / "windowless_test.log"
+        booksos_desktop._ensure_windowless_stdio(str(log_file))
+        assert sys.stdout is not None and sys.stderr is not None
+        assert sys.stdout.isatty() is False
+        import uvicorn
+        cfg = uvicorn.Config("engine.booksos_desktop_app:app", host="127.0.0.1", port=0, log_level="warning", use_colors=False)
+        assert cfg.use_colors is False
+    finally:
+        for stream in (sys.stdout, sys.stderr):
+            if stream not in (prev_out, prev_err, None):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        sys.stdout, sys.stderr = prev_out, prev_err
+
     # Frozen build picks detected non-C: fixed drive cleanly when writable and no legacy C: DB exists
     mock_non_c = tmp_path / "mock_d_drive"
     monkeypatch.setattr(booksos_desktop.sys, "frozen", True, raising=False)
