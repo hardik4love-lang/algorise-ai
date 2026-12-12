@@ -543,6 +543,76 @@
     }
   };
 
+  let lockMaskActive = false;
+
+  async function hashPinLocal(cid, pin) {
+    try {
+      if (!window.crypto?.subtle) return "";
+      const data = new TextEncoder().encode(`booksos-pin-v1:${cid}:${pin}`);
+      const digest = await window.crypto.subtle.digest("SHA-256", data);
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (_e) { return ""; }
+  }
+
+  function setAppLocked(locked) {
+    document.body.classList.toggle("app-locked", Boolean(locked));
+    const authDlg = document.getElementById("authDialog");
+    if (authDlg) authDlg.setAttribute("closedby", locked ? "none" : "any");
+  }
+
+  function renderLockCompanySelect() {
+    const wrap = document.getElementById("lockCompanyPickerWrap");
+    const sel = document.getElementById("lockCompanySelect");
+    const maskBtn = document.getElementById("lockMaskToggleBtn");
+    if (!sel || !wrap) return;
+    if (!session || session.mode !== "tenant" || !(session.companies || []).length) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    const list = session.companies || [];
+    sel.innerHTML = list.map((c, idx) => {
+      const label = lockMaskActive
+        ? `****** (${escapeHtml(c.company_id || `Vault #${idx + 1}`)})`
+        : `${escapeHtml(c.business_name || c.company_id)}${c.gstin ? ` · ${escapeHtml(c.gstin)}` : ""}`;
+      return `<option value="${escapeHtml(c.company_id)}">${label}</option>`;
+    }).join("");
+    if (session.activeCompanyId && list.some((c) => c.company_id === session.activeCompanyId)) {
+      sel.value = session.activeCompanyId;
+    }
+    if (maskBtn) maskBtn.textContent = lockMaskActive ? "Show Name" : "Mask Name (******)";
+  }
+
+  window.toggleLockVaultMask = function () {
+    lockMaskActive = !lockMaskActive;
+    renderLockCompanySelect();
+  };
+
+  window.switchAccountFromLock = function () {
+    const lockDlg = document.getElementById("privacyLockDialog");
+    if (lockDlg && lockDlg.open) lockDlg.close();
+    window.toggleAuthTab("login");
+    window.openAuthModal();
+  };
+
+  window.enterSandboxFromLock = async function () {
+    const lockDlg = document.getElementById("privacyLockDialog");
+    if (lockDlg && lockDlg.open) lockDlg.close();
+    await window.enterSandboxMode();
+  };
+
+  async function finishAuthenticatedBoot(preferredMode) {
+    setAppLocked(false);
+    const authDlg = document.getElementById("authDialog");
+    if (authDlg && authDlg.open) authDlg.close();
+    const lockDlg = document.getElementById("privacyLockDialog");
+    if (lockDlg && lockDlg.open) lockDlg.close();
+    if (preferredMode && typeof window.setDashboardMode === "function") {
+      window.setDashboardMode(preferredMode);
+    }
+    await window.syncWithBackend();
+  }
+
   // Auth & Branch Management
   window.openAuthModal = function () {
     const dlg = document.getElementById("authDialog");
@@ -558,6 +628,7 @@
   window.submitRegisterWorkspace = async function (event) {
     event.preventDefault();
     try {
+      const pin = document.getElementById("regPin").value.trim();
       const res = await apiFetch("/accounting/workspace/register", {
         method: "POST",
         body: JSON.stringify({
@@ -566,38 +637,60 @@
           email: document.getElementById("regEmail").value.trim(),
           phone: document.getElementById("regPhone").value.trim(),
           gstin: document.getElementById("regGstin").value.trim().toUpperCase(),
-          pin: document.getElementById("regPin").value.trim(),
+          pin,
           ca_partner_id: document.getElementById("regCaCode").value.trim(),
         }),
       });
-      session = { mode: "tenant", apiKey: res.api_key, activeCompanyId: res.active_company.company_id, companies: res.companies || [res.active_company] };
+      const cid = res.active_company.company_id;
+      const pinHash = await hashPinLocal(cid, pin);
+      session = {
+        mode: "tenant",
+        apiKey: res.api_key,
+        activeCompanyId: cid,
+        companies: res.companies || [res.active_company],
+        localPinHashes: pinHash ? { [cid]: pinHash } : {},
+      };
       saveSession();
-      document.getElementById("authDialog").close();
-      await window.syncWithBackend();
+      await finishAuthenticatedBoot("gateway");
     } catch (err) { showElMsg("authFeedback", String(err.message || err), true); }
   };
   window.submitLoginWorkspace = async function (event) {
     event.preventDefault();
     try {
+      const pin = document.getElementById("loginPin").value.trim();
       const res = await apiFetch("/accounting/workspace/login", {
         method: "POST",
-        body: JSON.stringify({ email: document.getElementById("loginEmail").value.trim(), pin: document.getElementById("loginPin").value.trim() }),
+        body: JSON.stringify({ email: document.getElementById("loginEmail").value.trim(), pin }),
       });
-      session = { mode: "tenant", apiKey: res.api_key, activeCompanyId: res.active_company.company_id, companies: res.companies || [res.active_company] };
+      const companies = res.companies || [res.active_company];
+      const localPinHashes = {};
+      for (const c of companies) {
+        const h = await hashPinLocal(c.company_id, pin);
+        if (h) localPinHashes[c.company_id] = h;
+      }
+      session = {
+        mode: "tenant",
+        apiKey: res.api_key,
+        activeCompanyId: res.active_company.company_id,
+        companies,
+        localPinHashes,
+      };
       saveSession();
-      document.getElementById("authDialog").close();
-      await window.syncWithBackend();
+      await finishAuthenticatedBoot("gateway");
     } catch (err) { showElMsg("authFeedback", String(err.message || err), true); }
   };
   window.enterSandboxMode = async function () {
     session = { mode: "sandbox", apiKey: "", activeCompanyId: "demo_booksos_01", companies: [{ company_id: "demo_booksos_01", business_name: "Apex Fabrics & Traders (Sample)", gstin: "24AABCA1234F1Z5", plan_tier: "SAMPLE" }] };
-    saveSession();
+    try { localStorage.removeItem(SESSION_KEY); } catch (_e) {}
     state = buildSampleCompanyData();
+    setAppLocked(false);
     document.getElementById("authDialog").close();
+    const lockDlg = document.getElementById("privacyLockDialog");
+    if (lockDlg && lockDlg.open) lockDlg.close();
     await window.syncWithBackend();
   };
   window.signOutWorkspace = function () {
-    session = null; saveSession(); state = createEmptyState(); renderAll(); window.openAuthModal();
+    session = null; saveSession(); state = createEmptyState(); setAppLocked(true); renderAll(); window.toggleAuthTab("login"); window.openAuthModal();
   };
 
   window.openBranchModal = function () {
@@ -2670,38 +2763,71 @@
     document.body.classList.add(THEMES[themeIdx].cls);
     document.getElementById("themeToggleLabel").textContent = THEMES[themeIdx].label;
   };
-  window.lockVaultPrivacyScreen = function () {
-    document.getElementById("unlockPinInput").value = "";
+  window.lockVaultPrivacyScreen = function (isStartupLock = false) {
+    setAppLocked(true);
+    const pinInput = document.getElementById("unlockPinInput");
+    if (pinInput) pinInput.value = "";
     const fb = document.getElementById("lockFeedback");
     if (fb) fb.classList.add("hidden");
+    renderLockCompanySelect();
+    const heading = document.getElementById("lockHeading");
     const sub = document.getElementById("lockSubtitle");
+    if (heading) {
+      heading.textContent = session && session.mode === "tenant"
+        ? (isStartupLock ? "TallyVault Security Login" : "Workspace Security Lock Active")
+        : "Sample Workspace Locked";
+    }
     if (sub) {
       sub.textContent = session && session.mode === "tenant"
-        ? "Enter your workspace security PIN to resume viewing financial balances."
-        : "Sample workspace locked. Click Unlock BooksOS to resume interactive preview.";
+        ? "Select company and verify Security PIN before accessing Gateway of Tally & books."
+        : "Click Unlock to resume interactive sample preview.";
     }
-    const dlg = document.getElementById("privacyLockDialog"); if (!dlg.open) dlg.showModal();
+    const dlg = document.getElementById("privacyLockDialog");
+    if (!dlg.open) dlg.showModal();
+    setTimeout(() => pinInput?.focus(), 40);
   };
   window.unlockVaultPrivacyScreen = async function (e) {
     e.preventDefault();
     const pin = document.getElementById("unlockPinInput").value.trim();
     if (session && session.mode === "tenant") {
       if (!pin) {
-        showElMsg("lockFeedback", "Enter your workspace security PIN to unlock.", true);
+        showElMsg("lockFeedback", "Enter your workspace Security PIN to unlock.", true);
         return;
       }
+      const targetCid = document.getElementById("lockCompanySelect")?.value || session.activeCompanyId || state.company?.id;
+      let verified = false;
       try {
-        await apiFetch(`/accounting/companies/${state.company.id}/verify-pin`, {
+        await apiFetch(`/accounting/companies/${targetCid}/verify-pin`, {
           method: "POST",
           body: JSON.stringify({ pin }),
         });
+        verified = true;
       } catch (err) {
-        showElMsg("lockFeedback", String(err.message || "Incorrect security PIN"), true);
-        return;
+        const msg = String(err.message || "");
+        const offlineNetwork = err instanceof TypeError || /Failed to fetch|NetworkError/i.test(msg);
+        if (offlineNetwork && session.localPinHashes?.[targetCid]) {
+          const checkHash = await hashPinLocal(targetCid, pin);
+          verified = Boolean(checkHash && checkHash === session.localPinHashes[targetCid]);
+        }
+        if (!verified) {
+          showElMsg("lockFeedback", offlineNetwork ? "Offline PIN verification failed or PIN not cached yet." : (msg || "Incorrect security PIN"), true);
+          return;
+        }
       }
+      session.activeCompanyId = targetCid;
+      const cachedHash = await hashPinLocal(targetCid, pin);
+      if (cachedHash) {
+        session.localPinHashes = { ...(session.localPinHashes || {}), [targetCid]: cachedHash };
+      }
+      saveSession();
+      const fb = document.getElementById("lockFeedback");
+      if (fb) fb.classList.add("hidden");
+      await finishAuthenticatedBoot("gateway");
+      return;
     }
     const fb = document.getElementById("lockFeedback");
     if (fb) fb.classList.add("hidden");
+    setAppLocked(false);
     document.getElementById("privacyLockDialog").close();
   };
 
@@ -2862,6 +2988,11 @@
     });
 
     document.querySelectorAll("dialog.erp-dialog, dialog.erp-drawer").forEach((dlg) => {
+      dlg.addEventListener("cancel", (ev) => {
+        if ((dlg.id === "authDialog" || dlg.id === "privacyLockDialog") && document.body.classList.contains("app-locked")) {
+          ev.preventDefault();
+        }
+      });
       dlg.addEventListener("close", () => {
         dlg.returnValue = "";
         if (!document.querySelector("dialog[open]:not(#detailDrawerDialog)") && deferredToasts.length) {
@@ -2909,7 +3040,18 @@
     const reqView = params.get("view");
     if (reqView && VIEW_TITLES[reqView]) window.switchView(reqView);
 
-    if (session && session.activeCompanyId) await window.syncWithBackend();
-    else { renderAll(); refreshStorageProtectionUI(); window.openAuthModal(); }
+    // TallyPrime Security Startup Stage: NEVER auto-expose accounting workspace or balances without login/PIN
+    setAppLocked(true);
+    if (session && session.mode === "tenant" && session.activeCompanyId) {
+      renderAll();
+      refreshStorageProtectionUI();
+      window.lockVaultPrivacyScreen(true);
+    } else {
+      session = null;
+      saveSession();
+      renderAll();
+      refreshStorageProtectionUI();
+      window.openAuthModal();
+    }
   });
 })();

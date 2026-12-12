@@ -4,18 +4,19 @@
    into shared HTTP Cache Storage (tenant bootstrap lives in IndexedDB).
    ============================================================================ */
 
-const CACHE_NAME = "booksos-shell-v20261210";
+const LEGACY_CACHE_NAMES = ["booksos-shell-v20261210"];
+const CACHE_NAME = "booksos-shell-v20261213";
 const APP_SHELL_ASSETS = [
   "/algorise-accounting/",
   "/algorise-accounting/index.html",
   "/algorise-accounting/download.html",
   "/algorise-accounting/guides.html",
-  "/algorise-accounting/booksos.css?v=20261211",
-  "/algorise-accounting/app.js?v=20261210",
-  "/algorise-accounting/offline-sync.js?v=20261210",
-  "/algorise-accounting/tally-pro.js?v=20261211",
+  "/algorise-accounting/booksos.css?v=20261213",
+  "/algorise-accounting/app.js?v=20261210&b=20261213",
+  "/algorise-accounting/offline-sync.js?v=20261210&b=20261213",
+  "/algorise-accounting/tally-pro.js?v=20261213",
   "/algorise-accounting/tally-pro-print.js?v=20261205",
-  "/algorise-accounting/invoice-print.js?v=20261211",
+  "/algorise-accounting/invoice-print.js?v=20261213",
   "/algorise-accounting/qr.js?v=20261205",
   "/algorise-accounting/manifest.webmanifest",
   "/algorise-accounting/samples/tally_sample_masters.xml",
@@ -81,7 +82,7 @@ self.addEventListener("fetch", (event) => {
 
   if (req.mode === "navigate" && url.pathname.startsWith("/algorise-accounting")) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: "no-store" })
         .then((resp) => {
           if (resp && resp.status === 200) {
             const copy = resp.clone();
@@ -96,7 +97,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isStaticShellPath(url.pathname)) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: "no-store" })
         .then((resp) => {
           if (resp && resp.status === 200 && resp.type === "basic") {
             const copy = resp.clone();

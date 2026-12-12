@@ -13,9 +13,9 @@
   <link rel="icon" href="/assets/booksos.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/assets/booksos-icon-192.png" />
   <link rel="manifest" href="/algorise-accounting/manifest.webmanifest" />
-  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261211" />
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261213" />
 </head>
-<body class="theme-light stripe-view">
+<body class="theme-light stripe-view app-locked">
 
   <div class="app-shell">
     <!-- LEFT EXECUTIVE SIDEBAR -->
@@ -1246,27 +1246,33 @@
   </div>
 
   <!-- MODAL 1: ONBOARDING / SIGN-IN SPLIT CARD (modern-web-guidance compliant) -->
-  <dialog id="authDialog" class="erp-dialog wide-dialog" closedby="any" aria-labelledby="authDialogHeading">
+  <dialog id="authDialog" class="erp-dialog wide-dialog" closedby="none" aria-labelledby="authDialogHeading">
     <div class="auth-split">
       <div class="auth-aside">
         <div>
-          <div style="font-size:16px;font-weight:700;color:#FFFFFF;margin-bottom:8px;">Algorise BooksOS</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+            <img src="/assets/booksos-icon-64.png" alt="Algorise BooksOS Logo" width="32" height="32" style="border-radius:8px;display:block;" />
+            <div>
+              <div style="font-size:16px;font-weight:700;color:#FFFFFF;">Algorise BooksOS</div>
+              <div style="font-size:10.5px;color:#38BDF8;">Protected Company Gateway</div>
+            </div>
+          </div>
           <p style="font-size:12px;color:#94A3B8;margin:0 0 18px;">Commercial GST billing, inventory, and Tally-speed accounting built for privacy.</p>
           <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;font-size:12px;">
+            <li>✓ PIN-Protected Company Startup (TallyVault Guard)</li>
             <li>✓ 0-Loss Offline Desktop (Non-C: Drive) + Auto Cloud Mirror</li>
             <li>✓ Stock/HSN &amp; Barcode POS + 80mm Slip &amp; A4 GST PDF</li>
             <li>✓ Import Tally XML, Vyapar, Zoho, Busy, Marg &amp; Excel</li>
-            <li>✓ Encrypted backups to your own Gmail &amp; Google Drive</li>
           </ul>
         </div>
-        <div style="font-size:11px;color:#64748B;">7-day full free trial · No card required</div>
+        <div style="font-size:11px;color:#64748B;">7-day full free trial · Security PIN required</div>
       </div>
 
       <div style="padding:20px 22px;background:var(--bg-surface);">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-          <h1 id="authDialogHeading" class="dialog-title" style="font-size:16px;">Business Account</h1>
+          <h1 id="authDialogHeading" class="dialog-title" style="font-size:16px;">Select / Sign In to Business Account</h1>
           <form method="dialog" style="margin:0;">
-            <button type="submit" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
+            <button type="submit" id="authCloseBtn" value="close" class="btn btn-ghost btn-sm" aria-label="Close">Close</button>
           </form>
         </div>
 
@@ -1417,14 +1423,33 @@
     </div>
   </dialog>
 
-  <!-- MODAL 6: PRIVACY LOCK (Ctrl+L) -->
+  <!-- MODAL 6: TALLYVAULT / COMPANY SECURITY LOGIN GATE (Startup & Ctrl+L) -->
   <dialog id="privacyLockDialog" class="erp-dialog" closedby="none" aria-labelledby="lockHeading">
-    <form method="dialog" onsubmit="unlockVaultPrivacyScreen(event)" class="dialog-body" style="text-align:center;display:flex;flex-direction:column;gap:12px;margin:0;">
-      <h1 id="lockHeading" class="dialog-title">Workspace Privacy Lock Active</h1>
-      <p id="lockSubtitle" style="margin:0;color:var(--text-muted);font-size:12px;">Enter your workspace security PIN to unlock balances.</p>
-      <input type="password" id="unlockPinInput" autofocus placeholder="Enter security PIN" class="num" style="text-align:center;" />
+    <form method="dialog" onsubmit="unlockVaultPrivacyScreen(event)" class="dialog-body" style="display:flex;flex-direction:column;gap:12px;margin:0;">
+      <div style="display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <img src="/assets/booksos-icon-64.png" alt="Algorise BooksOS Logo" width="40" height="40" style="border-radius:10px;display:block;flex:none;" />
+        <div>
+          <h1 id="lockHeading" class="dialog-title" style="font-size:15.5px;margin:0;">Company Security Login</h1>
+          <p id="lockSubtitle" style="margin:2px 0 0;color:var(--text-muted);font-size:11.5px;">Verify Security PIN before accessing Gateway of Tally &amp; company books.</p>
+        </div>
+      </div>
+      <div id="lockCompanyPickerWrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label for="lockCompanySelect" class="field-label" style="margin:0;">Select Company Vault</label>
+          <button type="button" id="lockMaskToggleBtn" onclick="toggleLockVaultMask()" class="btn btn-ghost btn-xs" style="font-size:10.5px;">Mask Name (******)</button>
+        </div>
+        <select id="lockCompanySelect" class="num" style="font-weight:600;"></select>
+      </div>
+      <div>
+        <label for="unlockPinInput" class="field-label">Security PIN / Password *</label>
+        <input type="password" id="unlockPinInput" autofocus autocomplete="current-password" placeholder="Enter your workspace Security PIN" class="num" style="font-size:13.5px;letter-spacing:0.12em;" />
+      </div>
       <div id="lockFeedback" class="hidden notice notice-danger"></div>
-      <button type="submit" class="btn btn-primary" style="width:100%;">Unlock BooksOS</button>
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:9px;">Unlock Company &amp; Enter Gateway →</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;">
+        <button type="button" id="lockSwitchAccountBtn" onclick="switchAccountFromLock()" class="btn btn-ghost btn-sm" style="padding-left:0;color:var(--brand);">Switch Account / Register Company</button>
+        <button type="button" onclick="enterSandboxFromLock()" class="btn btn-ghost btn-sm" style="padding-right:0;color:var(--text-muted);">Sample Mode</button>
+      </div>
     </form>
   </dialog>
 
@@ -1505,10 +1530,10 @@
 
   <script src="/config.js"></script>
   <script src="/algorise-accounting/qr.js?v=20261205"></script>
-  <script src="/algorise-accounting/invoice-print.js?v=20261211"></script>
+  <script src="/algorise-accounting/invoice-print.js?v=20261213"></script>
   <script src="/algorise-accounting/tally-pro-print.js?v=20261205"></script>
-  <script src="/algorise-accounting/offline-sync.js?v=20261210"></script>
-  <script src="/algorise-accounting/app.js?v=20261210"></script>
-  <script src="/algorise-accounting/tally-pro.js?v=20261211"></script>
+  <script src="/algorise-accounting/offline-sync.js?v=20261210&b=20261213"></script>
+  <script src="/algorise-accounting/app.js?v=20261210&b=20261213"></script>
+  <script src="/algorise-accounting/tally-pro.js?v=20261213"></script>
 </body>
 </html>

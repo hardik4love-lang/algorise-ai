@@ -1345,3 +1345,14 @@ body.theme-tally .right-fkey-rail { background: #E1EEFA; border-left-color: #B6C
     gap: 6px;
   }
 }
+
+/* TallyPrime Security Startup Shield: zero financial exposure until PIN/Login succeeds */
+body.app-locked .app-shell {
+  filter: blur(18px) saturate(0.55);
+  opacity: 0.16;
+  pointer-events: none;
+  user-select: none;
+}
+body.app-locked #authCloseBtn {
+  display: none;
+}
