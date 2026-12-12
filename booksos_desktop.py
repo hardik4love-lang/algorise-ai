@@ -13,6 +13,7 @@ import argparse
 from contextlib import closing
 import ctypes
 from datetime import datetime, timezone
+import json
 import os
 import shutil
 import socket
@@ -305,21 +306,47 @@ def find_app_browser_executable() -> Optional[Path]:
     return None
 
 
+def _ensure_maximized_profile_prefs(profile_dir: str) -> None:
+    """Persist maximized window state in Chromium/Edge app profile preferences."""
+    try:
+        pref_path = Path(profile_dir) / "Default" / "Preferences"
+        if not pref_path.is_file():
+            return
+        data = json.loads(pref_path.read_text(encoding="utf-8"))
+        browser_sec = data.setdefault("browser", {})
+        for key in ("window_placement", "window_placement_popup"):
+            sec = browser_sec.get(key)
+            if isinstance(sec, dict):
+                sec["maximized"] = True
+            else:
+                browser_sec[key] = {"maximized": True}
+        pref_path.write_text(json.dumps(data), encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 def launch_desktop_window(url: str, profile_dir: str) -> Optional[subprocess.Popen]:
-    """Open BooksOS in a standalone app window or fall back to OS browser."""
+    """Open BooksOS in a full-screen maximized standalone app window or OS browser."""
     exe = find_app_browser_executable()
     if exe:
         Path(profile_dir).mkdir(parents=True, exist_ok=True)
+        _ensure_maximized_profile_prefs(profile_dir)
         cmd = [
             str(exe),
             f"--app={url}",
             f"--user-data-dir={profile_dir}",
-            "--window-size=1420,900",
+            "--start-maximized",
             "--no-first-run",
             "--no-default-browser-check",
         ]
+        popen_kwargs: dict[str, Any] = {}
+        if os.name == "nt" and hasattr(subprocess, "STARTUPINFO"):
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 3  # SW_SHOWMAXIMIZED
+            popen_kwargs["startupinfo"] = si
         try:
-            return subprocess.Popen(cmd)
+            return subprocess.Popen(cmd, **popen_kwargs)
         except OSError:
             pass
     webbrowser.open(url, new=1)

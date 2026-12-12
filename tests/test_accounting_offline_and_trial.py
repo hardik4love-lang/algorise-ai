@@ -383,6 +383,15 @@ def test_non_c_drive_protection_and_rolling_sqlite_backup(tmp_path, monkeypatch)
         import uvicorn
         cfg = uvicorn.Config("engine.booksos_desktop_app:app", host="127.0.0.1", port=0, log_level="warning", use_colors=False)
         assert cfg.use_colors is False
+
+        # Maximized preference writer persists window_placement_popup.maximized=True
+        prof = tmp_path / "edge_prof"
+        (prof / "Default").mkdir(parents=True, exist_ok=True)
+        (prof / "Default" / "Preferences").write_text('{"browser": {"window_placement_popup": {"maximized": false}}}', encoding="utf-8")
+        booksos_desktop._ensure_maximized_profile_prefs(str(prof))
+        prefs = json.loads((prof / "Default" / "Preferences").read_text(encoding="utf-8"))
+        assert prefs["browser"]["window_placement_popup"]["maximized"] is True
+        assert prefs["browser"]["window_placement"]["maximized"] is True
     finally:
         for stream in (sys.stdout, sys.stderr):
             if stream not in (prev_out, prev_err, None):
