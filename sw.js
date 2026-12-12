@@ -3,7 +3,7 @@
    Always serves fresh online HTML/CSS/JS while keeping full offline fallback.
    ============================================================================== */
 
-const CACHE_NAME = 'guardian-angel-v3.4.0';
+const CACHE_NAME = 'guardian-angel-v3.5.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -13,7 +13,7 @@ const STATIC_ASSETS = [
   '/guardian_mobile.html',
   '/hrms.html',
   '/crm.html',
-  '/app.css?v=3.4.0',
+  '/app.css?v=3.5.0',
   '/config.js',
   '/manifest.webmanifest'
 ];

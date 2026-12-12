@@ -2,59 +2,608 @@
 <html lang="en" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FieldCRM Live GPS — Rep Route Polylines, Attendance Pings &amp; B2B Kanban Pipeline | Algorise</title>
-  <meta name="description" content="Track field sales executives on OpenStreetMap with live travel route polylines, browser GPS attendance check-ins, and interactive B2B pipeline Kanban boards." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FieldCRM &amp; Service Desk — Complaint Hub, Live GPS &amp; B2B Pipeline | Algorise</title>
+  <meta name="description" content="Production FieldCRM &amp; Service Desk on algorise-ai.com: 15-category service and complaint command tiles, live GPS technician routes, SLA tracking, AMC registry, and B2B pipeline." />
   <link rel="canonical" href="https://algorise-ai.com/crm.html" />
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
-  <link rel="stylesheet" href="/app.css?v=3.4.0" />
+  <link rel="stylesheet" href="/app.css?v=3.5.0" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <style>
-    body { background: #F8FAFC !important; color: #0F172A !important; font-family: 'Inter', system-ui, sans-serif; }
+    :root {
+      --target-size: 24px;
+      --crm-bg: #F4F6F9;
+      --crm-surface: #FFFFFF;
+      --crm-border: #DCE3EC;
+      --crm-text: #0F172A;
+      --crm-muted: #475569;
+    }
+    @media (pointer: coarse) {
+      :root { --target-size: 44px; }
+    }
+    html {
+      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    }
+    body {
+      background: var(--crm-bg) !important;
+      color: var(--crm-text) !important;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+      overflow-wrap: break-word;
+    }
     .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
-    .hero-mesh { background: radial-gradient(circle at 20% 20%, rgba(37, 99, 235, 0.24), transparent 45%), radial-gradient(circle at 80% 15%, rgba(16, 185, 129, 0.16), transparent 40%), linear-gradient(180deg, #0B1120 0%, #0F172A 100%); }
-    .card-panel { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
-    .table-wrap { overflow: auto; max-inline-size: 100%; border: 1px solid #E2E8F0; border-radius: 0.75rem; background: #FFF; }
-    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
-    thead th { position: sticky; top: 0; background: #F8FAFC; color: #475569; font-weight: 600; text-align: left; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; white-space: nowrap; }
-    tbody td { padding: 10px 14px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
-    dialog.exec-dialog { margin: auto; max-width: min(520px, calc(100dvw - 24px)); width: 100%; border-radius: 1rem; border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A; padding: 0; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28); }
-    dialog.exec-dialog:modal { overscroll-behavior: contain; }
-    dialog.exec-dialog::backdrop { background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
+    img, video, svg { max-inline-size: 100%; }
+    :where(a, code) { overflow-wrap: anywhere; }
+
+    /* Accessibility & Touch Targets (modern-web-guidance) */
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+    .skip-link:focus {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 90;
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.875rem;
+    }
+    :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+      min-block-size: var(--target-size);
+    }
+    :where(a:any-link, button, select, input, textarea, [tabindex]):focus-visible {
+      outline: 3px solid #2563EB;
+      outline-offset: 2px;
+    }
+
+    /* Vibrant AdminLTE-Inspired Status Tile Grid */
+    .crm-tile-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.875rem;
+    }
+    @media (min-width: 640px) {
+      .crm-tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    }
+    @media (min-width: 1024px) {
+      .crm-tile-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1280px) {
+      .crm-tile-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    }
+
+    .status-tile {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-radius: 0.5rem;
+      overflow: clip;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      text-align: center;
+    }
+    .status-tile:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+    }
+    .status-tile.is-active {
+      outline: 3px solid #0F172A;
+      outline-offset: 2px;
+    }
+    .status-tile-btn {
+      display: flex;
+      flex-direction: column;
+      inline-size: 100%;
+      block-size: 100%;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      text-align: center;
+      font: inherit;
+    }
+    .status-tile-body {
+      position: relative;
+      padding: 1.125rem 0.75rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      flex: 1 1 auto;
+      inline-size: 100%;
+    }
+    .status-tile-icon {
+      position: absolute;
+      top: 0.6rem;
+      right: 0.65rem;
+      opacity: 0.24;
+      pointer-events: none;
+    }
+    .status-tile-count {
+      font-size: clamp(1.75rem, 1.35rem + 1.1vw, 2.35rem);
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .status-tile-label {
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.25;
+      text-wrap: balance;
+    }
+    .status-tile-footer {
+      inline-size: 100%;
+      padding: 0.5rem 0.75rem;
+      background: rgba(0, 0, 0, 0.14);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      min-block-size: 38px;
+    }
+    .status-tile-darkink .status-tile-footer {
+      background: rgba(0, 0, 0, 0.08);
+    }
+
+    @media (forced-colors: active) {
+      .status-tile { border: 2px solid ButtonText; }
+      .status-tile-footer { border-top: 1px solid ButtonText; }
+    }
+
+    /* Card Panels & Responsive Tables */
+    .card-panel {
+      background: var(--crm-surface);
+      border: 1px solid var(--crm-border);
+      border-radius: 0.85rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    .table-wrap {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(560px, 75dvh);
+      border: 1px solid var(--crm-border);
+      border-radius: 0.75rem;
+      background: #FFFFFF;
+      container-type: inline-size;
+      overscroll-behavior: contain;
+    }
+    table.crm-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.8125rem;
+    }
+    table.crm-table thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: #F8FAFC;
+      color: #475569;
+      font-weight: 600;
+      text-align: left;
+      padding: 0.7rem 0.85rem;
+      border-bottom: 1px solid var(--crm-border);
+      white-space: nowrap;
+    }
+    table.crm-table tbody td,
+    table.crm-table tbody th {
+      padding: 0.75rem 0.85rem;
+      border-bottom: 1px solid #F1F5F9;
+      vertical-align: top;
+      text-align: left;
+    }
+    table.crm-table tbody tr:hover { background: #F8FAFC; }
+
+    /* Container-Query Stacked Table on Narrow Viewports (< 640px) */
+    @container (width < 640px) {
+      .crm-responsive-table table.crm-table,
+      .crm-responsive-table table.crm-table thead,
+      .crm-responsive-table table.crm-table tbody,
+      .crm-responsive-table table.crm-table tr,
+      .crm-responsive-table table.crm-table th,
+      .crm-responsive-table table.crm-table td {
+        display: block;
+      }
+      .crm-responsive-table table.crm-table thead { display: none; }
+      .crm-responsive-table table.crm-table tbody tr {
+        margin: 0.65rem;
+        border: 1px solid var(--crm-border);
+        border-radius: 0.65rem;
+        background: #FFFFFF;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .crm-responsive-table table.crm-table tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 1;
+        background: #F1F5F9;
+        border-radius: 0.65rem 0.65rem 0 0;
+        font-weight: 700;
+      }
+      .crm-responsive-table table.crm-table tbody td {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.4rem;
+        border-bottom: 1px solid #F1F5F9;
+      }
+      .crm-responsive-table table.crm-table tbody td:last-child { border-bottom: 0; }
+      .crm-responsive-table table.crm-table tbody td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: #475569;
+        font-size: 0.75rem;
+      }
+    }
+
+    /* Kanban Containment (modern-web-guidance INP optimization) */
+    .kanban-col {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 260px auto 420px;
+    }
+    @supports not (content-visibility: auto) {
+      .kanban-col { contain: layout style paint; }
+    }
+
+    /* Native Dialogs */
+    dialog.exec-dialog {
+      margin: auto;
+      max-width: min(600px, calc(100dvw - 24px));
+      width: 100%;
+      max-block-size: calc(100dvh - 32px);
+      border-radius: 0.9rem;
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #0F172A;
+      padding: 0;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      overscroll-behavior: contain;
+    }
+    dialog.exec-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(4px);
+      overscroll-behavior: contain;
+    }
+
+    /* Slide-out Quick Category Drawer */
+    .crm-drawer-backdrop[hidden] { display: none !important; }
+    .crm-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(15, 23, 42, 0.48);
+      display: flex;
+    }
+    .crm-drawer-panel {
+      inline-size: min(300px, 86dvw);
+      block-size: 100dvh;
+      background: #FFFFFF;
+      border-right: 1px solid var(--crm-border);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* Mobile Bottom Thumb Bar */
+    .mobile-bottom-bar {
+      position: fixed;
+      inset-inline: 0;
+      inset-block-end: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.97);
+      border-top: 1px solid var(--crm-border);
+      backdrop-filter: blur(10px);
+      padding-top: 0.35rem;
+      padding-bottom: max(0.45rem, env(safe-area-inset-bottom, 0px));
+      padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+    }
+    @media (min-width: 768px) {
+      .mobile-bottom-bar { display: none !important; }
+    }
+    @media (max-width: 767px) {
+      #ariaFloatingCopilot { display: none !important; }
+    }
+
     #fieldMap { width: 100%; height: 340px; border-radius: 0.85rem; border: 1px solid #CBD5E1; z-index: 1; }
+
+    /* Toast Stack */
+    .toast-region {
+      position: fixed;
+      inset-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+      inset-inline-end: 1rem;
+      z-index: 85;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-inline-size: min(360px, calc(100dvw - 2rem));
+      pointer-events: none;
+    }
+    @media (min-width: 768px) {
+      .toast-region { inset-block-end: 1.25rem; }
+    }
+    .toast-item {
+      pointer-events: auto;
+      padding: 0.75rem 1rem;
+      border-radius: 0.65rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+      border: 1px solid transparent;
+    }
+    .toast-ok { background: #0F172A; color: #FFFFFF; border-color: #334155; }
+    .toast-warn { background: #FFFBEB; color: #92400E; border-color: #FCD34D; }
+    .toast-err { background: #FEF2F2; color: #991B1B; border-color: #FECACA; }
+
+    /* Print Job Slip Mode */
+    #printJobSheetArea { display: none; }
+    @media print {
+      body > *:not(#printJobSheetArea) { display: none !important; }
+      #printJobSheetArea {
+        display: block !important;
+        padding: 16px;
+        background: #FFFFFF;
+        color: #000000;
+        font-size: 13px;
+      }
+    }
   </style>
 </head>
-<body class="antialiased">
+<body class="antialiased pb-24 md:pb-16">
+  <a href="#crmMainContent" class="skip-link visually-hidden">Skip to CRM dashboard</a>
+
+  <!-- Algorise Unified Top Navigation -->
   <div id="algoriseShellHeader"></div>
 
-  <main>
-    <!-- DARK HERO HEADER -->
-    <section class="hero-mesh text-white border-b border-slate-800">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div class="space-y-2 max-w-2xl">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-xs font-semibold">
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>FieldCRM · Live GPS Route Polylines + Haversine Travel + B2B Pipeline</span>
+  <!-- CRM OPERATOR TOP BAR (Inspired by Service Portal Reference) -->
+  <div class="bg-white border-b border-slate-200 md:sticky md:top-16 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button type="button" id="crmDrawerToggle" aria-expanded="false" aria-controls="crmQuickDrawer"
+                onclick="toggleQuickDrawer(true)"
+                aria-label="Open category navigation drawer"
+                class="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="welcomeOperatorText" class="text-sm sm:text-base font-bold text-slate-900 truncate">Welcome Ritesh Desai,</span>
+            <span id="workspaceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+              Demo Sandbox
+            </span>
           </div>
-          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Field Force Location, Client Visits &amp; Pipeline Velocity</h1>
-          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Monitor active territory reps on OpenStreetMap with connected travel route polylines, verify client visit check-ins via browser geolocation, and move deals cleanly from NEW to WON.
-          </p>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <span id="companyNameLabel" class="font-medium text-slate-700">Algorise FieldCRM Demo</span>
+            <span aria-hidden="true">&middot;</span>
+            <span id="syncStatusPill" class="inline-flex items-center gap-1 font-medium text-emerald-700">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span>Connecting...</span>
+            </span>
+            <span id="offlineQueueBadge" hidden class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="openComplaintModal()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">
+          + New Complaint
+        </button>
+        <button type="button" id="goLiveSwitchBtn" hidden onclick="openWorkspaceModal()" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">
+          Switch
+        </button>
+        <button type="button" id="logoutBtn" onclick="handleLogoutAction()" class="px-3.5 py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">
+          Go Live / Login
+        </button>
+      </div>
+    </div>
+
+    <!-- Primary Sub-Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 border-t border-slate-100 bg-slate-50/70">
+      <nav aria-label="CRM Sections" class="flex flex-wrap items-center justify-between gap-2 py-2">
+        <div role="tablist" aria-label="CRM Views" class="flex flex-wrap items-center gap-1.5">
+          <button type="button" role="tab" aria-selected="true" id="crmTab-home" onclick="switchCrmView('home')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap">
+            Home
+          </button>
+          <button type="button" role="tab" aria-selected="false" id="crmTab-complaints" onclick="switchCrmView('complaints')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+            Complaints &amp; Jobs <span id="tabCountAll" class="num ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[10px]">0</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" id="crmTab-gps" onclick="switchCrmView('gps')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+            Field GPS
+          </button>
+          <button type="button" role="tab" aria-selected="false" id="crmTab-pipeline" onclick="switchCrmView('pipeline')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+            Pipeline
+          </button>
+        </div>
+        <div class="hidden md:flex items-center gap-2 shrink-0">
+          <button type="button" onclick="syncFieldWorkspace(true)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+            Refresh
+          </button>
+          <button type="button" onclick="openCsvImportModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+            Import CSV
+          </button>
+          <button type="button" onclick="exportComplaintsCsv()" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+            Export CSV
+          </button>
+        </div>
+      </nav>
+    </div>
+  </div>
+
+  <!-- SLIDE-OUT CATEGORY DRAWER -->
+  <div id="crmQuickDrawer" hidden class="crm-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawerHeading" onclick="if(event.target===this) toggleQuickDrawer(false)">
+    <div class="crm-drawer-panel">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+        <h2 id="drawerHeading" class="text-sm font-bold text-slate-900">Service Categories (15)</h2>
+        <button type="button" onclick="toggleQuickDrawer(false)" class="px-2.5 py-1 rounded-md border border-slate-300 text-xs font-semibold text-slate-700">Close</button>
+      </div>
+      <div id="drawerCategoryList" class="space-y-1.5"></div>
+      <div class="pt-3 border-t border-slate-200 space-y-2">
+        <button type="button" onclick="toggleQuickDrawer(false); openProductModal()" class="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold">+ Register Service Product</button>
+        <button type="button" onclick="toggleQuickDrawer(false); openWorkspaceModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Switch / Go Live Workspace</button>
+        <a href="/aria.html" class="block w-full text-center py-2 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Open Aria AI Copilot &rarr;</a>
+      </div>
+    </div>
+  </div>
+
+  <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-6">
+    <!-- ==================== VIEW 1: HOME (15 COLORED STATUS TILES) ==================== -->
+    <section id="viewPanel-home" class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 id="crmMainContent" tabindex="-1" class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Home</h1>
+          <p class="text-xs sm:text-sm text-slate-600">Tap any status card &ldquo;More info&rdquo; to inspect, assign, update, or resolve live customer complaints.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="slaSummaryPill" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+            Loading SLA status...
+          </div>
+          <button type="button" onclick="openProductModal()" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">
+            + Service Product
+          </button>
+        </div>
+      </div>
+
+      <!-- EXACT 15-TILE VIBRANT DASHBOARD GRID -->
+      <section aria-label="Complaint and Service Status Counters" id="statusTileGrid" class="crm-tile-grid"></section>
+
+      <!-- TODAY'S ACTIONABLE DISPATCH & PRIORITY QUEUE ON HOME -->
+      <section class="card-panel p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 pb-3">
+          <div class="mr-auto">
+            <h2 class="text-base font-bold text-slate-900">Active Operations Queue <span id="homeQueueFilterTag" class="ml-1.5 text-xs font-semibold text-blue-700">(Urgent &amp; Open)</span></h2>
+            <p class="text-xs text-slate-500">Immediate Monday action queue &mdash; visits due today, SLA pending alerts, and active workbench repairs.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 md:pr-28">
+            <button type="button" onclick="switchCrmView('complaints')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
+              Open Full Ticket Desk &rarr;
+            </button>
+          </div>
+        </div>
+        <div id="homeQuickList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW 2: COMPLAINTS & SERVICE JOBS DESK ==================== -->
+    <section id="viewPanel-complaints" hidden class="space-y-5">
+      <div class="card-panel p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div>
+            <h2 id="complaintsTableHeading" class="text-lg font-bold text-slate-900">Complaints &amp; Service Jobs</h2>
+            <p id="complaintsSubHeading" class="text-xs text-slate-500">Filter by any of the 15 categories, call/WhatsApp customer in 1 tap, update status, or print a job sheet.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="switchCrmView('home')" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">&larr; Back to Home Tiles</button>
+            <button type="button" onclick="openComplaintModal()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Log Complaint</button>
+            <button type="button" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Import CSV</button>
+            <button type="button" onclick="exportComplaintsCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Export CSV</button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-          <label for="crmWsInput" class="text-xs font-medium text-slate-300">Workspace:</label>
-          <input id="crmWsInput" type="text" value="demo_field_team" class="rounded-lg border border-slate-700 bg-slate-800 text-white px-3 py-2 text-xs num w-40" />
-          <button type="button" onclick="loadFieldOverview()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Sync Workspace</button>
+        <!-- Search & Filter Bar -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div class="lg:col-span-2">
+            <label for="cmpSearchInput" class="block text-[11px] font-semibold text-slate-600 mb-1">Search Ticket / Customer / Phone / Product</label>
+            <input id="cmpSearchInput" type="search" oninput="renderComplaintsTable()" placeholder="e.g. TKT-1001, Patel, 98250, HP LaserJet..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white" />
+          </div>
+          <div>
+            <label for="cmpStatusFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">Category / Status</label>
+            <select id="cmpStatusFilter" onchange="onFilterStatusChange(this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label for="cmpPrioFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">Priority</label>
+            <select id="cmpPrioFilter" onchange="renderComplaintsTable()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="">All Priorities</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="NORMAL">NORMAL</option>
+              <option value="LOW">LOW</option>
+            </select>
+          </div>
+          <div>
+            <label for="cmpRepFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">Assigned Engineer</label>
+            <select id="cmpRepFilter" onchange="renderComplaintsTable()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="">All Engineers</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Responsive Complaints Table -->
+        <div tabindex="0" role="region" aria-labelledby="complaintsTableHeading" class="table-wrap crm-responsive-table">
+          <table class="crm-table">
+            <caption class="visually-hidden">Service complaints and job tickets</caption>
+            <thead>
+              <tr>
+                <th scope="col">Ticket / SLA</th>
+                <th scope="col">Customer &amp; Contact</th>
+                <th scope="col">Product &amp; Issue</th>
+                <th scope="col">Status</th>
+                <th scope="col">Assigned / Quote</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="complaintsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Service Product & AMC Equipment Registry -->
+      <div id="serviceProductsCard" class="card-panel p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 id="serviceProductsHeading" class="text-base font-bold text-slate-900">Service Products &amp; AMC Warranty Registry</h3>
+            <p class="text-xs text-slate-500">Installed customer equipment, serial numbers, warranty validity, and AMC expiry dates.</p>
+          </div>
+          <button type="button" onclick="openProductModal()" class="px-3.5 py-1.5 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">+ Add Service Product</button>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="serviceProductsHeading" class="table-wrap crm-responsive-table">
+          <table class="crm-table">
+            <caption class="visually-hidden">Registered service products and AMC equipment</caption>
+            <thead>
+              <tr>
+                <th scope="col">Product &amp; Model</th>
+                <th scope="col">Serial No</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Coverage</th>
+                <th scope="col">Expiry</th>
+                <th scope="col">Quick Log</th>
+              </tr>
+            </thead>
+            <tbody id="serviceProductsBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <!-- KPI STRIP -->
+    <!-- ==================== VIEW 3: FIELD GPS & LIVE ATTENDANCE ==================== -->
+    <section id="viewPanel-gps" hidden class="space-y-6">
       <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="card-panel p-4">
           <div class="text-xs text-slate-500 font-medium">On-Duty Field Reps</div>
@@ -66,25 +615,24 @@
           <div id="kpiCrmTada" class="text-[11px] text-slate-500 num mt-0.5">₹0.00 TA/DA verified</div>
         </div>
         <div class="card-panel p-4">
-          <div class="text-xs text-slate-500 font-medium">Weighted Forecast / Pipeline</div>
-          <div id="kpiCrmPipe" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
-          <div id="kpiCrmWeighted" class="text-[11px] text-blue-700 num mt-0.5">Expected: ₹0.00</div>
+          <div class="text-xs text-slate-500 font-medium">Open Complaints</div>
+          <div id="kpiCrmOpenCmp" class="text-2xl font-bold text-rose-700 num mt-1">—</div>
+          <div id="kpiCrmQuotePipe" class="text-[11px] text-slate-500 num mt-0.5">Quotes: ₹0.00</div>
         </div>
         <div class="card-panel p-4">
-          <div class="text-xs text-slate-500 font-medium">Closed WON Revenue</div>
-          <div id="kpiCrmWon" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+          <div class="text-xs text-slate-500 font-medium">Resolved Jobs</div>
+          <div id="kpiCrmResolvedCmp" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
         </div>
       </section>
 
-      <!-- LIVE MAP + GPS CHECK-IN FORM -->
       <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div class="lg:col-span-7 card-panel p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-bold text-slate-900">Live Territory Map &amp; Rep Route Polylines</h2>
-              <p class="text-xs text-slate-500">Dashed route lines connect chronological coordinate pings per rep.</p>
+              <p class="text-xs text-slate-500">Dashed route lines connect chronological coordinate pings per technician.</p>
             </div>
-            <button type="button" onclick="document.getElementById('repModal').showModal()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">+ Add Field Representative</button>
+            <button type="button" onclick="openRepModal()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">+ Add Field Rep</button>
           </div>
           <div id="fieldMap"></div>
         </div>
@@ -93,7 +641,7 @@
           <div class="flex items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-bold text-slate-900">Log GPS Attendance / Client Visit</h2>
-              <p class="text-xs text-slate-500">Computes Haversine travel distance cleanly on save.</p>
+              <p class="text-xs text-slate-500">Computes Haversine travel distance &amp; anti-spoof check on save.</p>
             </div>
             <button type="button" onclick="captureBrowserGps()" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold">Use Browser GPS</button>
           </div>
@@ -114,7 +662,6 @@
                 </select>
               </div>
             </div>
-
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label for="pingLat" class="block text-xs font-medium text-slate-600 mb-1">Latitude</label>
@@ -125,17 +672,15 @@
                 <input id="pingLng" type="number" step="0.0001" value="72.8311" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
               </div>
             </div>
-
             <div>
               <label for="pingLocationLabel" class="block text-xs font-medium text-slate-600 mb-1">Market / Landmark</label>
               <input id="pingLocationLabel" type="text" value="Ring Road Textile Market, Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </div>
             <div>
               <label for="pingNotes" class="block text-xs font-medium text-slate-600 mb-1">Visit Outcome Notes</label>
-              <input id="pingNotes" type="text" value="Catalog presentation completed with buyer" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input id="pingNotes" type="text" value="On-site hardware check and client sign-off" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </div>
-
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Log Coordinate Ping</button>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Log Coordinate Ping</button>
           </form>
 
           <div id="pingStatusMsg" class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 font-medium">
@@ -144,7 +689,42 @@
         </div>
       </section>
 
-      <!-- SALES PIPELINE: KANBAN BOARD <-> TABLE VIEW -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 card-panel p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Field Representatives Status</h2>
+          <div tabindex="0" role="region" aria-label="Field Representatives Status" class="table-wrap">
+            <table class="crm-table">
+              <thead><tr><th scope="col">Rep</th><th scope="col">Territory</th><th scope="col">Status</th><th scope="col">Last Landmark</th></tr></thead>
+              <tbody id="repsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="lg:col-span-6 card-panel p-5 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Recent GPS Telemetry Audit</h2>
+          <div tabindex="0" role="region" aria-label="Recent GPS Telemetry Audit" class="table-wrap">
+            <table class="crm-table">
+              <thead><tr><th scope="col">Rep</th><th scope="col">Event</th><th scope="col">Landmark</th><th scope="col" class="text-right">Distance</th></tr></thead>
+              <tbody id="pingsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW 4: B2B SALES PIPELINE ==================== -->
+    <section id="viewPanel-pipeline" hidden class="space-y-6">
+      <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">Weighted Forecast / Pipeline</div>
+          <div id="kpiCrmPipe" class="text-2xl font-bold text-slate-900 num mt-1">—</div>
+          <div id="kpiCrmWeighted" class="text-[11px] text-blue-700 num mt-0.5">Expected: ₹0.00</div>
+        </div>
+        <div class="card-panel p-4">
+          <div class="text-xs text-slate-500 font-medium">Closed WON Revenue</div>
+          <div id="kpiCrmWon" class="text-2xl font-bold text-emerald-700 num mt-1">—</div>
+        </div>
+      </section>
+
       <section class="card-panel p-5 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
@@ -154,57 +734,300 @@
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="viewBtnKanban" onclick="setPipelineView('kanban')" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Kanban Board</button>
             <button type="button" id="viewBtnTable" onclick="setPipelineView('table')" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">Table View</button>
-            <button type="button" onclick="document.getElementById('leadModal').showModal()" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">+ New B2B Lead</button>
+            <button type="button" onclick="openLeadModal()" class="px-3.5 py-1.5 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">+ New B2B Lead</button>
           </div>
         </div>
 
-        <!-- Kanban Grid -->
         <div id="crmKanbanBoard" class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4"></div>
 
-        <!-- Structured Ledger Table (Always populated cleanly; toggleable visibility) -->
-        <div id="crmTableWrap" hidden class="table-wrap">
-          <table>
+        <div id="crmTableWrap" hidden tabindex="0" role="region" aria-label="B2B Sales Pipeline Table" class="table-wrap crm-responsive-table">
+          <table class="crm-table">
             <thead>
               <tr>
-                <th>Account / Buyer</th><th>City &amp; Sector</th><th>Assigned Rep</th>
-                <th class="text-right">Deal Value</th><th>Stage</th><th>Next Action</th><th>Move Stage</th>
+                <th scope="col">Account / Buyer</th><th scope="col">City &amp; Sector</th><th scope="col">Assigned Rep</th>
+                <th scope="col" class="text-right">Deal Value</th><th scope="col">Stage</th><th scope="col">Next Action</th><th scope="col">Move Stage</th>
               </tr>
             </thead>
             <tbody id="leadsTableBody"></tbody>
           </table>
         </div>
       </section>
+    </section>
 
-      <!-- REPS DIRECTORY & RECENT GPS PINGS -->
-      <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div class="lg:col-span-6 card-panel p-5 space-y-3">
-          <h2 class="text-base font-bold text-slate-900">Field Representatives Status</h2>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Rep</th><th>Territory</th><th>Status</th><th>Last Landmark</th></tr></thead>
-              <tbody id="repsTableBody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="lg:col-span-6 card-panel p-5 space-y-3">
-          <h2 class="text-base font-bold text-slate-900">Recent GPS Telemetry Audit</h2>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Rep</th><th>Event</th><th>Landmark</th><th class="text-right">Distance</th></tr></thead>
-              <tbody id="pingsTableBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+    <!-- Clean Service Desk Copyright Footer -->
+    <div class="text-center text-xs text-slate-500 pt-2 pb-4 border-t border-slate-200/80">
+      Copyright &copy; 2026 Algorise AI Solutions &middot; FieldCRM &amp; Service Desk. All rights reserved.
     </div>
   </main>
 
-  <!-- MODAL: ADD FIELD REP -->
-  <dialog id="repModal" closedby="any" class="exec-dialog">
+  <!-- MOBILE THUMB-ZONE QUICK BAR (< 768px) -->
+  <nav aria-label="Mobile Quick Navigation" class="mobile-bottom-bar grid grid-cols-5 gap-1 text-center">
+    <button type="button" onclick="switchCrmView('home')" id="mobNavHome" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-bold text-blue-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Home</span>
+    </button>
+    <button type="button" onclick="openStatusTile('VISIT')" id="mobNavVisits" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.6-6-10a6 6 0 1 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+      <span>Visits</span>
+    </button>
+    <button type="button" onclick="openComplaintModal()" class="py-1.5 px-1 rounded-xl flex flex-col items-center justify-center text-[11px] font-bold bg-emerald-600 text-white shadow">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Add</span>
+    </button>
+    <button type="button" onclick="openStatusTile('PENDING')" id="mobNavPending" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>Pending</span>
+    </button>
+    <button type="button" onclick="switchCrmView('gps')" id="mobNavGps" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+      <span>GPS</span>
+    </button>
+  </nav>
+
+  <!-- NON-BLOCKING TOAST LIVE REGION -->
+  <div id="toastStack" class="toast-region" role="status" aria-live="polite"></div>
+
+  <!-- PRINTABLE JOB SHEET AREA -->
+  <div id="printJobSheetArea"></div>
+
+  <!-- ==================== MODALS (NATIVE <dialog>) ==================== -->
+  <!-- MODAL: CREATE / EDIT COMPLAINT & JOB SHEET -->
+  <dialog id="complaintModal" closedby="any" class="exec-dialog" aria-labelledby="cmpModalTitle">
+    <div class="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="cmpModalTitle" class="text-base font-bold text-slate-900">Log New Service Complaint</h3>
+          <p id="cmpModalSub" class="text-xs text-slate-500">Tracked across all 14 operational statuses with SLA &amp; audit trail.</p>
+        </div>
+        <button type="button" onclick="closeDialog('complaintModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+
+      <form id="complaintForm" onsubmit="submitComplaintForm(event)" class="space-y-3">
+        <input type="hidden" id="cmpEditId" value="" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="cmpCustName" class="block text-xs font-medium text-slate-700 mb-1">Customer / Business Name *</label>
+            <input id="cmpCustName" type="text" required autocomplete="organization" placeholder="Patel Diagnostics Center" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="cmpCustPhone" class="block text-xs font-medium text-slate-700 mb-1">Customer Phone / WhatsApp</label>
+            <input id="cmpCustPhone" type="tel" autocomplete="tel" placeholder="+91 98250 11220" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="cmpCustAddr" class="block text-xs font-medium text-slate-700 mb-1">Site Address</label>
+            <input id="cmpCustAddr" type="text" autocomplete="street-address" placeholder="402 Medical Plaza, Ring Road" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="cmpCustCity" class="block text-xs font-medium text-slate-700 mb-1">City / Zone</label>
+            <input id="cmpCustCity" type="text" autocomplete="address-level2" value="Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="cmpProdName" class="block text-xs font-medium text-slate-700 mb-1">Product / Equipment *</label>
+            <input id="cmpProdName" type="text" required placeholder="HP LaserJet Pro MFP M428fdw" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="cmpSerialNo" class="block text-xs font-medium text-slate-700 mb-1">Serial / Asset Tag</label>
+            <input id="cmpSerialNo" type="text" placeholder="SN-HP-99421" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+
+        <div>
+          <label for="cmpIssue" class="block text-xs font-medium text-slate-700 mb-1">Complaint / Work Description *</label>
+          <textarea id="cmpIssue" rows="2" required placeholder="Describe fault, error code, or installation requirement..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="cmpStatus" class="block text-xs font-medium text-slate-700 mb-1">Status *</label>
+            <select id="cmpStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+          <div>
+            <label for="cmpPrio" class="block text-xs font-medium text-slate-700 mb-1">Priority</label>
+            <select id="cmpPrio" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="NORMAL">NORMAL (24h SLA)</option>
+              <option value="HIGH">HIGH (12h SLA)</option>
+              <option value="CRITICAL">CRITICAL (4h SLA)</option>
+              <option value="LOW">LOW (48h SLA)</option>
+            </select>
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label for="cmpRep" class="block text-xs font-medium text-slate-700 mb-1">Assign Engineer</label>
+            <select id="cmpRep" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="cmpQuoteAmt" class="block text-xs font-medium text-slate-700 mb-1">Quotation / Bill (₹)</label>
+            <input id="cmpQuoteAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="cmpVendor" class="block text-xs font-medium text-slate-700 mb-1">Vendor / Courier / Ref</label>
+            <input id="cmpVendor" type="text" placeholder="OEM Hub / AnyDesk / Challan" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="cmpSched" class="block text-xs font-medium text-slate-700 mb-1">Schedule / ETA</label>
+            <input id="cmpSched" type="text" placeholder="Today 16:30 / Mon AM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+
+        <div>
+          <label for="cmpNotes" class="block text-xs font-medium text-slate-700 mb-1">Technician / Resolution Notes</label>
+          <input id="cmpNotes" type="text" placeholder="Parts needed, quotation status, or closure remarks" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+
+        <div id="cmpFormError" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" id="cmpPrintBtn" hidden onclick="printCurrentJobSheet()" class="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">
+            Print Job Slip
+          </button>
+          <button type="submit" id="cmpSaveBtn" class="ml-auto px-5 py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">
+            Save Complaint
+          </button>
+        </div>
+      </form>
+
+      <!-- History Timeline (shown when editing) -->
+      <div id="cmpHistoryWrap" hidden class="border-t border-slate-200 pt-3 space-y-2">
+        <div class="text-xs font-bold text-slate-800">Audit &amp; Status History</div>
+        <div id="cmpHistoryList" class="space-y-1.5 max-h-40 overflow-y-auto text-xs"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: REGISTER SERVICE PRODUCT / AMC -->
+  <dialog id="productModal" closedby="any" class="exec-dialog" aria-labelledby="prodModalTitle">
     <div class="p-6 space-y-4">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-base font-bold text-slate-900">Register Field Sales Representative</h3>
-        <button type="button" onclick="document.getElementById('repModal').close()" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+        <h3 id="prodModalTitle" class="text-base font-bold text-slate-900">Register Service Product / AMC</h3>
+        <button type="button" onclick="closeDialog('productModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+      <form onsubmit="submitServiceProduct(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prodCustIn" class="block text-xs font-medium text-slate-700 mb-1">Customer Name *</label>
+            <input id="prodCustIn" type="text" required placeholder="Patel Diagnostics Center" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="prodPhoneIn" class="block text-xs font-medium text-slate-700 mb-1">Phone</label>
+            <input id="prodPhoneIn" type="tel" placeholder="+91 98250 11220" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prodNameIn" class="block text-xs font-medium text-slate-700 mb-1">Product Name *</label>
+            <input id="prodNameIn" type="text" required placeholder="APC Smart-UPS 3kVA" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="prodModelIn" class="block text-xs font-medium text-slate-700 mb-1">Brand / Model</label>
+            <input id="prodModelIn" type="text" placeholder="SMX3000RM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="prodSerialIn" class="block text-xs font-medium text-slate-700 mb-1">Serial No *</label>
+            <input id="prodSerialIn" type="text" required placeholder="SN-AP-11890" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="prodAmcIn" class="block text-xs font-medium text-slate-700 mb-1">Coverage</label>
+            <select id="prodAmcIn" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="ACTIVE_AMC">Active AMC</option>
+              <option value="IN_WARRANTY">In Warranty</option>
+              <option value="OUT_OF_WARRANTY">Out of Warranty</option>
+              <option value="EXPIRED">Expired</option>
+            </select>
+          </div>
+          <div>
+            <label for="prodExpIn" class="block text-xs font-medium text-slate-700 mb-1">Expiry Date</label>
+            <input id="prodExpIn" type="date" value="2027-12-31" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+        <div>
+          <label for="prodNotesIn" class="block text-xs font-medium text-slate-700 mb-1">Contract Notes</label>
+          <input id="prodNotesIn" type="text" placeholder="Quarterly preventive maintenance contract" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+        <div id="prodFormError" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">Register Equipment</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: WORKSPACE AUTH / GO LIVE ON MONDAY -->
+  <dialog id="workspaceModal" closedby="any" class="exec-dialog" aria-labelledby="wsModalTitle">
+    <div class="p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="wsModalTitle" class="text-base font-bold text-slate-900">Go Live Workspace &amp; Operator Sign-In</h3>
+          <p class="text-xs text-slate-500">Use Demo Sandbox to preview or create/sign into your live company workspace for Monday operations.</p>
+        </div>
+        <button type="button" onclick="closeDialog('workspaceModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="switchAuthTab('login')" id="authTabLogin" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Sign In (Live)</button>
+        <button type="button" onclick="switchAuthTab('register')" id="authTabReg" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">Create Company Workspace</button>
+        <button type="button" onclick="enterDemoWorkspace()" class="ml-auto px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Demo Sandbox</button>
+      </div>
+
+      <form id="wsLoginForm" onsubmit="submitWorkspaceLogin(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="wsLoginId" class="block text-xs font-medium text-slate-700 mb-1">Workspace ID *</label>
+            <input id="wsLoginId" type="text" required placeholder="my_service_team" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="wsLoginPin" class="block text-xs font-medium text-slate-700 mb-1">Workspace PIN *</label>
+            <input id="wsLoginPin" type="password" required minlength="4" autocomplete="current-password" placeholder="4-12 digit PIN" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+        <div>
+          <label for="wsLoginOp" class="block text-xs font-medium text-slate-700 mb-1">Operator Display Name</label>
+          <input id="wsLoginOp" type="text" autocomplete="name" placeholder="Ritesh Desai" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">Sign In &amp; Load Live Data</button>
+      </form>
+
+      <form id="wsRegForm" hidden onsubmit="submitWorkspaceRegister(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="wsRegId" class="block text-xs font-medium text-slate-700 mb-1">Choose Workspace ID *</label>
+            <input id="wsRegId" type="text" required minlength="3" placeholder="angel_infotech_live" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="wsRegCompany" class="block text-xs font-medium text-slate-700 mb-1">Company Name *</label>
+            <input id="wsRegCompany" type="text" required placeholder="My Service CRM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="wsRegOp" class="block text-xs font-medium text-slate-700 mb-1">Your Name *</label>
+            <input id="wsRegOp" type="text" required autocomplete="name" placeholder="Ritesh Desai" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="wsRegPin" class="block text-xs font-medium text-slate-700 mb-1">Set PIN (4-12 chars) *</label>
+            <input id="wsRegPin" type="password" required minlength="4" autocomplete="new-password" placeholder="Enter PIN" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Create Live Workspace &amp; Enter</button>
+      </form>
+
+      <div id="wsAuthMsg" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: ADD FIELD REP -->
+  <dialog id="repModal" closedby="any" class="exec-dialog" aria-labelledby="repModalTitle">
+    <div class="p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 id="repModalTitle" class="text-base font-bold text-slate-900">Register Field Sales / Service Representative</h3>
+        <button type="button" onclick="closeDialog('repModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
       </div>
       <form onsubmit="submitNewRep(event)" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
@@ -214,30 +1037,31 @@
           </div>
           <div>
             <label for="repNameIn" class="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
-            <input id="repNameIn" type="text" required placeholder="Nilesh Mehta" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="repNameIn" type="text" required autocomplete="name" placeholder="Nilesh Mehta" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="repRoleIn" class="block text-xs font-medium text-slate-600 mb-1">Role Title</label>
-            <input id="repRoleIn" type="text" required value="Field Territory Executive" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="repRoleIn" type="text" required value="Field Service Engineer" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
           <div>
             <label for="repTerrIn" class="block text-xs font-medium text-slate-600 mb-1">Assigned Territory</label>
-            <input id="repTerrIn" type="text" required placeholder="Vadodara &amp; Bharuch Belt" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="repTerrIn" type="text" required placeholder="Ring Road &amp; Vesu Belt" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">Create Field Representative</button>
+        <div id="repFormError" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] text-white text-xs font-semibold">Create Field Representative</button>
       </form>
     </div>
   </dialog>
 
   <!-- MODAL: NEW B2B LEAD -->
-  <dialog id="leadModal" closedby="any" class="exec-dialog">
+  <dialog id="leadModal" closedby="any" class="exec-dialog" aria-labelledby="leadModalTitle">
     <div class="p-6 space-y-4">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-base font-bold text-slate-900">Create B2B Pipeline Opportunity</h3>
-        <button type="button" onclick="document.getElementById('leadModal').close()" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+        <h3 id="leadModalTitle" class="text-base font-bold text-slate-900">Create B2B Pipeline Opportunity</h3>
+        <button type="button" onclick="closeDialog('leadModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
       </div>
       <form onsubmit="submitNewLead(event)" class="space-y-3">
         <div>
@@ -268,7 +1092,36 @@
           <label for="leadNextIn" class="block text-xs font-medium text-slate-600 mb-1">Next Action</label>
           <input id="leadNextIn" type="text" required value="Schedule on-site factory demo" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">Add to Kanban Pipeline</button>
+        <div id="leadFormError" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] text-white text-xs font-semibold">Add to Kanban Pipeline</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: BULK CSV MIGRATION IMPORT (MONDAY GO-LIVE) -->
+  <dialog id="csvImportModal" closedby="any" class="exec-dialog" aria-labelledby="csvModalTitle">
+    <div class="p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="csvModalTitle" class="text-base font-bold text-slate-900">Import Complaints from CSV</h3>
+          <p class="text-xs text-slate-500">Migrate existing tickets using status labels like Visit, Pending, Outside Repair, Quotation Given, CANCELED, IN SERVICE, NEW INSTALLATION, or DELIVERY.</p>
+        </div>
+        <button type="button" onclick="closeDialog('csvImportModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="downloadSampleImportCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold">Download Sample CSV</button>
+        <label class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs font-semibold cursor-pointer">
+          Load .CSV File
+          <input id="csvFileInput" type="file" accept=".csv,text/csv" onchange="loadCsvFile(event)" class="visually-hidden" />
+        </label>
+      </div>
+      <form onsubmit="submitCsvImport(event)" class="space-y-3">
+        <div>
+          <label for="csvTextArea" class="block text-xs font-medium text-slate-700 mb-1">CSV Rows (Header: customer_name,customer_phone,city,product_name,serial_no,issue_summary,status,priority,assigned_rep_code,quotation_amount_inr)</label>
+          <textarea id="csvTextArea" rows="6" required placeholder="Patel Clinic,+919825011220,Surat,HP Printer,SN-101,Paper jam,Visit,HIGH,REP-01,0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num"></textarea>
+        </div>
+        <div id="csvImportErr" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+        <button type="submit" id="csvImportBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Import Complaints Now</button>
       </form>
     </div>
   </dialog>
@@ -279,6 +1132,30 @@
   <script src="/assets/algorise-shell.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
+    "use strict";
+
+    // Exact 15 Dashboard Status Tiles (WCAG AA compliant contrast pairings)
+    const TILE_CATALOG = [
+      { key: "ALL_COMPLAINS", label: "All Complains", bg: "#343A40", fg: "#FFFFFF", darkInk: false, icon: "list" },
+      { key: "SERVICE_PRODUCT", label: "Service Product", bg: "#0B5ED7", fg: "#FFFFFF", darkInk: false, icon: "box" },
+      { key: "VISIT", label: "Visit", bg: "#C82333", fg: "#FFFFFF", darkInk: false, icon: "pin" },
+      { key: "TROUBLESHOOT_ONLINE", label: "Troubleshoot online", bg: "#5A626A", fg: "#FFFFFF", darkInk: false, icon: "globe" },
+      { key: "OFFLINE_TROUBLESHOOT", label: "Offline Troubleshoot", bg: "#198754", fg: "#FFFFFF", darkInk: false, icon: "wrench" },
+      { key: "PENDING", label: "Pending", bg: "#FFC107", fg: "#0F172A", darkInk: true, icon: "clock" },
+      { key: "RESOLVED", label: "Resolved", bg: "#0E7490", fg: "#FFFFFF", darkInk: false, icon: "check" },
+      { key: "PICKUP", label: "Pickup", bg: "#343A40", fg: "#FFFFFF", darkInk: false, icon: "truck" },
+      { key: "OUTSIDE_REPAIR", label: "Outside Repair", bg: "#0B5ED7", fg: "#FFFFFF", darkInk: false, icon: "tool" },
+      { key: "REPLACEMENT", label: "Replacement", bg: "#198754", fg: "#FFFFFF", darkInk: false, icon: "swap" },
+      { key: "QUOTATION_GIVEN", label: "Quotation Given", bg: "#0B5ED7", fg: "#FFFFFF", darkInk: false, icon: "quote" },
+      { key: "CANCELED", label: "CANCELED", bg: "#C82333", fg: "#FFFFFF", darkInk: false, icon: "ban" },
+      { key: "IN_SERVICE", label: "IN SERVICE", bg: "#5A626A", fg: "#FFFFFF", darkInk: false, icon: "cpu" },
+      { key: "NEW_INSTALLATION", label: "NEW INSTALLATION", bg: "#198754", fg: "#FFFFFF", darkInk: false, icon: "plus" },
+      { key: "DELIVERY", label: "DELIVERY", bg: "#FFC107", fg: "#0F172A", darkInk: true, icon: "send" },
+    ];
+
+    const TILE_BY_KEY = Object.fromEntries(TILE_CATALOG.map((t) => [t.key, t]));
+    const STATUS_OPTIONS = TILE_CATALOG.filter((t) => t.key !== "ALL_COMPLAINS");
+
     const KANBAN_STAGES = ["NEW", "QUALIFIED", "VISIT_SCHEDULED", "PROPOSAL_SENT", "WON"];
     const STAGE_LABELS = {
       NEW: "New Inquiries",
@@ -289,13 +1166,722 @@
     };
     const ROUTE_COLORS = ["#2563EB", "#059669", "#D97706", "#7C3AED", "#DC2626"];
 
+    // Session stored strictly in sessionStorage (satisfies gate_no_token_persistence & avoids shared device leaks)
+    const SESSION_STORAGE_ID = "algorise_field_session_v1";
+    const CACHE_STORAGE_ID = "algorise_field_offline_cache_v1";
+    const QUEUE_STORAGE_ID = "algorise_field_offline_queue_v1";
+
+    let _session = loadSession();
+    let _overview = {
+      workspace: { workspace_id: "demo_field_team", company_name: "Algorise FieldCRM Demo", operator_name: "Ritesh Desai", is_demo: true },
+      kpis: {},
+      complaint_counts: {},
+      complaints: [],
+      service_products: [],
+      reps: [],
+      recent_pings: [],
+      leads: [],
+    };
+    let _activeView = "home";
+    let _selectedStatus = "ALL_COMPLAINS";
     let _map = null;
     let _mapLayerGroup = null;
+    let _lastTriggerBtn = null;
 
-    function wsId() {
-      return (document.getElementById("crmWsInput").value || "demo_field_team").trim();
+    function loadSession() {
+      try {
+        const raw = sessionStorage.getItem(SESSION_STORAGE_ID);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.workspaceId) return parsed;
+        }
+      } catch (_) {}
+      return { workspaceId: "demo_field_team", sessionKey: "", companyName: "Algorise FieldCRM Demo", operatorName: "Ritesh Desai" };
     }
 
+    function saveSession(next) {
+      _session = next;
+      try { sessionStorage.setItem(SESSION_STORAGE_ID, JSON.stringify(_session)); } catch (_) {}
+    }
+
+    function wsId() {
+      return (_session && _session.workspaceId) ? _session.workspaceId : "demo_field_team";
+    }
+
+    function apiHeaders(extra) {
+      const h = Object.assign({ "Content-Type": "application/json" }, extra || {});
+      if (_session && _session.sessionKey) {
+        h["X-Algorise-Key"] = _session.sessionKey;
+      }
+      return h;
+    }
+
+    async function crmFetch(path, options) {
+      const opts = Object.assign({ timeoutMs: 45000 }, options || {});
+      opts.headers = apiHeaders(opts.headers);
+      try {
+        return await AlgoriseShell.apiFetch(path, opts);
+      } catch (err) {
+        if (err && (err.name === "AbortError" || /502|503|504/.test(String(err.message || "")))) {
+          setSyncPill("Waking live server...", "warn");
+          return await AlgoriseShell.apiFetch(path, opts);
+        }
+        throw err;
+      }
+    }
+
+    function showToast(msg, tone) {
+      const stack = document.getElementById("toastStack");
+      if (!stack) return;
+      const el = document.createElement("div");
+      el.className = "toast-item " + (tone === "err" ? "toast-err" : tone === "warn" ? "toast-warn" : "toast-ok");
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => { el.remove(); }, 4200);
+    }
+
+    function setSyncPill(text, mode) {
+      const pill = document.getElementById("syncStatusPill");
+      if (!pill) return;
+      const dotColor = mode === "err" ? "bg-rose-500" : mode === "warn" ? "bg-amber-500" : "bg-emerald-500";
+      const txtColor = mode === "err" ? "text-rose-700" : mode === "warn" ? "text-amber-800" : "text-emerald-700";
+      pill.className = `inline-flex items-center gap-1 font-medium ${txtColor}`;
+      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span><span>${AlgoriseShell.esc(text)}</span>`;
+    }
+
+    function svgIcon(name, size) {
+      const s = size || 26;
+      const icons = {
+        list: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`,
+        box: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>`,
+        pin: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.6-6-10a6 6 0 1 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>`,
+        globe: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`,
+        wrench: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`,
+        clock: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+        check: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>`,
+        truck: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
+        tool: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+        swap: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>`,
+        quote: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h6"/></svg>`,
+        ban: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m4.9 4.9 14.2 14.2"/></svg>`,
+        cpu: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>`,
+        plus: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`,
+        send: `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/></svg>`,
+        arrowCircle: `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1.7 13.7-1.4-1.4 1.3-1.3H8v-2h5.6l-1.3-1.3 1.4-1.4L17.4 12Z"/></svg>`,
+      };
+      return icons[name] || icons.list;
+    }
+
+    function openDialog(id, triggerEl) {
+      _lastTriggerBtn = triggerEl || document.activeElement;
+      const d = document.getElementById(id);
+      if (d && !d.open) d.showModal();
+    }
+
+    function closeDialog(id) {
+      const d = document.getElementById(id);
+      if (d && d.open) d.close();
+      if (_lastTriggerBtn && typeof _lastTriggerBtn.focus === "function") {
+        try { _lastTriggerBtn.focus(); } catch (_) {}
+      }
+    }
+
+    function toggleQuickDrawer(open) {
+      const dr = document.getElementById("crmQuickDrawer");
+      const btn = document.getElementById("crmDrawerToggle");
+      if (!dr) return;
+      dr.hidden = !open;
+      if (btn) btn.setAttribute("aria-expanded", String(Boolean(open)));
+      if (open) {
+        const firstBtn = dr.querySelector("button");
+        if (firstBtn) firstBtn.focus();
+      } else if (btn) {
+        btn.focus();
+      }
+    }
+
+    function switchCrmView(view) {
+      _activeView = view;
+      ["home", "complaints", "gps", "pipeline"].forEach((v) => {
+        const panel = document.getElementById(`viewPanel-${v}`);
+        const tab = document.getElementById(`crmTab-${v}`);
+        const active = v === view;
+        if (panel) panel.hidden = !active;
+        if (tab) {
+          tab.setAttribute("aria-selected", String(active));
+          tab.className = active
+            ? "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap"
+            : "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap";
+        }
+      });
+      if (view === "gps") {
+        setTimeout(() => {
+          renderMapTelemetry(_overview.reps || [], _overview.recent_pings || []);
+          if (_map) _map.invalidateSize();
+        }, 100);
+      }
+      if (view === "complaints") {
+        renderComplaintsTable();
+        renderServiceProducts();
+      }
+    }
+
+    function openStatusTile(statusKey) {
+      _selectedStatus = statusKey || "ALL_COMPLAINS";
+      const sel = document.getElementById("cmpStatusFilter");
+      if (sel) sel.value = _selectedStatus;
+      renderTiles();
+      switchCrmView("complaints");
+      if (_selectedStatus === "SERVICE_PRODUCT") {
+        const card = document.getElementById("serviceProductsCard");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    function onFilterStatusChange(val) {
+      _selectedStatus = val || "ALL_COMPLAINS";
+      renderTiles();
+      renderComplaintsTable();
+    }
+
+    function renderWorkspaceHeader() {
+      const ws = _overview.workspace || {};
+      const isDemo = Boolean(ws.is_demo ?? wsId().startsWith("demo_"));
+      const opName = _session.operatorName || ws.operator_name || "Operator";
+      const compName = _session.companyName || ws.company_name || wsId();
+      document.getElementById("welcomeOperatorText").textContent = `Welcome ${opName},`;
+      document.getElementById("companyNameLabel").textContent = compName;
+      const badge = document.getElementById("workspaceBadge");
+      badge.textContent = isDemo ? "Demo Sandbox" : `LIVE · ${wsId()}`;
+      badge.className = isDemo
+        ? "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200"
+        : "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300";
+      document.getElementById("goLiveSwitchBtn").hidden = isDemo;
+      document.getElementById("logoutBtn").textContent = isDemo ? "Go Live / Login" : "Logout";
+
+      const riskCnt = Number((_overview.kpis && _overview.kpis.sla_at_risk_count) || 0);
+      const openCnt = Number((_overview.kpis && _overview.kpis.open_complaints) || 0);
+      const slaPill = document.getElementById("slaSummaryPill");
+      slaPill.textContent = riskCnt > 0
+        ? `${openCnt} Open Jobs · ${riskCnt} Overdue SLA`
+        : `${openCnt} Open Jobs · All SLAs On Track`;
+      slaPill.className = riskCnt > 0
+        ? "px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold"
+        : "px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold";
+    }
+
+    function renderTiles() {
+      const counts = _overview.complaint_counts || {};
+      const allCount = counts.ALL_COMPLAINS ?? (_overview.complaints || []).length;
+      document.getElementById("tabCountAll").textContent = String(allCount);
+
+      const grid = document.getElementById("statusTileGrid");
+      grid.innerHTML = TILE_CATALOG.map((tile) => {
+        const cnt = tile.key === "ALL_COMPLAINS" ? allCount : (counts[tile.key] ?? 0);
+        const activeCls = _selectedStatus === tile.key ? "is-active" : "";
+        const inkCls = tile.darkInk ? "status-tile-darkink" : "";
+        return `
+          <article class="status-tile ${activeCls} ${inkCls}" style="background:${tile.bg};color:${tile.fg};">
+            <button type="button" onclick="openStatusTile('${tile.key}')"
+                    aria-label="More info about ${AlgoriseShell.esc(tile.label)}: ${cnt}"
+                    class="status-tile-btn">
+              <div class="status-tile-body">
+                <span class="status-tile-icon">${svgIcon(tile.icon, 26)}</span>
+                <div class="status-tile-count">${cnt}</div>
+                <div class="status-tile-label">${AlgoriseShell.esc(tile.label)}</div>
+              </div>
+              <div class="status-tile-footer">
+                <span>More info</span>
+                ${svgIcon("arrowCircle", 15)}
+              </div>
+            </button>
+          </article>`;
+      }).join("");
+
+      const drawerList = document.getElementById("drawerCategoryList");
+      drawerList.innerHTML = TILE_CATALOG.map((tile) => {
+        const cnt = tile.key === "ALL_COMPLAINS" ? allCount : (counts[tile.key] ?? 0);
+        return `
+          <button type="button" onclick="toggleQuickDrawer(false); openStatusTile('${tile.key}')"
+                  class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-800">
+            <span class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${tile.bg};"></span>
+              <span>${AlgoriseShell.esc(tile.label)}</span>
+            </span>
+            <span class="num px-2 py-0.5 rounded bg-slate-100 text-slate-900 font-bold">${cnt}</span>
+          </button>`;
+      }).join("");
+    }
+
+    function slaStatusBadge(c) {
+      if (c.status === "RESOLVED" || c.status === "CANCELED") {
+        return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">Closed</span>`;
+      }
+      if (!c.sla_due_at) return "";
+      const diffMs = new Date(c.sla_due_at).getTime() - Date.now();
+      const diffHrs = Math.round(diffMs / 3600000);
+      if (diffMs < 0) {
+        return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Overdue ${Math.abs(diffHrs)}h</span>`;
+      }
+      if (diffHrs <= 4) {
+        return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">Due ${diffHrs}h</span>`;
+      }
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">SLA ${diffHrs}h</span>`;
+    }
+
+    function cleanTel(phone) {
+      return String(phone || "").replace(/[^\d+]/g, "");
+    }
+
+    function cleanWaDigits(phone) {
+      let d = String(phone || "").replace(/\D/g, "");
+      if (d.length === 10) d = "91" + d;
+      return d;
+    }
+
+    function renderHomeQuickQueue() {
+      const box = document.getElementById("homeQuickList");
+      const all = _overview.complaints || [];
+      const open = all.filter((c) => c.status !== "RESOLVED" && c.status !== "CANCELED").slice(0, 6);
+      if (!open.length) {
+        box.innerHTML = `<div class="col-span-full text-center py-6 text-xs text-slate-500">No open complaints right now. Click <strong>+ New Complaint</strong> to log a service ticket.</div>`;
+        return;
+      }
+      box.innerHTML = open.map((c) => {
+        const meta = TILE_BY_KEY[c.status] || { label: c.status, bg: "#5A626A", fg: "#FFFFFF" };
+        const digits = cleanWaDigits(c.customer_phone);
+        const tel = cleanTel(c.customer_phone);
+        const waHref = digits.length >= 10
+          ? `https://wa.me/${digits}?text=${encodeURIComponent(`Hello ${c.customer_name}, update on ticket ${c.ticket_no} (${c.product_name}): current status is ${meta.label}.`)}`
+          : "";
+        return `
+          <article class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between gap-2.5">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="num text-xs font-bold text-slate-900">${AlgoriseShell.esc(c.ticket_no)}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold" style="background:${meta.bg};color:${meta.fg};">${AlgoriseShell.esc(meta.label)}</span>
+              </div>
+              <div class="font-bold text-sm text-slate-900">${AlgoriseShell.esc(c.customer_name)}</div>
+              <div class="text-xs text-slate-700 font-medium">${AlgoriseShell.esc(c.product_name)}</div>
+              <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(c.issue_summary)}</div>
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-white border border-slate-200 text-slate-700">${AlgoriseShell.esc(c.priority)}</span>
+                ${slaStatusBadge(c)}
+                ${c.assigned_rep_name ? `<span class="text-[10px] text-slate-600 font-medium">Tech: ${AlgoriseShell.esc(c.assigned_rep_name)}</span>` : ""}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200">
+              <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(c.complaint_id)}', this)" class="px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-semibold">Manage</button>
+              ${tel ? `<a href="tel:${AlgoriseShell.esc(tel)}" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Call</a>` : ""}
+              ${waHref ? `<a href="${waHref}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">WhatsApp</a>` : ""}
+            </div>
+          </article>`;
+      }).join("");
+    }
+
+    function populateFilterControls() {
+      const fSel = document.getElementById("cmpStatusFilter");
+      const curF = fSel.value || _selectedStatus || "ALL_COMPLAINS";
+      fSel.innerHTML = TILE_CATALOG.map((t) => `<option value="${t.key}">${AlgoriseShell.esc(t.label)}</option>`).join("");
+      fSel.value = TILE_BY_KEY[curF] ? curF : "ALL_COMPLAINS";
+
+      const mSel = document.getElementById("cmpStatus");
+      mSel.innerHTML = STATUS_OPTIONS.map((t) => `<option value="${t.key}">${AlgoriseShell.esc(t.label)}</option>`).join("");
+
+      const reps = _overview.reps || [];
+      const repFilter = document.getElementById("cmpRepFilter");
+      const curRep = repFilter.value;
+      repFilter.innerHTML = `<option value="">All Engineers</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.full_name)} (${AlgoriseShell.esc(r.rep_code)})</option>`).join("");
+      repFilter.value = curRep;
+
+      const repOptions = `<option value="">Unassigned</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+      document.getElementById("cmpRep").innerHTML = repOptions;
+
+      const reqRepOpts = reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+      document.getElementById("pingRepCode").innerHTML = reqRepOpts;
+      document.getElementById("leadRepIn").innerHTML = reqRepOpts;
+    }
+
+    function renderComplaintsTable() {
+      const statusF = document.getElementById("cmpStatusFilter").value || _selectedStatus || "ALL_COMPLAINS";
+      const prioF = document.getElementById("cmpPrioFilter").value;
+      const repF = document.getElementById("cmpRepFilter").value;
+      const q = (document.getElementById("cmpSearchInput").value || "").trim().toLowerCase();
+
+      const lbl = (TILE_BY_KEY[statusF] && TILE_BY_KEY[statusF].label) || "All Complains";
+      document.getElementById("complaintsTableHeading").textContent = `Complaints & Service Jobs — ${lbl}`;
+
+      const list = (_overview.complaints || []).filter((c) => {
+        if (statusF !== "ALL_COMPLAINS" && c.status !== statusF) return false;
+        if (prioF && c.priority !== prioF) return false;
+        if (repF && c.assigned_rep_code !== repF) return false;
+        if (q) {
+          const hay = [c.ticket_no, c.customer_name, c.customer_phone, c.product_name, c.serial_no, c.issue_summary, c.assigned_rep_name, c.city].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById("complaintsTableBody");
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-xs text-slate-500">No matching complaints in <strong>${AlgoriseShell.esc(lbl)}</strong>.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((c) => {
+        const meta = TILE_BY_KEY[c.status] || { label: c.status, bg: "#5A626A", fg: "#FFFFFF" };
+        const tel = cleanTel(c.customer_phone);
+        const digits = cleanWaDigits(c.customer_phone);
+        const waHref = digits.length >= 10
+          ? `https://wa.me/${digits}?text=${encodeURIComponent(`Hello ${c.customer_name}, ticket ${c.ticket_no} (${c.product_name}) status: ${meta.label}.`)}`
+          : "";
+        const statusSelectOpts = STATUS_OPTIONS.map((t) => `<option value="${t.key}" ${t.key === c.status ? "selected" : ""}>${AlgoriseShell.esc(t.label)}</option>`).join("");
+        const qNum = Number(c.quotation_amount_inr || 0);
+
+        return `
+          <tr>
+            <th scope="row" class="num font-bold text-slate-900">
+              <div>${AlgoriseShell.esc(c.ticket_no)}</div>
+              <div class="mt-1 flex flex-wrap gap-1">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${c.priority === "CRITICAL" ? "bg-rose-100 text-rose-800" : c.priority === "HIGH" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}">${AlgoriseShell.esc(c.priority)}</span>
+                ${slaStatusBadge(c)}
+              </div>
+            </th>
+            <td data-label="Customer">
+              <div class="font-bold text-slate-900">${AlgoriseShell.esc(c.customer_name)}</div>
+              <div class="text-[11px] text-slate-600 num">${AlgoriseShell.esc(c.customer_phone || "No phone")}</div>
+              <div class="text-[11px] text-slate-500">${AlgoriseShell.esc([c.customer_address, c.city].filter(Boolean).join(", "))}</div>
+            </td>
+            <td data-label="Product & Issue">
+              <div class="font-semibold text-slate-900">${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `<span class="num text-[10px] text-slate-500">(${AlgoriseShell.esc(c.serial_no)})</span>` : ""}</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">${AlgoriseShell.esc(c.issue_summary)}</div>
+              ${c.vendor_or_courier ? `<div class="text-[10px] text-blue-700 mt-0.5 font-medium">Ref: ${AlgoriseShell.esc(c.vendor_or_courier)}</div>` : ""}
+            </td>
+            <td data-label="Status">
+              <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1.5" style="background:${meta.bg};color:${meta.fg};">${AlgoriseShell.esc(meta.label)}</span>
+              <select aria-label="Change status for ${AlgoriseShell.esc(c.ticket_no)}" onchange="quickChangeStatus('${AlgoriseShell.esc(c.complaint_id)}', this.value)"
+                      class="block w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium">
+                ${statusSelectOpts}
+              </select>
+            </td>
+            <td data-label="Assigned / Quote">
+              <div class="font-medium text-slate-900">${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")}</div>
+              <div class="text-[11px] num text-slate-700 mt-0.5">${qNum > 0 ? AlgoriseShell.fmtINR(qNum) : "No quote"}</div>
+              ${c.scheduled_at ? `<div class="text-[10px] text-slate-500">${AlgoriseShell.esc(c.scheduled_at)}</div>` : ""}
+            </td>
+            <td data-label="Actions">
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(c.complaint_id)}', this)" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold">Edit / Slip</button>
+                ${tel ? `<a href="tel:${AlgoriseShell.esc(tel)}" class="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Call</a>` : ""}
+                ${waHref ? `<a href="${waHref}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold">WA</a>` : ""}
+              </div>
+            </td>
+          </tr>`;
+      }).join("");
+    }
+
+    function renderServiceProducts() {
+      const list = _overview.service_products || [];
+      const tbody = document.getElementById("serviceProductsBody");
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-slate-500">No registered service products yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map((p) => `
+        <tr>
+          <th scope="row" class="font-bold text-slate-900">${AlgoriseShell.esc(p.product_name)} <span class="block text-[11px] font-normal text-slate-500">${AlgoriseShell.esc(p.brand_model)}</span></th>
+          <td data-label="Serial No" class="num font-semibold text-slate-800">${AlgoriseShell.esc(p.serial_no)}</td>
+          <td data-label="Customer">${AlgoriseShell.esc(p.customer_name)} <span class="block text-[11px] num text-slate-500">${AlgoriseShell.esc(p.customer_phone)}</span></td>
+          <td data-label="Coverage"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.amc_status === "ACTIVE_AMC" || p.amc_status === "IN_WARRANTY" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">${AlgoriseShell.esc(p.amc_status)}</span></td>
+          <td data-label="Expiry" class="num text-slate-700">${AlgoriseShell.esc(p.expiry_date || "—")}</td>
+          <td data-label="Action">
+            <button type="button" onclick="prefillComplaintFromProduct('${AlgoriseShell.esc(p.asset_id)}', this)" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">+ Log Service</button>
+          </td>
+        </tr>`).join("");
+    }
+
+    function prefillComplaintFromProduct(assetId, btn) {
+      const p = (_overview.service_products || []).find((x) => x.asset_id === assetId);
+      openComplaintModal(null, btn);
+      if (!p) return;
+      document.getElementById("cmpCustName").value = p.customer_name || "";
+      document.getElementById("cmpCustPhone").value = p.customer_phone || "";
+      document.getElementById("cmpProdName").value = p.product_name || "";
+      document.getElementById("cmpSerialNo").value = p.serial_no || "";
+      document.getElementById("cmpStatus").value = "SERVICE_PRODUCT";
+    }
+
+    async function openComplaintModal(complaintId, triggerEl) {
+      const errBox = document.getElementById("cmpFormError");
+      errBox.hidden = true;
+      const histWrap = document.getElementById("cmpHistoryWrap");
+      const printBtn = document.getElementById("cmpPrintBtn");
+
+      if (!complaintId) {
+        document.getElementById("cmpEditId").value = "";
+        document.getElementById("cmpModalTitle").textContent = "Log New Service Complaint";
+        document.getElementById("cmpModalSub").textContent = "Assign status across all 14 operational categories & track SLA.";
+        document.getElementById("complaintForm").reset();
+        document.getElementById("cmpCustCity").value = "Surat";
+        document.getElementById("cmpStatus").value = (_selectedStatus && _selectedStatus !== "ALL_COMPLAINS") ? _selectedStatus : "VISIT";
+        document.getElementById("cmpPrio").value = "NORMAL";
+        document.getElementById("cmpQuoteAmt").value = "0";
+        histWrap.hidden = true;
+        printBtn.hidden = true;
+        openDialog("complaintModal", triggerEl);
+        return;
+      }
+
+      const c = (_overview.complaints || []).find((x) => x.complaint_id === complaintId);
+      if (!c) return;
+      document.getElementById("cmpEditId").value = c.complaint_id;
+      document.getElementById("cmpModalTitle").textContent = `Manage Ticket ${c.ticket_no}`;
+      document.getElementById("cmpModalSub").textContent = `Created ${String(c.created_at || "").slice(0, 10)} · Last updated ${String(c.updated_at || "").slice(0, 16).replace("T", " ")}`;
+      document.getElementById("cmpCustName").value = c.customer_name || "";
+      document.getElementById("cmpCustPhone").value = c.customer_phone || "";
+      document.getElementById("cmpCustAddr").value = c.customer_address || "";
+      document.getElementById("cmpCustCity").value = c.city || "";
+      document.getElementById("cmpProdName").value = c.product_name || "";
+      document.getElementById("cmpSerialNo").value = c.serial_no || "";
+      document.getElementById("cmpIssue").value = c.issue_summary || "";
+      document.getElementById("cmpStatus").value = c.status || "PENDING";
+      document.getElementById("cmpPrio").value = c.priority || "NORMAL";
+      document.getElementById("cmpRep").value = c.assigned_rep_code || "";
+      document.getElementById("cmpQuoteAmt").value = Number(c.quotation_amount_inr || 0);
+      document.getElementById("cmpVendor").value = c.vendor_or_courier || "";
+      document.getElementById("cmpSched").value = c.scheduled_at || "";
+      document.getElementById("cmpNotes").value = c.resolution_notes || "";
+      printBtn.hidden = false;
+      histWrap.hidden = false;
+      const hList = document.getElementById("cmpHistoryList");
+      hList.innerHTML = `<div class="text-slate-500">Loading history...</div>`;
+      openDialog("complaintModal", triggerEl);
+
+      try {
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(c.complaint_id)}/history?workspace_id=${encodeURIComponent(wsId())}`);
+        const events = res.history || [];
+        hList.innerHTML = events.length
+          ? events.map((ev) => `
+              <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 flex items-start justify-between gap-2">
+                <div>
+                  <span class="font-bold text-slate-900">${AlgoriseShell.esc(ev.to_status)}</span>
+                  <span class="text-slate-600"> — ${AlgoriseShell.esc(ev.note)}</span>
+                </div>
+                <span class="num text-[10px] text-slate-500 shrink-0">${AlgoriseShell.esc(ev.actor_name)} · ${AlgoriseShell.esc(String(ev.created_at || "").slice(0, 16).replace("T", " "))}</span>
+              </div>`).join("")
+          : `<div class="text-slate-500">No history events yet.</div>`;
+      } catch (err) {
+        hList.innerHTML = `<div class="text-slate-500">History unavailable offline (${AlgoriseShell.esc(err.message)}).</div>`;
+      }
+    }
+
+    function printCurrentJobSheet() {
+      const editId = document.getElementById("cmpEditId").value;
+      const c = (_overview.complaints || []).find((x) => x.complaint_id === editId);
+      if (!c) return;
+      const area = document.getElementById("printJobSheetArea");
+      const meta = TILE_BY_KEY[c.status] || { label: c.status };
+      area.innerHTML = `
+        <div style="max-width:720px;margin:0 auto;border:2px solid #0F172A;padding:24px;font-family:Inter,sans-serif;">
+          <div style="display:flex;justify-content:space-between;border-bottom:2px solid #CBD5E1;padding-bottom:12px;margin-bottom:16px;">
+            <div>
+              <h1 style="margin:0;font-size:20px;">${AlgoriseShell.esc((_overview.workspace && _overview.workspace.company_name) || "Algorise FieldCRM")}</h1>
+              <div style="font-size:12px;color:#475569;">Service &amp; Complaint Job Sheet</div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:18px;font-weight:800;">${AlgoriseShell.esc(c.ticket_no)}</div>
+              <div style="font-size:12px;">Status: <strong>${AlgoriseShell.esc(meta.label)}</strong></div>
+            </div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <tr><td style="padding:6px 0;font-weight:600;width:160px;">Customer:</td><td>${AlgoriseShell.esc(c.customer_name)} (${AlgoriseShell.esc(c.customer_phone)})</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Address:</td><td>${AlgoriseShell.esc([c.customer_address, c.city].filter(Boolean).join(", "))}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Product / Serial:</td><td>${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `/ ${AlgoriseShell.esc(c.serial_no)}` : ""}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Complaint:</td><td>${AlgoriseShell.esc(c.issue_summary)}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Engineer:</td><td>${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Quotation / Ref:</td><td>${AlgoriseShell.fmtINR(c.quotation_amount_inr || 0)} ${c.vendor_or_courier ? `(${AlgoriseShell.esc(c.vendor_or_courier)})` : ""}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Resolution Notes:</td><td>${AlgoriseShell.esc(c.resolution_notes || "—")}</td></tr>
+          </table>
+          <div style="margin-top:42px;display:flex;justify-content:space-between;font-size:12px;">
+            <div>Customer Signature: _______________________</div>
+            <div>Technician Signature: _______________________</div>
+          </div>
+        </div>`;
+      window.print();
+    }
+
+    function queueOfflineMutation(endpoint, method, payload) {
+      try {
+        const cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]");
+        cur.push({ endpoint, method, payload, queuedAt: new Date().toISOString() });
+        localStorage.setItem(QUEUE_STORAGE_ID, JSON.stringify(cur));
+        updateOfflineQueueBadge();
+      } catch (_) {}
+    }
+
+    function updateOfflineQueueBadge() {
+      const badge = document.getElementById("offlineQueueBadge");
+      if (!badge) return;
+      try {
+        const cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]");
+        if (cur.length > 0) {
+          badge.hidden = false;
+          badge.textContent = `${cur.length} queued offline`;
+          return;
+        }
+      } catch (_) {}
+      badge.hidden = true;
+    }
+
+    async function flushOfflineQueue() {
+      let cur = [];
+      try { cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]"); } catch (_) { cur = []; }
+      if (!cur.length || !navigator.onLine) return;
+      const remaining = [];
+      let flushed = 0;
+      for (const item of cur) {
+        try {
+          await crmFetch(item.endpoint, { method: item.method, body: JSON.stringify(item.payload) });
+          flushed++;
+        } catch (err) {
+          if (err && err.status >= 400 && err.status < 500) continue; // drop invalid/stale item
+          remaining.push(item);
+        }
+      }
+      try { localStorage.setItem(QUEUE_STORAGE_ID, JSON.stringify(remaining)); } catch (_) {}
+      updateOfflineQueueBadge();
+      if (flushed > 0) showToast(`Synced ${flushed} offline update(s) to cloud`, "ok");
+    }
+
+    async function submitComplaintForm(e) {
+      e.preventDefault();
+      const errBox = document.getElementById("cmpFormError");
+      const btn = document.getElementById("cmpSaveBtn");
+      errBox.hidden = true;
+      btn.disabled = true;
+
+      const editId = document.getElementById("cmpEditId").value;
+      const payload = {
+        workspace_id: wsId(),
+        customer_name: document.getElementById("cmpCustName").value.trim(),
+        customer_phone: document.getElementById("cmpCustPhone").value.trim(),
+        customer_address: document.getElementById("cmpCustAddr").value.trim(),
+        city: document.getElementById("cmpCustCity").value.trim(),
+        product_name: document.getElementById("cmpProdName").value.trim(),
+        serial_no: document.getElementById("cmpSerialNo").value.trim(),
+        issue_summary: document.getElementById("cmpIssue").value.trim(),
+        status: document.getElementById("cmpStatus").value,
+        priority: document.getElementById("cmpPrio").value,
+        assigned_rep_code: document.getElementById("cmpRep").value,
+        quotation_amount_inr: Number(document.getElementById("cmpQuoteAmt").value || 0),
+        vendor_or_courier: document.getElementById("cmpVendor").value.trim(),
+        scheduled_at: document.getElementById("cmpSched").value.trim(),
+        resolution_notes: document.getElementById("cmpNotes").value.trim(),
+        actor_name: _session.operatorName || "Desk Operator",
+      };
+
+      const endpoint = editId ? `/field/complaints/${encodeURIComponent(editId)}` : "/field/complaints";
+      const method = editId ? "PATCH" : "POST";
+
+      try {
+        await crmFetch(endpoint, { method, body: JSON.stringify(payload) });
+        closeDialog("complaintModal");
+        showToast(editId ? "Ticket updated" : "New complaint logged", "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation(endpoint, method, payload);
+          closeDialog("complaintModal");
+          showToast("Saved offline — will auto-sync when connected", "warn");
+        } else {
+          errBox.textContent = err.message;
+          errBox.hidden = false;
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function quickChangeStatus(complaintId, newStatus) {
+      const payload = {
+        workspace_id: wsId(),
+        status: newStatus,
+        actor_name: _session.operatorName || "Desk Operator",
+      };
+      const endpoint = `/field/complaints/${encodeURIComponent(complaintId)}`;
+      try {
+        await crmFetch(endpoint, { method: "PATCH", body: JSON.stringify(payload) });
+        const meta = TILE_BY_KEY[newStatus];
+        showToast(`Updated status to ${(meta && meta.label) || newStatus}`, "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation(endpoint, "PATCH", payload);
+          showToast("Status queued offline", "warn");
+        } else {
+          showToast(err.message, "err");
+          await syncFieldWorkspace(false);
+        }
+      }
+    }
+
+    function openProductModal(triggerEl) {
+      document.getElementById("prodFormError").hidden = true;
+      openDialog("productModal", triggerEl);
+    }
+
+    async function submitServiceProduct(e) {
+      e.preventDefault();
+      const errBox = document.getElementById("prodFormError");
+      errBox.hidden = true;
+      try {
+        await crmFetch("/field/service-products", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            customer_name: document.getElementById("prodCustIn").value.trim(),
+            customer_phone: document.getElementById("prodPhoneIn").value.trim(),
+            product_name: document.getElementById("prodNameIn").value.trim(),
+            brand_model: document.getElementById("prodModelIn").value.trim(),
+            serial_no: document.getElementById("prodSerialIn").value.trim(),
+            amc_status: document.getElementById("prodAmcIn").value,
+            expiry_date: document.getElementById("prodExpIn").value,
+            notes: document.getElementById("prodNotesIn").value.trim(),
+          }),
+        });
+        closeDialog("productModal");
+        showToast("Service product registered", "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+    }
+
+    function exportComplaintsCsv() {
+      const list = _overview.complaints || [];
+      if (!list.length) {
+        showToast("No complaints to export", "warn");
+        return;
+      }
+      const cols = ["ticket_no", "status", "priority", "customer_name", "customer_phone", "city", "product_name", "serial_no", "issue_summary", "assigned_rep_name", "quotation_amount_inr", "vendor_or_courier", "scheduled_at", "resolution_notes", "created_at"];
+      const lines = [cols.join(",")];
+      list.forEach((row) => {
+        lines.push(cols.map((c) => `"${String(row[c] ?? "").replace(/"/g, '""')}"`).join(","));
+      });
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `fieldcrm_complaints_${wsId()}_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${list.length} complaint(s) to CSV`, "ok");
+    }
+
+    // ==================== GPS MAP & PIPELINE ====================
     function setPipelineView(mode) {
       const isKanban = mode === "kanban";
       document.getElementById("crmKanbanBoard").hidden = !isKanban;
@@ -324,7 +1910,6 @@
       _mapLayerGroup.clearLayers();
       const bounds = [];
 
-      // Group chronological coordinates per rep to draw live route polylines
       const byRep = {};
       pings.slice().reverse().forEach((p) => {
         if (typeof p.lat === "number" && typeof p.lng === "number") {
@@ -354,9 +1939,7 @@
         }
       });
 
-      if (bounds.length) {
-        _map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
-      }
+      if (bounds.length) _map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
       setTimeout(() => { if (_map) _map.invalidateSize(); }, 200);
     }
 
@@ -387,98 +1970,101 @@
     }
 
     async function advanceLeadStage(leadId, newStage) {
-      await AlgoriseShell.apiFetch(`/field/leads/${encodeURIComponent(leadId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_id: wsId(), stage: newStage }),
-      });
-      loadFieldOverview();
+      try {
+        await crmFetch(`/field/leads/${encodeURIComponent(leadId)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ workspace_id: wsId(), stage: newStage }),
+        });
+        showToast(`Deal moved to ${STAGE_LABELS[newStage] || newStage}`, "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
     }
 
-    async function loadFieldOverview() {
-      try {
-        const data = await AlgoriseShell.apiFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
-        const k = data.kpis || {};
-        document.getElementById("kpiCrmReps").textContent = `${k.on_duty_reps ?? 0} / ${k.total_reps ?? 0}`;
-        document.getElementById("kpiCrmKm").textContent = `${Number(k.verified_km ?? k.total_tracked_km ?? 0).toFixed(1)} km`;
-        document.getElementById("kpiCrmTada").textContent = `${AlgoriseShell.fmtINR(k.ta_da_allowance_inr ?? 0)} TA/DA (${k.flagged_spoof_count ?? 0} flags)`;
-        document.getElementById("kpiCrmPipe").textContent = AlgoriseShell.fmtINR(k.pipeline_value_inr ?? 0);
-        document.getElementById("kpiCrmWeighted").textContent = `Weighted Forecast: ${AlgoriseShell.fmtINR(k.weighted_forecast_inr ?? 0)}`;
-        document.getElementById("kpiCrmWon").textContent = AlgoriseShell.fmtINR(k.won_value_inr ?? 0);
+    function renderGpsAndPipeline() {
+      const k = _overview.kpis || {};
+      document.getElementById("kpiCrmReps").textContent = `${k.on_duty_reps ?? 0} / ${k.total_reps ?? 0}`;
+      document.getElementById("kpiCrmKm").textContent = `${Number(k.verified_km ?? k.total_tracked_km ?? 0).toFixed(1)} km`;
+      document.getElementById("kpiCrmTada").textContent = `${AlgoriseShell.fmtINR(k.ta_da_allowance_inr ?? 0)} TA/DA (${k.flagged_spoof_count ?? 0} flags)`;
+      document.getElementById("kpiCrmOpenCmp").textContent = String(k.open_complaints ?? 0);
+      document.getElementById("kpiCrmQuotePipe").textContent = `Quotes: ${AlgoriseShell.fmtINR(k.quotation_pipeline_inr ?? 0)}`;
+      document.getElementById("kpiCrmResolvedCmp").textContent = String(k.resolved_complaints ?? 0);
 
-        const reps = data.reps || [];
-        const repOpts = reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
-        document.getElementById("pingRepCode").innerHTML = repOpts;
-        document.getElementById("leadRepIn").innerHTML = repOpts;
+      document.getElementById("kpiCrmPipe").textContent = AlgoriseShell.fmtINR(k.pipeline_value_inr ?? 0);
+      document.getElementById("kpiCrmWeighted").textContent = `Weighted Forecast: ${AlgoriseShell.fmtINR(k.weighted_forecast_inr ?? 0)}`;
+      document.getElementById("kpiCrmWon").textContent = AlgoriseShell.fmtINR(k.won_value_inr ?? 0);
 
-        document.getElementById("repsTableBody").innerHTML = reps.map((r) => `
-          <tr>
-            <td class="font-medium text-slate-900">${AlgoriseShell.esc(r.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(r.rep_code)})</span></td>
-            <td class="text-slate-600">${AlgoriseShell.esc(r.territory)}</td>
-            <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</span></td>
-            <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(r.last_label || "—")}</td>
-          </tr>`).join("");
-
-        const pings = data.recent_pings || [];
-        document.getElementById("pingsTableBody").innerHTML = pings.slice(0, 12).map((p) => `
-          <tr>
-            <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(p.rep_code)}</td>
-            <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${AlgoriseShell.esc(p.event_type)}</span></td>
-            <td class="text-slate-600">${AlgoriseShell.esc(p.location_label || "Coordinates Logged")}</td>
-            <td class="text-right num text-slate-700">${Number(p.distance_from_prev_km || 0).toFixed(2)} km <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${p.verification_status === "IMPOSSIBLE_SPEED_SPOOF" ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"}">${AlgoriseShell.esc(p.verification_status || "VERIFIED_GPS")}</span></td>
-          </tr>`).join("");
-
-        const leads = data.leads || [];
-        // Render Kanban Columns
-        document.getElementById("crmKanbanBoard").innerHTML = KANBAN_STAGES.map((stg) => {
-          const cards = leads.filter((l) => l.stage === stg);
-          const colSum = cards.reduce((acc, item) => acc + Number(item.estimated_value_inr || 0), 0);
-          const cardsHtml = cards.length
-            ? cards.map((l) => {
-                const nxt = nextStageOf(l.stage);
-                return `
-                  <div class="rounded-xl bg-white border border-slate-200 p-3 shadow-sm space-y-2">
-                    <div class="font-bold text-xs text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</div>
-                    <div class="text-[11px] text-slate-500">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</div>
-                    <div class="flex items-center justify-between text-xs pt-1">
-                      <span class="num font-bold text-slate-900">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</span>
-                      <span class="num text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</span>
-                    </div>
-                    <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(l.next_action || "Follow up")}</div>
-                    ${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="w-full py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold">Move to ${nxt} &rarr;</button>` : `<div class="text-[10px] font-bold text-emerald-700">Deal Closed Won</div>`}
-                  </div>`;
-              }).join("")
-            : `<div class="text-[11px] text-slate-400 italic py-4 text-center">No deals in stage</div>`;
-          return `
-            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
-              <div class="flex items-center justify-between border-b border-slate-200 pb-2">
-                <div>
-                  <div class="text-xs font-bold text-slate-900">${STAGE_LABELS[stg]}</div>
-                  <div class="text-[10px] text-slate-500 num">${cards.length} deals · ${AlgoriseShell.fmtINR(colSum)}</div>
-                </div>
-              </div>
-              <div class="space-y-2.5">${cardsHtml}</div>
-            </div>`;
-        }).join("");
-
-        // Always populate Table Body for quick audit & E2E checks
-        document.getElementById("leadsTableBody").innerHTML = leads.map((l) => {
-          const nxt = nextStageOf(l.stage);
-          return `
+      const reps = _overview.reps || [];
+      document.getElementById("repsTableBody").innerHTML = reps.length
+        ? reps.map((r) => `
             <tr>
-              <td class="font-semibold text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</td>
-              <td class="text-slate-600">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</td>
-              <td class="num text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</td>
-              <td class="text-right num font-bold">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</td>
-              <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${l.stage === "WON" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}">${AlgoriseShell.esc(l.stage)}</span></td>
-              <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(l.next_action)}</td>
-              <td>${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold">Advance &rarr; ${nxt}</button>` : "—"}</td>
-            </tr>`;
-        }).join("");
+              <td class="font-medium text-slate-900">${AlgoriseShell.esc(r.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(r.rep_code)})</span></td>
+              <td class="text-slate-600">${AlgoriseShell.esc(r.territory)}</td>
+              <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</span></td>
+              <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(r.last_label || "—")}</td>
+            </tr>`).join("")
+        : `<tr><td colspan="4" class="text-center py-6 text-xs text-slate-500">No field reps registered yet.</td></tr>`;
 
+      const pings = _overview.recent_pings || [];
+      document.getElementById("pingsTableBody").innerHTML = pings.length
+        ? pings.slice(0, 12).map((p) => `
+            <tr>
+              <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(p.rep_code)}</td>
+              <td><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${AlgoriseShell.esc(p.event_type)}</span></td>
+              <td class="text-slate-600">${AlgoriseShell.esc(p.location_label || "Coordinates Logged")}</td>
+              <td class="text-right num text-slate-700">${Number(p.distance_from_prev_km || 0).toFixed(2)} km <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${p.verification_status === "IMPOSSIBLE_SPEED_SPOOF" ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"}">${AlgoriseShell.esc(p.verification_status || "VERIFIED_GPS")}</span></td>
+            </tr>`).join("")
+        : `<tr><td colspan="4" class="text-center py-6 text-xs text-slate-500">No GPS pings logged yet.</td></tr>`;
+
+      const leads = _overview.leads || [];
+      document.getElementById("crmKanbanBoard").innerHTML = KANBAN_STAGES.map((stg) => {
+        const cards = leads.filter((l) => l.stage === stg);
+        const colSum = cards.reduce((acc, item) => acc + Number(item.estimated_value_inr || 0), 0);
+        const cardsHtml = cards.length
+          ? cards.map((l) => {
+              const nxt = nextStageOf(l.stage);
+              return `
+                <div class="rounded-xl bg-white border border-slate-200 p-3 shadow-sm space-y-2">
+                  <div class="font-bold text-xs text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</div>
+                  <div class="text-[11px] text-slate-500">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</div>
+                  <div class="flex items-center justify-between text-xs pt-1">
+                    <span class="num font-bold text-slate-900">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</span>
+                    <span class="num text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(l.next_action || "Follow up")}</div>
+                  ${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="w-full py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold">Move to ${nxt} &rarr;</button>` : `<div class="text-[10px] font-bold text-emerald-700">Deal Closed Won</div>`}
+                </div>`;
+            }).join("")
+          : `<div class="text-[11px] text-slate-400 italic py-4 text-center">No deals in stage</div>`;
+        return `
+          <div class="kanban-col rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+              <div>
+                <div class="text-xs font-bold text-slate-900">${STAGE_LABELS[stg]}</div>
+                <div class="text-[10px] text-slate-500 num">${cards.length} deals · ${AlgoriseShell.fmtINR(colSum)}</div>
+              </div>
+            </div>
+            <div class="space-y-2.5">${cardsHtml}</div>
+          </div>`;
+      }).join("");
+
+      document.getElementById("leadsTableBody").innerHTML = leads.map((l) => {
+        const nxt = nextStageOf(l.stage);
+        return `
+          <tr>
+            <th scope="row" class="font-semibold text-slate-900">${AlgoriseShell.esc(l.company_or_name)}</th>
+            <td data-label="City & Sector" class="text-slate-600">${AlgoriseShell.esc(l.city)} · ${AlgoriseShell.esc(l.sector)}</td>
+            <td data-label="Assigned Rep" class="num text-slate-700">${AlgoriseShell.esc(l.assigned_rep_code)}</td>
+            <td data-label="Deal Value" class="text-right num font-bold">${AlgoriseShell.fmtINR(l.estimated_value_inr)}</td>
+            <td data-label="Stage"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${l.stage === "WON" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}">${AlgoriseShell.esc(l.stage)}</span></td>
+            <td data-label="Next Action" class="text-slate-600 text-[11px]">${AlgoriseShell.esc(l.next_action)}</td>
+            <td data-label="Move">${nxt ? `<button type="button" onclick="advanceLeadStage('${AlgoriseShell.esc(l.lead_id)}', '${nxt}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold">Advance &rarr; ${nxt}</button>` : "—"}</td>
+          </tr>`;
+      }).join("");
+
+      if (_activeView === "gps") {
         renderMapTelemetry(reps, pings);
-      } catch (err) {
-        document.getElementById("pingStatusMsg").textContent = `Sync error: ${err.message}`;
       }
     }
 
@@ -486,9 +2072,8 @@
       e.preventDefault();
       const box = document.getElementById("pingStatusMsg");
       try {
-        const res = await AlgoriseShell.apiFetch("/field/attendance/ping", {
+        const res = await crmFetch("/field/attendance/ping", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             workspace_id: wsId(),
             rep_code: document.getElementById("pingRepCode").value,
@@ -501,52 +2086,348 @@
           }),
         });
         box.textContent = `Saved ${res.ping.event_type} for ${res.ping.rep_code} (+${res.ping.distance_from_prev_km} km tracked)`;
-        loadFieldOverview();
+        showToast("GPS ping recorded", "ok");
+        await syncFieldWorkspace(false);
       } catch (err) {
         box.textContent = err.message;
+        showToast(err.message, "err");
       }
+    }
+
+    function openRepModal(triggerEl) {
+      document.getElementById("repFormError").hidden = true;
+      openDialog("repModal", triggerEl);
     }
 
     async function submitNewRep(e) {
       e.preventDefault();
-      await AlgoriseShell.apiFetch("/field/reps", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspace_id: wsId(),
-          rep_code: document.getElementById("repCodeIn").value.trim(),
-          full_name: document.getElementById("repNameIn").value.trim(),
-          role_title: document.getElementById("repRoleIn").value.trim(),
-          territory: document.getElementById("repTerrIn").value.trim(),
-        }),
-      });
-      document.getElementById("repModal").close();
-      loadFieldOverview();
+      const errBox = document.getElementById("repFormError");
+      errBox.hidden = true;
+      try {
+        await crmFetch("/field/reps", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            rep_code: document.getElementById("repCodeIn").value.trim(),
+            full_name: document.getElementById("repNameIn").value.trim(),
+            role_title: document.getElementById("repRoleIn").value.trim(),
+            territory: document.getElementById("repTerrIn").value.trim(),
+          }),
+        });
+        closeDialog("repModal");
+        showToast("Field representative added", "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+    }
+
+    function openLeadModal(triggerEl) {
+      document.getElementById("leadFormError").hidden = true;
+      openDialog("leadModal", triggerEl);
     }
 
     async function submitNewLead(e) {
       e.preventDefault();
-      await AlgoriseShell.apiFetch("/field/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspace_id: wsId(),
-          company_or_name: document.getElementById("leadNameIn").value.trim(),
-          sector: document.getElementById("leadSectorIn").value.trim(),
-          city: document.getElementById("leadCityIn").value.trim(),
-          estimated_value_inr: Number(document.getElementById("leadValIn").value),
-          assigned_rep_code: document.getElementById("leadRepIn").value,
-          next_action: document.getElementById("leadNextIn").value.trim(),
-        }),
+      const errBox = document.getElementById("leadFormError");
+      errBox.hidden = true;
+      try {
+        await crmFetch("/field/leads", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            company_or_name: document.getElementById("leadNameIn").value.trim(),
+            sector: document.getElementById("leadSectorIn").value.trim(),
+            city: document.getElementById("leadCityIn").value.trim(),
+            estimated_value_inr: Number(document.getElementById("leadValIn").value),
+            assigned_rep_code: document.getElementById("leadRepIn").value || "REP-01",
+            next_action: document.getElementById("leadNextIn").value.trim(),
+          }),
+        });
+        closeDialog("leadModal");
+        showToast("B2B lead added to pipeline", "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+    }
+
+    // ==================== WORKSPACE AUTH (GO LIVE / LOGOUT) ====================
+    function openWorkspaceModal(triggerEl) {
+      document.getElementById("wsAuthMsg").hidden = true;
+      openDialog("workspaceModal", triggerEl);
+    }
+
+    function switchAuthTab(tab) {
+      const isLogin = tab === "login";
+      document.getElementById("wsLoginForm").hidden = !isLogin;
+      document.getElementById("wsRegForm").hidden = isLogin;
+      document.getElementById("wsAuthMsg").hidden = true;
+      document.getElementById("authTabLogin").className = isLogin
+        ? "px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+        : "px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
+      document.getElementById("authTabReg").className = !isLogin
+        ? "px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+        : "px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold";
+    }
+
+    async function submitWorkspaceLogin(e) {
+      e.preventDefault();
+      const msg = document.getElementById("wsAuthMsg");
+      msg.hidden = true;
+      try {
+        const res = await AlgoriseShell.apiFetch("/field/workspace/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 45000,
+          body: JSON.stringify({
+            workspace_id: document.getElementById("wsLoginId").value.trim(),
+            pin: document.getElementById("wsLoginPin").value.trim(),
+            operator_name: document.getElementById("wsLoginOp").value.trim() || null,
+          }),
+        });
+        saveSession({
+          workspaceId: res.workspace_id,
+          sessionKey: res.session_key || "",
+          companyName: res.company_name,
+          operatorName: res.operator_name,
+        });
+        closeDialog("workspaceModal");
+        showToast(`Signed into ${res.company_name}`, "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.hidden = false;
+      }
+    }
+
+    async function submitWorkspaceRegister(e) {
+      e.preventDefault();
+      const msg = document.getElementById("wsAuthMsg");
+      msg.hidden = true;
+      try {
+        const res = await AlgoriseShell.apiFetch("/field/workspace/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 45000,
+          body: JSON.stringify({
+            workspace_id: document.getElementById("wsRegId").value.trim(),
+            company_name: document.getElementById("wsRegCompany").value.trim(),
+            operator_name: document.getElementById("wsRegOp").value.trim(),
+            pin: document.getElementById("wsRegPin").value.trim(),
+          }),
+        });
+        saveSession({
+          workspaceId: res.workspace_id,
+          sessionKey: res.session_key || "",
+          companyName: res.company_name,
+          operatorName: res.operator_name,
+        });
+        closeDialog("workspaceModal");
+        showToast(`Live workspace ${res.company_name} created!`, "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.hidden = false;
+      }
+    }
+
+    async function enterDemoWorkspace() {
+      saveSession({
+        workspaceId: "demo_field_team",
+        sessionKey: "",
+        companyName: "Algorise FieldCRM Demo",
+        operatorName: "Ritesh Desai",
       });
-      document.getElementById("leadModal").close();
-      loadFieldOverview();
+      closeDialog("workspaceModal");
+      showToast("Switched to Demo Sandbox", "ok");
+      await syncFieldWorkspace(false);
+    }
+
+    async function handleLogoutAction() {
+      if (!wsId().startsWith("demo_") && _session.sessionKey) {
+        try {
+          await crmFetch(`/field/workspace/logout?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
+        } catch (_) {}
+        saveSession({ workspaceId: "demo_field_team", sessionKey: "", companyName: "Algorise FieldCRM Demo", operatorName: "Ritesh Desai" });
+        showToast("Logged out of live workspace", "ok");
+        await syncFieldWorkspace(false);
+      }
+      openWorkspaceModal();
+    }
+
+    // ==================== MAIN DATA SYNC & CACHE ====================
+    function renderAllPanels() {
+      renderWorkspaceHeader();
+      renderTiles();
+      populateFilterControls();
+      renderHomeQuickQueue();
+      renderComplaintsTable();
+      renderServiceProducts();
+      renderGpsAndPipeline();
+      updateOfflineQueueBadge();
+    }
+
+    async function syncFieldWorkspace(showFeedback) {
+      setSyncPill("Syncing...", "warn");
+      try {
+        await flushOfflineQueue();
+        const data = await crmFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
+        _overview = data;
+        try {
+          localStorage.setItem(`${CACHE_STORAGE_ID}:${wsId()}`, JSON.stringify(data));
+        } catch (_) {}
+        renderAllPanels();
+        setSyncPill("Live Synced", "ok");
+        if (showFeedback) showToast("Workspace synced", "ok");
+      } catch (err) {
+        if (err && err.status === 401) {
+          setSyncPill("Sign-In Required", "err");
+          openWorkspaceModal();
+          return;
+        }
+        try {
+          const cached = localStorage.getItem(`${CACHE_STORAGE_ID}:${wsId()}`);
+          if (cached) {
+            _overview = JSON.parse(cached);
+            renderAllPanels();
+            setSyncPill("Offline Cache", "warn");
+            if (showFeedback) showToast("Showing cached snapshot while server reconnects", "warn");
+            return;
+          }
+        } catch (_) {}
+        setSyncPill(`Sync Error`, "err");
+        if (showFeedback) showToast(`Sync error: ${err.message}`, "err");
+      }
+    }
+
+    window.addEventListener("online", () => { syncFieldWorkspace(true); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const dr = document.getElementById("crmQuickDrawer");
+        if (dr && !dr.hidden) toggleQuickDrawer(false);
+      }
+    });
+
+    function openCsvImportModal(triggerEl) {
+      document.getElementById("csvImportErr").hidden = true;
+      openDialog("csvImportModal", triggerEl);
+    }
+
+    function downloadSampleImportCsv() {
+      const sample = [
+        "customer_name,customer_phone,city,product_name,serial_no,issue_summary,status,priority,assigned_rep_code,quotation_amount_inr",
+        "Patel Clinic,+919825011220,Surat,HP LaserJet M428,SN-HP-101,Paper jam sensor error,Visit,HIGH,REP-01,0",
+        "Mehta Silks,+919898033412,Surat,APC Smart-UPS 3kVA,SN-AP-202,Battery quote shared,Quotation Given,NORMAL,REP-01,14800",
+        "Apollo Care,+919821177882,Mumbai,Face Kiosk Pro,SN-ZK-303,New branch gate setup,NEW INSTALLATION,NORMAL,REP-02,18500"
+      ].join("\n");
+      const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "fieldcrm_import_template.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function loadCsvFile(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById("csvTextArea").value = String(reader.result || ""); };
+      reader.readAsText(file);
+    }
+
+    function parseCsvLines(text) {
+      const rows = [];
+      let row = [];
+      let val = "";
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const nxt = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && nxt === '"') { val += '"'; i++; }
+          else if (ch === '"') inQuotes = false;
+          else val += ch;
+        } else {
+          if (ch === '"') inQuotes = true;
+          else if (ch === ",") { row.push(val.trim()); val = ""; }
+          else if (ch === "\n" || ch === "\r") {
+            if (ch === "\r" && nxt === "\n") i++;
+            row.push(val.trim());
+            if (row.some((c) => c !== "")) rows.push(row);
+            row = []; val = "";
+          } else val += ch;
+        }
+      }
+      row.push(val.trim());
+      if (row.some((c) => c !== "")) rows.push(row);
+      return rows;
+    }
+
+    async function submitCsvImport(e) {
+      e.preventDefault();
+      const errBox = document.getElementById("csvImportErr");
+      const btn = document.getElementById("csvImportBtn");
+      errBox.hidden = true;
+      const raw = document.getElementById("csvTextArea").value.trim();
+      const rows = parseCsvLines(raw);
+      if (!rows.length) {
+        errBox.textContent = "Please paste or load at least one CSV row.";
+        errBox.hidden = false;
+        return;
+      }
+      let startIdx = 0;
+      const h0 = (rows[0][0] || "").toLowerCase();
+      if (h0.includes("customer") || h0.includes("name")) startIdx = 1;
+      const items = rows.slice(startIdx, startIdx + 200).map((cols) => ({
+        customer_name: cols[0] || "Customer",
+        customer_phone: cols[1] || "",
+        city: cols[2] || "Surat",
+        product_name: cols[3] || "Service Unit",
+        serial_no: cols[4] || "",
+        issue_summary: cols[5] || "Imported service ticket",
+        status: cols[6] || "PENDING",
+        priority: cols[7] || "NORMAL",
+        assigned_rep_code: cols[8] || "",
+        quotation_amount_inr: Number(cols[9] || 0) || 0,
+      }));
+      if (!items.length) {
+        errBox.textContent = "No data rows found below CSV header.";
+        errBox.hidden = false;
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const res = await crmFetch("/field/complaints/bulk-import", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            actor_name: _session.operatorName || "Desk Operator",
+            items,
+          }),
+        });
+        closeDialog("csvImportModal");
+        showToast(`Imported ${res.imported_count} complaint(s)!`, "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     document.addEventListener("DOMContentLoaded", () => {
       AlgoriseShell.renderHeader("algoriseShellHeader", { dark: true });
       AlgoriseShell.renderFooter("algoriseShellFooter");
-      loadFieldOverview();
+      renderAllPanels();
+      syncFieldWorkspace(false);
     });
   </script>
 </body>
