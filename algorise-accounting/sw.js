@@ -22,6 +22,10 @@ const APP_SHELL_ASSETS = [
   "/algorise-accounting/samples/tally_sample_daybook.xml",
   "/algorise-accounting/samples/bank_statement_sample.csv",
   "/config.js",
+  "/assets/booksos.ico",
+  "/assets/booksos-icon-64.png",
+  "/assets/booksos-icon-192.png",
+  "/assets/booksos-icon-512.png",
   "/assets/logo.jpg",
   "/assets/icon-192.png",
   "/assets/icon-512.png"

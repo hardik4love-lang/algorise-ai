@@ -13,6 +13,18 @@
   "categories": ["business", "finance", "productivity"],
   "icons": [
     {
+      "src": "/assets/booksos-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/booksos-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/assets/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
@@ -30,13 +42,13 @@
       "name": "New Sales Invoice (F8)",
       "short_name": "New Invoice",
       "url": "/algorise-accounting/?view=voucher",
-      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/assets/booksos-icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Financial Reports",
       "short_name": "Reports",
       "url": "/algorise-accounting/?view=reports",
-      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/assets/booksos-icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

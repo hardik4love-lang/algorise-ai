@@ -252,14 +252,23 @@ def build_offline_desktop_zip() -> str:
     bundle_root = "AlgoriseBooksOS"
     top_files = [
         "Setup_Offline_Desktop.bat",
+        "Setup_Wizard.ps1",
         "Launch_BooksOS.bat",
+        "Launch_BooksOS.vbs",
         "Install_BooksOS_Other_Drive.bat",
         "Create_Desktop_Shortcut.bat",
         "booksos_desktop.py",
         "requirements.txt",
         "scripts/gen_config.py",
+        "assets/booksos.ico",
+        "assets/booksos-icon-64.png",
+        "assets/booksos-icon-192.png",
     ]
     books_assets = {
+        "assets/booksos.ico",
+        "assets/booksos-icon-64.png",
+        "assets/booksos-icon-192.png",
+        "assets/booksos-icon-512.png",
         "assets/logo.jpg",
         "assets/icon-192.png",
         "assets/icon-512.png",

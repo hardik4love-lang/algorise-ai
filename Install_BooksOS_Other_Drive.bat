@@ -41,12 +41,15 @@ if not exist "%TARGET_VAULT%\data\accounting\books_os.db" if defined SRC_DB (
 > "%LOCALAPPDATA%\AlgoriseBooksOS\storage_root.txt" echo %TARGET_VAULT%
 
 set "BOOKS_ROOT=%~dp0"
-set "BOOKS_TARGET_VAULT=%TARGET_VAULT%"
-powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $lnk = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Algorise BooksOS.lnk'); $lnk.TargetPath = Join-Path $env:BOOKS_ROOT 'Launch_BooksOS.bat'; $lnk.WorkingDirectory = $env:BOOKS_ROOT; $lnk.Arguments = '--data-dir ""' + (Join-Path $env:BOOKS_TARGET_VAULT 'data\accounting') + '""'; $lnk.Description = 'Algorise BooksOS (Protected Vault: ' + $env:BOOKS_TARGET_VAULT + ')'; $lnk.Save()"
+if exist "%BOOKS_ROOT%Setup_Wizard.ps1" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%BOOKS_ROOT%Setup_Wizard.ps1" -ShortcutsOnly -VaultDir "%TARGET_VAULT%"
+) else (
+  powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $lnk=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Algorise BooksOS.lnk'); $lnk.TargetPath=Join-Path $env:BOOKS_ROOT 'Launch_BooksOS.bat'; $lnk.WorkingDirectory=$env:BOOKS_ROOT; $lnk.Save()"
+)
 if errorlevel 1 (
   echo [WARNING] Could not create Desktop shortcut automatically.
 ) else (
-  echo [OK] Desktop shortcut "Algorise BooksOS.lnk" now points to %TARGET_VAULT%
+  echo [OK] Desktop shortcut "Algorise BooksOS.lnk" with branded logo now points to %TARGET_VAULT%
 )
 
 echo.

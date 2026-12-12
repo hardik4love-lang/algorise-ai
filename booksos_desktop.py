@@ -326,6 +326,113 @@ def launch_desktop_window(url: str, profile_dir: str) -> Optional[subprocess.Pop
     return None
 
 
+def _start_launch_splash(app_root: Path, vault_dir: str) -> threading.Event:
+    """Show a sleek borderless splash window while the offline engine boots on Windows."""
+    done_ev = threading.Event()
+    if os.name != "nt" or os.environ.get("PYTEST_CURRENT_TEST"):
+        done_ev.set()
+        return done_ev
+
+    def _run_splash() -> None:
+        try:
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.overrideredirect(True)
+            w, h = 440, 196
+            sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+            root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
+            root.configure(bg="#2563EB")
+            root.attributes("-topmost", True)
+
+            card = tk.Frame(root, bg="#0F172A", bd=0)
+            card.place(x=2, y=2, width=w - 4, height=h - 4)
+
+            top_row = tk.Frame(card, bg="#0F172A")
+            top_row.pack(fill="x", padx=22, pady=(22, 10))
+
+            for cand in (
+                app_root / "assets" / "booksos-icon-64.png",
+                app_root / "dist" / "assets" / "booksos-icon-64.png",
+            ):
+                if cand.is_file():
+                    try:
+                        img = tk.PhotoImage(file=str(cand))
+                        lbl_img = tk.Label(top_row, image=img, bg="#0F172A", bd=0)
+                        lbl_img.image = img  # prevent GC
+                        lbl_img.pack(side="left", padx=(0, 14))
+                    except Exception:
+                        pass
+                    break
+
+            titles = tk.Frame(top_row, bg="#0F172A")
+            titles.pack(side="left", fill="x", expand=True)
+            tk.Label(
+                titles,
+                text="Algorise BooksOS",
+                fg="#FFFFFF",
+                bg="#0F172A",
+                font=("Segoe UI", 16, "bold"),
+                anchor="w",
+            ).pack(fill="x")
+            tk.Label(
+                titles,
+                text="Offline GST & Tally Accounting Engine",
+                fg="#38BDF8",
+                bg="#0F172A",
+                font=("Segoe UI", 10),
+                anchor="w",
+            ).pack(fill="x", pady=(2, 0))
+
+            tk.Label(
+                card,
+                text="Opening encrypted SQLite WAL workspace & desktop window...",
+                fg="#CBD5E1",
+                bg="#0F172A",
+                font=("Segoe UI", 9),
+                anchor="w",
+            ).pack(fill="x", padx=22, pady=(4, 10))
+
+            bar_bg = tk.Canvas(card, height=8, width=w - 48, bg="#1E293B", highlightthickness=0)
+            bar_bg.pack(padx=22)
+            bar_fg = bar_bg.create_rectangle(0, 0, 120, 8, fill="#10B981", outline="")
+
+            vault_disp = vault_dir if len(vault_dir) <= 52 else "..." + vault_dir[-49:]
+            tk.Label(
+                card,
+                text=f"Vault: {vault_disp}",
+                fg="#94A3B8",
+                bg="#0F172A",
+                font=("Consolas", 8),
+                anchor="w",
+            ).pack(fill="x", padx=22, pady=(12, 0))
+
+            pos = [0]
+
+            def _tick() -> None:
+                if done_ev.is_set():
+                    try:
+                        root.destroy()
+                    except Exception:
+                        pass
+                    return
+                pos[0] = (pos[0] + 18) % (w - 48)
+                x0 = pos[0]
+                x1 = min(x0 + 135, w - 48)
+                bar_bg.coords(bar_fg, x0, 0, x1, 8)
+                root.after(45, _tick)
+
+            root.after(45, _tick)
+            root.after(15000, lambda: done_ev.set())
+            root.mainloop()
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_run_splash, daemon=True)
+    t.start()
+    return done_ev
+
+
 def wait_for_server(host: str, port: int, timeout_s: float = 25.0) -> bool:
     """Wait until local FastAPI server answers /health."""
     deadline = time.monotonic() + timeout_s
@@ -342,6 +449,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--data-dir", default=None, help="Override local SQLite data directory")
     parser.add_argument("--no-browser", action="store_true", help="Start offline server only")
+    parser.add_argument("--no-splash", action="store_true", help="Disable desktop launch splash")
     parser.add_argument(
         "--no-prefer-non-c",
         action="store_true",
@@ -354,6 +462,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if str(app_root) not in sys.path:
         sys.path.insert(0, str(app_root))
     os.chdir(app_root)
+
+    splash_done: Optional[threading.Event] = None
+    if not args.no_browser and not args.no_splash:
+        splash_done = _start_launch_splash(app_root, paths["accounting_dir"])
 
     try:
         create_rolling_sqlite_backup(Path(paths["accounting_dir"]), Path(paths["backup_dir"]))
@@ -388,6 +500,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         server_thread = threading.Thread(target=_run_server, daemon=True)
         server_thread.start()
         if not wait_for_server(args.host, port):
+            if splash_done is not None:
+                splash_done.set()
             print(f"ERROR: Timed out waiting for Algorise BooksOS offline engine. Check {paths['log_file']}")
             return 1
 
@@ -409,6 +523,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not args.no_browser:
         t0 = time.monotonic()
         proc = launch_desktop_window(url, paths["profile_dir"])
+        if splash_done is not None:
+            threading.Timer(0.6, splash_done.set).start()
         if proc is not None and not already_running:
             proc.wait()
             elapsed = time.monotonic() - t0

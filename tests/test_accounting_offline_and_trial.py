@@ -572,8 +572,12 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             with zipfile.ZipFile(io.BytesIO(pkg.content)) as zf:
                 names = set(zf.namelist())
                 assert "AlgoriseBooksOS/Setup_Offline_Desktop.bat" in names
+                assert "AlgoriseBooksOS/Setup_Wizard.ps1" in names
+                assert "AlgoriseBooksOS/Launch_BooksOS.vbs" in names
                 assert "AlgoriseBooksOS/Install_BooksOS_Other_Drive.bat" in names
                 assert "AlgoriseBooksOS/booksos_desktop.py" in names
+                assert "AlgoriseBooksOS/dist/assets/booksos.ico" in names
+                assert "AlgoriseBooksOS/dist/assets/booksos-icon-192.png" in names
                 assert "AlgoriseBooksOS/requirements_desktop.txt" in names
                 assert "AlgoriseBooksOS/engine/booksos_desktop_app.py" in names
                 assert "AlgoriseBooksOS/dist/algorise-accounting/index.html" in names
