@@ -42,8 +42,16 @@
         fillSelect(id, itemNames, "Goods Supply");
       }
       fillSelect("intPartySelect", partyNames, "Patel Silk Emporium");
+      fillSelect("fxSettleParty", partyNames, "Patel Silk Emporium");
       fillSelect("brsBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
       fillSelect("chqBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
+      fillSelect("fxSettleBank", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
+      const paySel = document.getElementById("payBankSelect");
+      if (paySel) {
+        const prev = paySel.value;
+        paySel.innerHTML = `<option value="">Salary Payable (Accrual)</option>${bankNames.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join("")}`;
+        if (prev) paySel.value = prev;
+      }
 
       const payMonth = document.getElementById("payRunMonth");
       if (payMonth && !payMonth.value) payMonth.value = new Date().toISOString().slice(0, 7);
@@ -84,9 +92,9 @@
         await api(`/accounting/companies/${cid()}/seed-tally-pro-sample`, { method: "POST" });
         await core().syncWithBackend();
         await this.loadOrders();
-        alert("TallyPrime Sample Data Populated (Godowns, Batches, BOM Manufacturing, Sales Order, BRS, TDS 194J, Cost Centre, Budget, Cheque Book, Payroll)!");
+        window.BooksToast?.success("Sample company populated with GST invoices, stock, godowns, BRS, TDS 26Q, payroll & budgets.");
       } catch (err) {
-        alert(String(err.message || err));
+        window.BooksToast?.error(String(err.message || err));
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -101,8 +109,9 @@
         const base = core().resolveApiBase();
         const st = core().getState();
         const headers = {};
-        if (st && localStorage.getItem("algorise_booksos_session")) {
-          const sess = JSON.parse(localStorage.getItem("algorise_booksos_session") || "{}");
+        const rawSess = localStorage.getItem("algorise_books_session_v2") || localStorage.getItem("algorise_booksos_session");
+        if (st && rawSess) {
+          const sess = JSON.parse(rawSess || "{}");
           if (sess.apiKey) headers["X-Algorise-Key"] = sess.apiKey;
         }
         if (window.__tallyStaffToken) headers["X-Books-Staff-Token"] = window.__tallyStaffToken;
@@ -115,7 +124,8 @@
         a.download = `booksos_${report}_${cid()}.csv`;
         a.click();
         URL.revokeObjectURL(url);
-      } catch (err) { alert(String(err.message || err)); }
+        window.BooksToast?.success(`Exported booksos_${report}_${cid()}.csv`);
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     exportActiveReportCsv() {
@@ -196,10 +206,42 @@
       } catch (_e) {}
     },
 
+    orderDraftItems: [],
+
+    addOrderDraftItem() {
+      const itName = document.getElementById("ordItem").value;
+      const found = (core().getState().stockItems || []).find((s) => s.name === itName);
+      this.orderDraftItems.push({
+        item_name: itName,
+        qty: Number(document.getElementById("ordQty").value || 1),
+        rate: Number(document.getElementById("ordRate").value || 0),
+        gst_rate: found ? Number(found.gst_rate || 5) : 5,
+        hsn_code: found ? (found.hsn_code || "5407") : "5407",
+        unit: found ? (found.base_unit || "Nos") : "Nos",
+        godown: document.getElementById("ordGodown").value.trim() || "Main Location",
+      });
+      this.renderOrderDraftItems();
+    },
+
+    rmOrderDraftItem(idx) {
+      this.orderDraftItems.splice(idx, 1);
+      this.renderOrderDraftItems();
+    },
+
+    renderOrderDraftItems() {
+      const box = document.getElementById("orderDraftItemsBox");
+      if (!box) return;
+      if (!this.orderDraftItems.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+      box.classList.remove("hidden");
+      box.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Staged Item</th><th class="text-right">Qty</th><th class="text-right">Rate</th><th class="text-right">Action</th></tr></thead><tbody>${this.orderDraftItems.map((r, i) => `<tr><td>${esc(r.item_name)}</td><td class="num text-right">${esc(r.qty)} ${esc(r.unit)}</td><td class="num text-right">${inrNum(r.rate)}</td><td class="text-right"><button type="button" onclick="BooksTallyPro.rmOrderDraftItem(${i})" class="btn btn-xs" style="color:var(--danger);">Remove</button></td></tr>`).join("")}</tbody></table></div>`;
+    },
+
     async submitOrder(e) {
       e.preventDefault();
       const itName = document.getElementById("ordItem").value;
       const found = (core().getState().stockItems || []).find((s) => s.name === itName);
+      const fallbackRow = { item_name: itName, qty: Number(document.getElementById("ordQty").value), rate: Number(document.getElementById("ordRate").value), gst_rate: found ? Number(found.gst_rate || 5) : 5, hsn_code: found ? (found.hsn_code || "5407") : "5407", unit: found ? (found.base_unit || "Nos") : "Nos", godown: document.getElementById("ordGodown").value.trim() || "Main Location" };
+      const items = this.orderDraftItems.length ? this.orderDraftItems : [fallbackRow];
       try {
         await api(`/accounting/companies/${cid()}/orders`, {
           method: "POST",
@@ -208,10 +250,12 @@
             doc_no: document.getElementById("ordNo").value.trim() || null,
             doc_date: document.getElementById("ordDate").value || null,
             party_name: document.getElementById("ordParty").value.trim(),
-            items: [{ item_name: itName, qty: Number(document.getElementById("ordQty").value), rate: Number(document.getElementById("ordRate").value), gst_rate: found ? Number(found.gst_rate || 5) : 5, hsn_code: found ? (found.hsn_code || "5407") : "5407", unit: found ? (found.base_unit || "Nos") : "Nos", godown: document.getElementById("ordGodown").value.trim() || "Main Location" }],
+            items,
           }),
         });
-        msg("ordersFeedback", "Order / Challan created cleanly.", false);
+        this.orderDraftItems = [];
+        this.renderOrderDraftItems();
+        msg("ordersFeedback", `Order / Challan created (${items.length} item line${items.length > 1 ? "s" : ""}).`, false);
         await this.loadOrders();
         await core().syncWithBackend();
       } catch (err) { msg("ordersFeedback", String(err.message || err), true); }
@@ -279,13 +323,19 @@
       } catch (err) { msg("altFeedback", String(err.message || err), true); }
     },
 
-    async cancelVoucher(voucherId) {
-      const reason = window.prompt("Enter MCA Rule 11(g) cancellation reason:", "Incorrect entry");
-      if (!reason) return;
-      try {
-        await api(`/accounting/companies/${cid()}/vouchers/${encodeURIComponent(voucherId)}/cancel`, { method: "POST", body: JSON.stringify({ reason }) });
-        await core().syncWithBackend();
-      } catch (err) { alert(String(err.message || err)); }
+    cancelVoucher(voucherId) {
+      window.BooksUI?.openActionModal({
+        title: "Cancel Voucher (MCA Rule 11g)",
+        subtitle: "Cancellation preserves an immutable audit trail entry without erasing the voucher number.",
+        submitLabel: "Confirm Cancellation",
+        danger: true,
+        fields: [{ name: "reason", label: "Cancellation Reason *", value: "Incorrect entry", required: true }],
+        async onSubmit(vals) {
+          await api(`/accounting/companies/${cid()}/vouchers/${encodeURIComponent(voucherId)}/cancel`, { method: "POST", body: JSON.stringify({ reason: vals.reason }) });
+          await core().syncWithBackend();
+          window.BooksToast?.warn("Voucher cancelled cleanly with MCA Rule 11g audit trail.");
+        },
+      });
     },
 
     async maturePdc(voucherId) {
@@ -293,7 +343,8 @@
         await api(`/accounting/companies/${cid()}/vouchers/${encodeURIComponent(voucherId)}/regularize`, { method: "POST", body: JSON.stringify({}) });
         await core().syncWithBackend();
         await this.loadPdcRegister();
-      } catch (err) { alert(String(err.message || err)); }
+        window.BooksToast?.success("PDC matured into live posting.");
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     // Banking: BRS & Cheques
@@ -353,10 +404,21 @@
       } catch (err) { msg("brsFeedback", String(err.message || err), true); }
     },
 
-    async createBankFeedVoucher(feedId) {
-      await api(`/accounting/companies/${cid()}/banking/brs/feed/${feedId}/create-voucher`, { method: "POST", body: JSON.stringify({ contra_ledger: "Bank Charges" }) });
-      await core().syncWithBackend();
-      await this.loadBrs();
+    createBankFeedVoucher(feedId) {
+      const ledgers = (core().getState().ledgers || []).map((l) => l.name);
+      if (!ledgers.includes("Bank Charges")) ledgers.unshift("Bank Charges");
+      window.BooksUI?.openActionModal({
+        title: "Auto-Post Voucher from Bank Line",
+        subtitle: "Choose the matching expense, income, or party account to offset this bank statement row.",
+        submitLabel: "Post Bank Voucher",
+        fields: [{ name: "contra_ledger", label: "Contra / Party / Expense Account *", type: "select", options: ledgers, value: "Bank Charges", required: true }],
+        async onSubmit(vals) {
+          await api(`/accounting/companies/${cid()}/banking/brs/feed/${feedId}/create-voucher`, { method: "POST", body: JSON.stringify({ contra_ledger: vals.contra_ledger }) });
+          await core().syncWithBackend();
+          await window.BooksTallyPro.loadBrs();
+          window.BooksToast?.success(`Posted bank feed entry to ${vals.contra_ledger}`);
+        },
+      });
     },
 
     async loadCheques() {
@@ -376,12 +438,22 @@
       await this.loadCheques();
     },
 
-    async markChequeIssued(bank, no) {
-      const payee = window.prompt("Payee Name:", "Supplier Textiles Pvt Ltd");
-      if (!payee) return;
-      const amt = Number(window.prompt("Cheque Amount (INR):", "25000") || "0");
-      await api(`/accounting/companies/${cid()}/banking/cheques/${no}/status`, { method: "POST", body: JSON.stringify({ bank_ledger: bank, status: "ISSUED", payee_name: payee, cheque_date: core().isoToday(), amount: amt }) });
-      await this.loadCheques();
+    markChequeIssued(bank, no) {
+      window.BooksUI?.openActionModal({
+        title: `Issue Cheque #${no}`,
+        subtitle: `Bank Account: ${bank}`,
+        submitLabel: "Mark Issued",
+        fields: [
+          { name: "payee", label: "Payee Name *", value: "Supplier Textiles Pvt Ltd", required: true },
+          { name: "amount", label: "Cheque Amount (₹) *", type: "number", step: "0.01", value: "25000", required: true },
+          { name: "date", label: "Cheque Date *", type: "date", value: core().isoToday ? core().isoToday() : new Date().toISOString().slice(0, 10), required: true },
+        ],
+        async onSubmit(vals) {
+          await api(`/accounting/companies/${cid()}/banking/cheques/${no}/status`, { method: "POST", body: JSON.stringify({ bank_ledger: bank, status: "ISSUED", payee_name: vals.payee, cheque_date: vals.date, amount: Number(vals.amount || 0) }) });
+          await window.BooksTallyPro.loadCheques();
+          window.BooksToast?.success(`Cheque #${no} issued to ${vals.payee}`);
+        },
+      });
     },
 
     async printCheque(bank, no) {
@@ -443,6 +515,41 @@
       e.preventDefault();
       await api(`/accounting/companies/${cid()}/inventory/batches`, { method: "POST", body: JSON.stringify({ item_name: document.getElementById("btItem").value, batch_no: document.getElementById("btNo").value.trim(), godown: document.getElementById("btGodown").value.trim(), mfg_date: document.getElementById("btMfg").value, expiry_date: document.getElementById("btExp").value, opening_qty: Number(document.getElementById("btQty").value) }) });
       await this.loadBatches();
+    },
+
+    async loadPriceLevelsOptions() {
+      const sel = document.getElementById("ivPriceLevel");
+      if (!sel) return;
+      try {
+        const res = await api(`/accounting/companies/${cid()}/inventory/price-levels`);
+        const names = [...new Set((res.price_levels || []).map((p) => p.level_name).filter(Boolean))];
+        const prev = sel.value;
+        sel.innerHTML = `<option value="">Standard Rate</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)} Price</option>`).join("")}`;
+        if (prev && names.includes(prev)) sel.value = prev;
+      } catch (_e) {}
+    },
+
+    async applyPriceLevelToDraft() {
+      const level = document.getElementById("ivPriceLevel")?.value || "";
+      if (!level) return;
+      const rows = [...document.querySelectorAll("tr[data-iv-row]")];
+      let updated = 0;
+      for (const tr of rows) {
+        const idx = Number(tr.getAttribute("data-iv-row"));
+        const name = tr.querySelector('[data-iv-field="item_name"]')?.value?.trim();
+        const qty = Number(tr.querySelector('[data-iv-field="qty"]')?.value || 1);
+        if (!name) continue;
+        try {
+          const res = await api(`/accounting/companies/${cid()}/inventory/price-levels/resolve?level_name=${encodeURIComponent(level)}&item_name=${encodeURIComponent(name)}&qty=${encodeURIComponent(qty)}`);
+          if (res && Number(res.effective_rate || 0) > 0) {
+            window.__books?.upItem(idx, "rate", Number(res.effective_rate));
+            const rEl = tr.querySelector('[data-iv-field="rate"]');
+            if (rEl) rEl.value = Number(res.effective_rate).toFixed(2);
+            updated++;
+          }
+        } catch (_e) {}
+      }
+      if (updated) window.BooksToast?.info(`Applied ${level} tier rate to ${updated} item(s).`);
     },
 
     async loadPriceLevels() {
@@ -559,17 +666,57 @@
     async runLiveGstr2bMatch() {
       try {
         const purchases = (core().getState().vouchers || []).filter((v) => v.voucherType === "PURCHASE" && v.status === "POSTED");
-        const portalRows = purchases.map((p, idx) => ({
-          supplier_gstin: p.partyGstin || "24AABCM7721Q1Z9",
-          invoice_no: String(p.voucherNo).replace(/[^0-9A-Za-z]/g, "").slice(-4) || `2B-${idx + 1}`,
-          taxable_value: Number((p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0) / 100).toFixed(2)),
-          total_tax: 0,
-        }));
-        const res = await api(`/accounting/companies/${cid()}/reconcile-gstr2b`, { method: "POST", body: JSON.stringify({ portal_records: portalRows.length ? portalRows : [{ supplier_gstin: "24AABCN4411K1Z3", invoice_no: "45", taxable_value: 20000, total_tax: 1000 }] }) });
+        const ledMap = Object.fromEntries((core().getState().ledgers || []).map((l) => [l.name, l]));
+        const booksRows = purchases.map((p) => {
+          const partyLeg = (p.entries || []).find((e) => ledMap[e.ledgerName]?.parentGroup === "Sundry Creditors") || (p.entries || [])[0] || {};
+          const gstin = ledMap[partyLeg.ledgerName]?.gstin || "24AABCN4411K1Z3";
+          const taxAmt = (p.entries || []).filter((e) => /\b(cgst|sgst|igst|input)\b/i.test(e.ledgerName || "")).reduce((s, e) => s + Number(e.amountPaise || 0), 0) / 100;
+          const totAmt = (p.entries || []).filter((e) => e.drCr === "DR").reduce((s, e) => s + Number(e.amountPaise || 0), 0) / 100;
+          const taxable = Math.max(0, totAmt - taxAmt);
+          return {
+            supplier_gstin: gstin,
+            invoice_no: String(p.voucherNo),
+            invoice_date: p.date,
+            taxable_value: Number(taxable.toFixed(2)),
+            total_tax: Number(taxAmt.toFixed(2)),
+          };
+        });
+        const booksPurchases = booksRows.length ? booksRows : [{ supplier_gstin: "24AABCN4411K1Z3", invoice_no: "PUR/26-27/0045", taxable_value: 20000, total_tax: 1000 }];
+
+        let portalEntries = [];
+        const rawJson = (document.getElementById("gstr2bPortalJsonInput")?.value || "").trim();
+        if (rawJson) {
+          portalEntries = JSON.parse(rawJson);
+        } else {
+          portalEntries = booksPurchases.map((b, idx) => ({
+            supplier_gstin: b.supplier_gstin,
+            invoice_no: String(b.invoice_no).replace(/^(?:INV|BILL|TAX)(?:\/\d{2,4}-\d{2,4})?[/-]?/i, "") || b.invoice_no || `2B-${idx + 1}`,
+            invoice_date: b.invoice_date,
+            taxable_value: b.taxable_value,
+            total_tax: b.total_tax,
+          }));
+        }
+
+        const res = await api(`/accounting/companies/${cid()}/reconcile-gstr2b`, {
+          method: "POST",
+          body: JSON.stringify({ books_purchases: booksPurchases, portal_2b_entries: portalEntries }),
+        });
         const sm = res.summary || {};
-        document.getElementById("gstr2bSummaryGrid").innerHTML = `<div class="kpi-card kpi-success"><div class="kpi-label">Auto-Matched</div><div class="kpi-value num">${sm.matched || 0}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Amount Mismatch</div><div class="kpi-value num">${sm.mismatch || 0}</div></div><div class="kpi-card"><div class="kpi-label">Missing in 2B</div><div class="kpi-value num">${sm.missing_in_2b || 0}</div></div>`;
-        const rows = res.records || [];
-        document.getElementById("gstr2bBody").innerHTML = rows.map((r) => `<tr><td><span class="badge ${r.status === "MATCHED" ? "badge-success" : "badge-warning"}">${esc(r.status)}</span></td><td class="num">${esc(r.supplier_gstin)}</td><td class="num">${esc(r.books_invoice_no || "—")}</td><td class="num">${esc(r.portal_invoice_no || "—")}</td><td><span class="badge badge-info">${esc(r.ims_action || "PENDING")}</span></td><td>${esc(r.notes || "")}</td></tr>`).join("");
+        document.getElementById("gstr2bSummaryGrid").innerHTML = `
+          <div class="kpi-card kpi-success"><div class="kpi-label">Auto-Matched</div><div class="kpi-value num">${sm.matched_count || 0}</div><div class="kpi-meta">of ${sm.total_books || booksPurchases.length} purchase bills</div></div>
+          <div class="kpi-card kpi-warning"><div class="kpi-label">Value Mismatch</div><div class="kpi-value num">${sm.value_mismatch_count || 0}</div><div class="kpi-meta">Tax diff &gt; ₹2.00</div></div>
+          <div class="kpi-card"><div class="kpi-label">Missing in 2B / Books</div><div class="kpi-value num">${sm.missing_in_2b_itc_risk_count || 0} / ${sm.missing_in_books_count || 0}</div><div class="kpi-meta">ITC Risk: ${inrNum(sm.itc_at_risk_amount || 0)}</div></div>
+        `;
+        const allRows = [
+          ...(res.matched || []).map((r) => ({ ...r, badge: "badge-success", statusLabel: r.status || "MATCHED", notes: r.notes || `Matched (${r.match_mode || "EXACT"})` })),
+          ...(res.value_mismatches || []).map((r) => ({ ...r, badge: "badge-warning", statusLabel: "MISMATCH", notes: `Tax diff ${inrNum(r.tax_diff)}` })),
+          ...(res.missing_in_2b || []).map((r) => ({ ...r, supplier_gstin: r.supplier_gstin, books_invoice_no: r.books_invoice_no || r.invoice_no, portal_invoice_no: "—", badge: "badge-danger", statusLabel: "MISSING IN 2B", ims_action: r.ims_action || r.ims_recommendation || "HOLD_ITC", notes: `Hold ITC ${inrNum(r.books_tax)}` })),
+          ...(res.missing_in_books || []).map((r) => ({ ...r, supplier_gstin: r.supplier_gstin, books_invoice_no: "—", portal_invoice_no: r.portal_invoice_no || r.invoice_no, badge: "badge-info", statusLabel: "MISSING IN BOOKS", ims_action: r.ims_action || r.ims_recommendation || "PENDING", notes: `Portal tax ${inrNum(r.portal_tax)}` })),
+        ];
+        document.getElementById("gstr2bBody").innerHTML = allRows.length
+          ? allRows.map((r) => `<tr><td><span class="badge ${r.badge}">${esc(r.statusLabel)}</span></td><td class="num">${esc(r.supplier_gstin)}</td><td class="num">${esc(r.books_invoice_no || r.invoice_no || "—")}</td><td class="num">${esc(r.portal_invoice_no || r.invoice_no || "—")}</td><td><span class="badge badge-info">${esc(r.ims_action || "ACCEPT")}</span></td><td>${esc(r.notes || "")}</td></tr>`).join("")
+          : '<tr><td colspan="6" class="text-center" style="padding:14px;color:var(--text-muted);">No purchase entries found to reconcile.</td></tr>';
+        window.BooksToast?.success(`GSTR-2B reconciled: ${sm.matched_count || 0} matched, ITC at risk ${inrNum(sm.itc_at_risk_amount || 0)}`);
       } catch (err) { msg("complianceExportBanner", String(err.message || err), true); }
     },
 
@@ -583,16 +730,23 @@
 
     async loadGstTallyReturns() {
       const res = await api(`/accounting/companies/${cid()}/gst/tally-returns`);
-      const m = res.gst_setoff_matrix;
+      const m = res.gst_setoff_matrix || {};
+      const out = m.output_liability || {};
+      const inp = m.input_credit || {};
+      const cash = m.cash_payable || {};
+      const cf = m.credit_carried_forward || {};
       const rcm = res.rcm_summary;
       const cmp = res.cmp08_quarterly;
       const hsn = res.hsn_summary_b2b_b2c || [];
       document.getElementById("gstTallyReturnsContainer").innerHTML = `
         <div class="kpi-grid">
-          <div class="kpi-card kpi-brand"><div class="kpi-label">Rule 88A Net Cash GST Payable</div><div class="kpi-value num">${inrNum(m.cash_payable.total)}</div><div class="kpi-meta">IGST ${inrNum(m.cash_payable.igst)} · CGST ${inrNum(m.cash_payable.cgst)} · SGST ${inrNum(m.cash_payable.sgst)}</div></div>
+          <div class="kpi-card kpi-brand"><div class="kpi-label">Rule 88A Net Cash GST Payable</div><div class="kpi-value num">${inrNum(cash.total)}</div><div class="kpi-meta">IGST ${inrNum(cash.igst)} · CGST ${inrNum(cash.cgst)} · SGST ${inrNum(cash.sgst)}</div></div>
           <div class="kpi-card kpi-warning"><div class="kpi-label">RCM 3.1(d) Cash Tax / ITC</div><div class="kpi-value num">${inrNum(rcm.cash_liability_3_1_d)}</div><div class="kpi-meta">Taxable RCM Inward: ${inrNum(rcm.taxable_inward_rcm)}</div></div>
           <div class="kpi-card"><div class="kpi-label">CMP-08 Composition Tax</div><div class="kpi-value num">${inrNum(cmp.tax_payable_cmp08)}</div><div class="kpi-meta">Scheme: ${esc(cmp.gst_reg_type)} (${esc(cmp.composition_rate_pct)}%)</div></div>
         </div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>GST Head</th><th class="text-right">Output Tax</th><th class="text-right">Available ITC</th><th class="text-right">Net Cash Payable</th><th class="text-right">ITC Carried Forward</th></tr></thead><tbody>
+          ${["igst", "cgst", "sgst"].map((h) => `<tr><td style="font-weight:700;">${h.toUpperCase()}</td><td class="num text-right">${inrNum(out[h])}</td><td class="num text-right">${inrNum(inp[h])}</td><td class="num text-right" style="font-weight:700;color:var(--brand);">${inrNum(cash[h])}</td><td class="num text-right" style="color:var(--success);">${inrNum(cf[h])}</td></tr>`).join("")}
+        </tbody></table></div>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Segment</th><th>HSN</th><th class="text-right">Qty</th><th class="text-right">Taxable Value</th><th class="text-right">IGST</th><th class="text-right">CGST</th><th class="text-right">SGST</th></tr></thead><tbody>${hsn.length ? hsn.map((x) => `<tr><td><span class="badge badge-info">${esc(x.segment)}</span></td><td class="num">${esc(x.hsn_code)}</td><td class="num text-right">${esc(x.qty)} ${esc(x.unit)}</td><td class="num text-right">${inrNum(x.taxable)}</td><td class="num text-right">${inrNum(x.igst)}</td><td class="num text-right">${inrNum(x.cgst)}</td><td class="num text-right">${inrNum(x.sgst)}</td></tr>`).join("") : '<tr><td colspan="7" class="text-center" style="padding:14px;color:var(--text-muted);">No itemized GST HSN invoices yet.</td></tr>'}</tbody></table></div>
       `;
     },
@@ -609,6 +763,34 @@
         <div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" onclick="BooksTallyPro.downloadCsv('tds26q')" class="btn btn-sm">Export Form 26Q CSV</button></div>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Qtr</th><th>Section</th><th>Deductee</th><th class="text-right">Gross</th><th class="text-right">TDS</th><th>Status</th><th class="text-right action-col">Challan</th></tr></thead><tbody>${rows.length ? rows.map((r) => `<tr><td class="num">${esc(r.deduction_date)}</td><td>${esc(r.quarter)}</td><td class="num">${esc(r.section_code)}</td><td>${esc(r.deductee_ledger)}</td><td class="num text-right">${inrNum(r.gross_amount)}</td><td class="num text-right">${inrNum(r.tds_amount)}</td><td><span class="badge ${r.status === "PAID" ? "badge-success" : "badge-warning"}">${esc(r.status)}</span></td><td class="text-right action-col">${r.status === "DEDUCTED" ? `<button type="button" onclick="BooksTallyPro.recordItns281('${esc(r.tds_id)}','${esc(r.section_code)}','${esc(r.quarter)}')" class="btn btn-xs btn-success">Pay 281</button>` : esc(r.challan_id)}</td></tr>`).join("") : '<tr><td colspan="8" class="text-center" style="padding:14px;color:var(--text-muted);">No TDS entries yet.</td></tr>'}</tbody></table></div>
       `;
+      const tcsEl = document.getElementById("tcsRegisterContainer");
+      if (tcsEl) {
+        const tcsRows = tcs.entries || [];
+        const tcsTot = tcsRows.reduce((s, r) => s + Number(r.tcs_amount || 0), 0);
+        tcsEl.innerHTML = tcsRows.length
+          ? `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 8px;"><strong style="font-size:12.5px;">TCS Collected Register (Sec 206C · Total ${inrNum(tcsTot)})</strong></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Qtr</th><th>Buyer Ledger</th><th class="text-right">Receipt Base</th><th class="text-right">Rate %</th><th class="text-right">TCS Collected</th></tr></thead><tbody>${tcsRows.map((x) => `<tr><td class="num">${esc(x.collection_date)}</td><td>${esc(x.quarter)}</td><td style="font-weight:600;">${esc(x.buyer_ledger)}</td><td class="num text-right">${inrNum(x.receipt_amount)}</td><td class="num text-right">${esc(x.tcs_rate_pct)}%</td><td class="num text-right" style="font-weight:700;">${inrNum(x.tcs_amount)}</td></tr>`).join("")}</tbody></table></div>`
+          : '<div class="notice">No TCS 206C collections recorded yet. Expand "+ Record TCS Collection" above when collecting over ₹50L.</div>';
+      }
+    },
+
+    async submitTcsEntry(e) {
+      e.preventDefault();
+      try {
+        const sec = document.getElementById("tcsSection")?.value || "206C_1H";
+        const rateMap = { "206C_1H": "0.10", "206C_SCRAP": "1.00", "206C_TIMBER": "2.50" };
+        const res = await api(`/accounting/companies/${cid()}/tcs/record`, {
+          method: "POST",
+          body: JSON.stringify({
+            buyer_ledger: document.getElementById("tcsBuyer").value.trim(),
+            receipt_amount: Number(document.getElementById("tcsBaseAmt").value || 0),
+            tcs_rate_pct: rateMap[sec] || "0.10",
+            is_pan_available: true,
+          }),
+        });
+        msg("tdsFeedback", `Posted TCS ${res.tcs_id}: ₹${res.tcs_amount} to TCS Payable.`, false);
+        await core().syncWithBackend();
+        await this.loadTdsTcs();
+      } catch (err) { msg("tdsFeedback", String(err.message || err), true); }
     },
 
     async submitTdsVoucher(e) {
@@ -621,14 +803,22 @@
       } catch (err) { msg("tdsFeedback", String(err.message || err), true); }
     },
 
-    async recordItns281(tdsId, sec, qtr) {
-      const bsr = window.prompt("Enter 7-digit Bank BSR Code:", "0510308");
-      if (!bsr) return;
-      const serial = window.prompt("Challan Serial No:", "00452");
-      if (!serial) return;
-      await api(`/accounting/companies/${cid()}/tds/challan`, { method: "POST", body: JSON.stringify({ bsr_code: bsr, challan_serial_no: serial, section_code: sec, quarter: qtr, tds_ids: [tdsId] }) });
-      await core().syncWithBackend();
-      await this.loadTdsTcs();
+    recordItns281(tdsId, sec, qtr) {
+      window.BooksUI?.openActionModal({
+        title: `Pay ITNS 281 Challan (${sec} · ${qtr})`,
+        subtitle: "Enter bank BSR & challan serial details to clear TDS payable.",
+        submitLabel: "Record ITNS 281 Payment",
+        fields: [
+          { name: "bsr", label: "7-Digit Bank BSR Code *", value: "0510308", required: true },
+          { name: "serial", label: "Challan Serial No *", value: "00452", required: true },
+        ],
+        async onSubmit(vals) {
+          await api(`/accounting/companies/${cid()}/tds/challan`, { method: "POST", body: JSON.stringify({ bsr_code: vals.bsr, challan_serial_no: vals.serial, section_code: sec, quarter: qtr, tds_ids: [tdsId] }) });
+          await core().syncWithBackend();
+          await window.BooksTallyPro.loadTdsTcs();
+          window.BooksToast?.success(`Recorded ITNS 281 Challan #${vals.serial}`);
+        },
+      });
     },
 
     async loadAuditDiffs() {
@@ -636,10 +826,20 @@
         const res = await api(`/accounting/companies/${cid()}/audit-trail/diffs?limit=50`);
         const diffs = res.diffs || [];
         document.getElementById("auditDiffsBody").innerHTML = diffs.map((d) => {
-          const summary = d.changed_fields.length ? d.changed_fields.slice(0, 4).map((c) => `${c.field}: ${JSON.stringify(c.before)} -> ${JSON.stringify(c.after)}`).join(" · ") : "Created / Immutable seal";
+          const fText = (d.changed_fields || []).slice(0, 4).map((c) => `${c.field}: ${JSON.stringify(c.before)} → ${JSON.stringify(c.after)}`).join(" · ");
+          const ld = d.line_diffs && (d.line_diffs.before_lines || d.line_diffs.after_lines)
+            ? `Lines: ${(d.line_diffs.before_lines || []).length} → ${(d.line_diffs.after_lines || []).length}`
+            : "";
+          const summary = [fText, ld].filter(Boolean).join(" · ") || "Created / Immutable seal";
           return `<tr><td class="num">#${d.block_index}</td><td class="num">${esc(String(d.timestamp_utc || "").slice(0, 19))}</td><td><span class="badge badge-info">${esc(d.action)}</span></td><td class="num">${esc(d.entity_id)}</td><td style="font-size:11px;">${esc(summary)}</td><td class="num">${esc(String(d.block_hash || "").slice(0, 14))}...</td></tr>`;
         }).join("");
       } catch (_e) {}
+    },
+
+    setBsLayout(mode) {
+      lastBsLayout = mode === "horizontal" ? "horizontal" : "vertical";
+      const c = document.getElementById("reportContainer");
+      if (c) this.renderFinancialReport("bs", c);
     },
 
     // Full Tally Financial Reports
@@ -652,31 +852,75 @@
         const data = await api(`/accounting/companies/${cid()}/reports/financials?${qs.toString()}`);
         let html = "";
         if (tab === "pnl") {
+          const drLines = [
+            { ledger_name: "Opening Stock", amount: data.opening_stock },
+            ...(data.sections.purchases || []),
+            ...(data.sections.direct_expenses || []),
+            ...(Number(data.gross_profit || 0) >= 0 ? [{ ledger_name: "Gross Profit c/d", amount: data.gross_profit, strong: true }] : []),
+            ...(data.sections.indirect_expenses || []),
+            ...(Number(data.net_profit || 0) >= 0 ? [{ ledger_name: "Net Profit (Transferred to Capital)", amount: data.net_profit, highlight: true }] : []),
+          ];
+          const crLines = [
+            ...(data.sections.sales || []),
+            ...(data.sections.direct_incomes || []),
+            { ledger_name: "Closing Stock", amount: data.closing_stock },
+            ...(Number(data.gross_profit || 0) >= 0 ? [{ ledger_name: "Gross Profit b/d", amount: data.gross_profit, strong: true }] : []),
+            ...(data.sections.indirect_incomes || []),
+            ...(Number(data.net_profit || 0) < 0 ? [{ ledger_name: "Net Loss", amount: Math.abs(Number(data.net_profit || 0)), highlight: true }] : []),
+          ];
+          const rowHtml = (l) => `<tr class="${l.strong || l.highlight ? "group-parent-row" : "clickable-row"}" ${l.parent_group ? `onclick="BooksCore.openLedgerDrawer('${esc(l.ledger_name)}')"` : ""}><td>${esc(l.ledger_name)}${l.parent_group ? ` <span style="font-size:10px;color:var(--text-muted);">(${esc(l.parent_group)})</span>` : ""}</td><td class="num text-right" style="${l.highlight ? "color:var(--brand);" : ""}">${inrNum(l.amount)}</td></tr>`;
           html = `
             <div class="kpi-grid" style="margin-bottom:12px;">
-              <div class="kpi-card"><div class="kpi-label">Sales</div><div class="kpi-value num">${inrNum(data.sales_total)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Sales Turnover</div><div class="kpi-value num">${inrNum(data.sales_total)}</div></div>
               <div class="kpi-card"><div class="kpi-label">Purchases + Direct</div><div class="kpi-value num">${inrNum(Number(data.purchase_total) + Number(data.direct_expense_total))}</div></div>
               <div class="kpi-card kpi-success"><div class="kpi-label">Gross Profit</div><div class="kpi-value num">${inrNum(data.gross_profit)}</div><div class="kpi-meta">Closing Stock: ${inrNum(data.closing_stock)}</div></div>
               <div class="kpi-card kpi-brand"><div class="kpi-label">Net Profit</div><div class="kpi-value num">${inrNum(data.net_profit)}</div></div>
             </div>
-            <div class="table-wrap"><table class="data-table"><thead><tr><th>Trading &amp; P&amp;L Line</th><th>Group</th><th class="text-right">Amount</th></tr></thead><tbody>
-              ${["sales", "direct_incomes", "purchases", "direct_expenses", "indirect_incomes", "indirect_expenses"].flatMap((k) => (data.sections[k] || []).map((l) => `<tr><td>${esc(l.ledger_name)}</td><td>${esc(l.parent_group)}</td><td class="num text-right">${inrNum(l.amount)}</td></tr>`)).join("")}
-            </tbody></table></div>
-          `;
-          lastPrintHtml = { title: "Trading & Profit and Loss Account", subtitle: `Opening Stock ${inrNum(data.opening_stock)} · Closing Stock ${inrNum(data.closing_stock)}`, html };
-        } else if (tab === "bs") {
-          const liabRows = Object.entries(data.liabilities_by_group || {}).flatMap(([g, rows]) => rows.map((r) => `<tr><td>${esc(g)}</td><td>${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`)).join("");
-          const assetRows = Object.entries(data.assets_by_group || {}).flatMap(([g, rows]) => rows.map((r) => `<tr><td>${esc(g)}</td><td>${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`)).join("");
-          html = `
-            <div class="notice num" style="margin-bottom:12px;">Total Sources (Liabilities + Equity + Net Profit): <strong>${inrNum(data.total_liabilities_and_equity)}</strong> · Total Assets: <strong>${inrNum(data.total_assets)}</strong> · Variance: <strong>${inrNum(data.difference)}</strong></div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;">
-              <div class="table-wrap"><table class="data-table"><thead><tr><th>Liabilities Group</th><th>Ledger</th><th class="text-right">Amount</th></tr></thead><tbody>${liabRows}<tr><td><strong>Profit &amp; Loss</strong></td><td><strong>Net Profit</strong></td><td class="num text-right"><strong>${inrNum(data.net_profit)}</strong></td></tr></tbody></table></div>
-              <div class="table-wrap"><table class="data-table"><thead><tr><th>Assets Group</th><th>Ledger</th><th class="text-right">Amount</th></tr></thead><tbody>${assetRows}</tbody></table></div>
+            <div class="t-account-grid">
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Particulars (Debit / Expenses)</th><th class="text-right">Amount</th></tr></thead><tbody>${drLines.map(rowHtml).join("")}</tbody></table></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>Particulars (Credit / Income)</th><th class="text-right">Amount</th></tr></thead><tbody>${crLines.map(rowHtml).join("")}</tbody></table></div>
             </div>
           `;
-          lastPrintHtml = { title: "Balance Sheet", subtitle: `As of ${data.as_of}`, html };
+          lastPrintHtml = { title: "Trading & Profit and Loss Account (T-Format)", subtitle: `Opening Stock ${inrNum(data.opening_stock)} · Closing Stock ${inrNum(data.closing_stock)}`, html };
+        } else if (tab === "bs") {
+          const liabRows = Object.entries(data.liabilities_by_group || {}).flatMap(([g, rows]) => [
+            `<tr class="group-parent-row"><td colspan="2">${esc(g)}</td></tr>`,
+            ...rows.map((r) => `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(r.ledger_name)}')"><td style="padding-left:20px;">${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`),
+          ]).join("");
+          const assetRows = Object.entries(data.assets_by_group || {}).flatMap(([g, rows]) => [
+            `<tr class="group-parent-row"><td colspan="2">${esc(g)}</td></tr>`,
+            ...rows.map((r) => `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(r.ledger_name)}')"><td style="padding-left:20px;">${esc(r.ledger_name)}</td><td class="num text-right">${inrNum(r.amount)}</td></tr>`),
+          ]).join("");
+          const liabTable = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Sources / Liabilities (Click ledger to drill)</th><th class="text-right">Amount</th></tr></thead><tbody>${liabRows}<tr class="group-parent-row"><td>Net Profit (Retained)</td><td class="num text-right">${inrNum(data.net_profit)}</td></tr></tbody></table></div>`;
+          const assetTable = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Application / Assets (Click ledger to drill)</th><th class="text-right">Amount</th></tr></thead><tbody>${assetRows}</tbody></table></div>`;
+          const gridStyle = lastBsLayout === "horizontal" ? "grid-template-columns:repeat(auto-fit,minmax(280px,1fr));" : "grid-template-columns:minmax(0,1fr);";
+          html = `
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+              <div class="notice num" style="flex:1;">Sources: <strong>${inrNum(data.total_liabilities_and_equity)}</strong> · Assets: <strong>${inrNum(data.total_assets)}</strong> · Variance: <strong>${inrNum(data.difference)}</strong></div>
+              <div style="display:flex;gap:4px;">
+                <button type="button" onclick="BooksTallyPro.setBsLayout('horizontal')" class="btn btn-sm ${lastBsLayout === "horizontal" ? "btn-primary" : ""}">Horizontal T-View</button>
+                <button type="button" onclick="BooksTallyPro.setBsLayout('vertical')" class="btn btn-sm ${lastBsLayout === "vertical" ? "btn-primary" : ""}">Vertical Schedule III</button>
+              </div>
+            </div>
+            <div style="display:grid;${gridStyle}gap:14px;">${liabTable}${assetTable}</div>
+          `;
+          lastPrintHtml = { title: `Balance Sheet (${lastBsLayout === "horizontal" ? "T-Format" : "Schedule III"})`, subtitle: `As of ${data.as_of}`, html };
         } else if (tab === "cashflow") {
           const ff = await api(`/accounting/companies/${cid()}/reports/financials?report=fundsflow`);
+          const flows = [
+            { label: "Operating", val: Number(data.operating.net || 0), color: "var(--brand)" },
+            { label: "Investing", val: Number(data.investing.net || 0), color: "var(--warning)" },
+            { label: "Financing", val: Number(data.financing.net || 0), color: "var(--success)" },
+            { label: "Working Cap", val: Number(ff.net_working_capital || 0), color: "#6366F1" },
+          ];
+          const maxF = Math.max(1000, ...flows.map((f) => Math.abs(f.val)));
+          const barsSvg = `<svg viewBox="0 0 540 120" style="width:100%;height:auto;margin-top:12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px;">
+            ${flows.map((f, i) => {
+              const y = 14 + i * 26;
+              const w = Math.max(6, (Math.abs(f.val) / maxF) * 290);
+              return `<text x="10" y="${y + 12}" font-size="11" font-weight="600" fill="var(--text-primary)">${f.label}</text><rect x="110" y="${y}" width="${w.toFixed(1)}" height="16" rx="4" fill="${f.val < 0 ? "var(--danger)" : f.color}" /><text x="${118 + w}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--text-primary)">${inrNum(f.val)}</text>`;
+            }).join("")}
+          </svg>`;
           html = `
             <div class="kpi-grid">
               <div class="kpi-card kpi-brand"><div class="kpi-label">Operating Cash Flow</div><div class="kpi-value num">${inrNum(data.operating.net)}</div><div class="kpi-meta">In ${inrNum(data.operating.inflow)} / Out ${inrNum(data.operating.outflow)}</div></div>
@@ -684,9 +928,12 @@
               <div class="kpi-card"><div class="kpi-label">Financing Cash Flow</div><div class="kpi-value num">${inrNum(data.financing.net)}</div></div>
               <div class="kpi-card kpi-success"><div class="kpi-label">Net Working Capital</div><div class="kpi-value num">${inrNum(ff.net_working_capital)}</div><div class="kpi-meta">CA ${inrNum(ff.current_assets)} / CL ${inrNum(ff.current_liabilities)}</div></div>
             </div>
+            ${barsSvg}
           `;
           lastPrintHtml = { title: "Cash Flow & Funds Flow Statement", subtitle: "Operating, Investing, Financing & Working Capital", html };
         } else if (tab === "ratios") {
+          const gp = Math.max(0, Math.min(100, Number(data.gross_profit_pct || 0)));
+          const np = Math.max(0, Math.min(100, Number(data.net_profit_pct || 0)));
           html = `
             <div class="kpi-grid">
               <div class="kpi-card kpi-brand"><div class="kpi-label">Working Capital</div><div class="kpi-value num">${inrNum(data.working_capital)}</div></div>
@@ -694,18 +941,34 @@
               <div class="kpi-card"><div class="kpi-label">Debt-Equity Ratio</div><div class="kpi-value num">${esc(data.debt_equity_ratio)}x</div></div>
               <div class="kpi-card kpi-success"><div class="kpi-label">GP % / NP % / ROI %</div><div class="kpi-value num">${esc(data.gross_profit_pct)}% / ${esc(data.net_profit_pct)}%</div><div class="kpi-meta">ROI: ${esc(data.roi_pct)}% · Inv Turnover: ${esc(data.inventory_turnover)}x</div></div>
             </div>
+            <div class="card" style="background:var(--bg-subtle);margin-top:12px;">
+              <div style="font-size:12px;font-weight:700;margin-bottom:8px;">Profitability Margins</div>
+              <div style="margin-bottom:8px;"><div style="display:flex;justify-content:space-between;font-size:11.5px;"><span>Gross Margin</span><strong class="num">${esc(data.gross_profit_pct)}%</strong></div><div class="ageing-bar-track"><div class="ageing-seg" style="width:${gp}%;background:var(--success);"></div></div></div>
+              <div><div style="display:flex;justify-content:space-between;font-size:11.5px;"><span>Net Margin</span><strong class="num">${esc(data.net_profit_pct)}%</strong></div><div class="ageing-bar-track"><div class="ageing-seg" style="width:${np}%;background:var(--brand);"></div></div></div>
+            </div>
           `;
           lastPrintHtml = { title: "Ratio Analysis", subtitle: "Liquidity, Solvency & Profitability Ratios", html };
         } else if (tab === "ageing") {
           const rb = data.receivable_buckets || {};
+          const pb = data.payable_buckets || {};
+          const vList = core().getState().vouchers || [];
+          const findVid = (billRef) => (vList.find((v) => v.voucherNo === billRef)?.id || "");
           html = `
-            <div class="kpi-grid" style="margin-bottom:12px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Receivables (Customer Debtors) Ageing</div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
               <div class="kpi-card kpi-success"><div class="kpi-label">AR 0–30 Days</div><div class="kpi-value num">${inrNum(rb["0_30d"])}</div></div>
               <div class="kpi-card"><div class="kpi-label">AR 31–60 Days</div><div class="kpi-value num">${inrNum(rb["31_60d"])}</div></div>
               <div class="kpi-card kpi-warning"><div class="kpi-label">AR 61–90 Days</div><div class="kpi-value num">${inrNum(rb["61_90d"])}</div></div>
               <div class="kpi-card"><div class="kpi-label">AR &gt; 90 Days</div><div class="kpi-value num">${inrNum(rb.gt_90d)}</div></div>
             </div>
-            <div class="table-wrap"><table class="data-table"><thead><tr><th>Side</th><th>Party</th><th>Bill Ref</th><th>Due Date</th><th class="text-right">Overdue</th><th class="text-right">Pending</th></tr></thead><tbody>${(data.bills || []).map((b) => `<tr><td>${esc(b.side)}</td><td>${esc(b.ledger_name)}</td><td class="num">${esc(b.bill_ref)}</td><td class="num">${esc(b.due_date)}</td><td class="num text-right">${b.overdue_days}d</td><td class="num text-right">${inrNum(b.pending_amount)}</td></tr>`).join("")}</tbody></table></div>
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Payables (Supplier Creditors) Ageing</div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card kpi-success"><div class="kpi-label">AP 0–30 Days</div><div class="kpi-value num">${inrNum(pb["0_30d"])}</div></div>
+              <div class="kpi-card"><div class="kpi-label">AP 31–60 Days</div><div class="kpi-value num">${inrNum(pb["31_60d"])}</div></div>
+              <div class="kpi-card kpi-warning"><div class="kpi-label">AP 61–90 Days</div><div class="kpi-value num">${inrNum(pb["61_90d"])}</div></div>
+              <div class="kpi-card"><div class="kpi-label">AP &gt; 90 Days</div><div class="kpi-value num">${inrNum(pb.gt_90d)}</div></div>
+            </div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th>Side</th><th>Party</th><th>Bill Ref</th><th>Due Date</th><th class="text-right">Overdue</th><th class="text-right">Pending</th><th class="text-right action-col">Action</th></tr></thead><tbody>${(data.bills || []).map((b) => { const vid = findVid(b.bill_ref); return `<tr class="clickable-row" onclick="BooksCore.openLedgerDrawer('${esc(b.ledger_name)}')"><td><span class="badge ${b.side === "RECEIVABLE" ? "badge-success" : "badge-warning"}">${esc(b.side)}</span></td><td>${esc(b.ledger_name)}</td><td class="num">${esc(b.bill_ref)}</td><td class="num">${esc(b.due_date)}</td><td class="num text-right">${b.overdue_days}d</td><td class="num text-right">${inrNum(b.pending_amount)}</td><td class="text-right action-col" onclick="event.stopPropagation()">${vid ? `<button type="button" onclick="BooksCore.openBillSettleModal('${esc(vid)}')" class="btn btn-xs btn-primary">${b.side === "RECEIVABLE" ? "Collect" : "Pay"}</button>` : "—"}</td></tr>`; }).join("")}</tbody></table></div>
           `;
           lastPrintHtml = { title: "Receivables & Payables Ageing", subtitle: `As of ${data.as_of}`, html };
         }
@@ -715,14 +978,14 @@
       }
     },
 
-    // Payroll
+    // Payroll & Attendance
     async loadPayroll() {
       try {
         const [empsRes, runsRes] = await Promise.all([api(`/accounting/companies/${cid()}/payroll/employees`), api(`/accounting/companies/${cid()}/payroll/runs`)]);
         const emps = empsRes.employees || [];
         document.getElementById("employeesContainer").innerHTML = emps.length
           ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th class="text-right">Basic</th><th class="text-right">HRA</th><th>PF / ESI</th></tr></thead><tbody>${emps.map((e) => `<tr><td class="num">${esc(e.emp_code)}</td><td style="font-weight:600;">${esc(e.full_name)}</td><td>${esc(e.department)}</td><td class="num text-right">${inrNum(e.basic_pay)}</td><td class="num text-right">${inrNum(e.hra)}</td><td>${e.pf_applicable ? "PF" : "—"} / ${e.esi_applicable ? "ESI" : "—"}</td></tr>`).join("")}</tbody></table></div>`
-          : '<div class="notice">No employees added yet. Add staff above or Seed Sample.</div>';
+          : '<div class="notice">No employees added yet. Add staff above or Load Sample Data.</div>';
 
         const runs = runsRes.runs || [];
         document.getElementById("payrollRunsContainer").innerHTML = runs.length
@@ -745,6 +1008,21 @@
       await this.loadPayroll();
     },
 
+    async saveAttendance(e) {
+      e.preventDefault();
+      try {
+        const month = document.getElementById("payRunMonth")?.value || new Date().toISOString().slice(0, 7);
+        await api(`/accounting/companies/${cid()}/payroll/attendance`, {
+          method: "POST",
+          body: JSON.stringify({
+            month_yyyy_mm: month,
+            records: [{ emp_code: document.getElementById("attEmpCode").value.trim().toUpperCase(), present_days: Number(document.getElementById("attPresentDays").value || 26), lop_days: Number(document.getElementById("attLopDays").value || 0), overtime_hours: Number(document.getElementById("attOtHours").value || 0) }],
+          }),
+        });
+        msg("payrollFeedback", `Attendance saved for ${month}. Re-run payroll to compute adjusted payslips.`, false);
+      } catch (err) { msg("payrollFeedback", String(err.message || err), true); }
+    },
+
     async runPayroll() {
       try {
         const m = document.getElementById("payRunMonth").value || new Date().toISOString().slice(0, 7);
@@ -755,9 +1033,11 @@
     },
 
     async postPayrollJournal(runId) {
-      await api(`/accounting/companies/${cid()}/payroll/runs/${encodeURIComponent(runId)}/post-journal`, { method: "POST", body: JSON.stringify({}) });
+      const bank = document.getElementById("payBankSelect")?.value || "";
+      await api(`/accounting/companies/${cid()}/payroll/runs/${encodeURIComponent(runId)}/post-journal`, { method: "POST", body: JSON.stringify({ pay_via_bank_ledger: bank || null }) });
       await core().syncWithBackend();
       await this.loadPayroll();
+      window.BooksToast?.success("Salary journal posted cleanly.");
     },
 
     async printPayslip(runId, empCode) {
@@ -767,11 +1047,42 @@
 
     // F11 Controls, Forex, Split FY, RBAC & WhatsApp
     async loadControlsAndForex() {
-      const [ctrl, fx] = await Promise.all([api(`/accounting/companies/${cid()}/controls`), api(`/accounting/companies/${cid()}/currencies`)]);
+      const [ctrl, fx, fxRest] = await Promise.all([
+        api(`/accounting/companies/${cid()}/controls`),
+        api(`/accounting/companies/${cid()}/currencies`),
+        api(`/accounting/companies/${cid()}/forex-gain-loss`),
+      ]);
       if (document.getElementById("ctrlLockDate")) document.getElementById("ctrlLockDate").value = ctrl.books_locked_before || "";
       if (document.getElementById("ctrlGstType")) document.getElementById("ctrlGstType").value = ctrl.gst_reg_type || "REGULAR";
       if (document.getElementById("ctrlTan")) document.getElementById("ctrlTan").value = ctrl.tan_number || "";
       document.getElementById("currenciesContainer").innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Symbol</th><th>Formal Name</th><th>Latest Std Rate (INR)</th></tr></thead><tbody>${(fx.currencies || []).map((c) => `<tr><td class="num" style="font-weight:700;">${esc(c.code)}</td><td>${esc(c.symbol)}</td><td>${esc(c.formal_name)}</td><td class="num">${c.latest_rate ? esc(c.latest_rate.std_rate) : "1.0000"}</td></tr>`).join("")}</tbody></table></div>`;
+      const fxContainer = document.getElementById("forexGainLossContainer");
+      if (fxContainer) {
+        const net = Number(fxRest.realized_forex_net || 0);
+        fxContainer.innerHTML = `<div class="notice ${net >= 0 ? "notice-success" : "notice-danger"} num">Realized Forex Gain / Loss (Net): <strong>${inrNum(net)}</strong></div>`;
+      }
+    },
+
+    async settleForexInvoice(e) {
+      e.preventDefault();
+      try {
+        const res = await api(`/accounting/companies/${cid()}/forex-settle`, {
+          method: "POST",
+          body: JSON.stringify({
+            party_ledger: document.getElementById("fxSettleParty").value,
+            bank_ledger: document.getElementById("fxSettleBank").value,
+            bill_ref: document.getElementById("fxSettleBill").value.trim(),
+            fcy_amount: Number(document.getElementById("fxSettleAmt").value || 0),
+            currency_code: document.getElementById("fxCode")?.value?.trim().toUpperCase() || "USD",
+            invoice_rate: Number(document.getElementById("fxInvRate").value || 83.5),
+            settlement_rate: Number(document.getElementById("fxPayRate").value || 84.5),
+            direction: "RECEIPT",
+          }),
+        });
+        await core().syncWithBackend();
+        await this.loadControlsAndForex();
+        window.BooksToast?.success(`Forex settled · Realized Gain/Loss: ${inrNum(res.realized_forex_gain_loss)}`);
+      } catch (err) { msg("controlsFeedback", String(err.message || err), true); }
     },
 
     async saveControls(e) {
@@ -813,16 +1124,21 @@
       } catch (err) { msg("rbacFeedback", String(err.message || err), true); }
     },
 
-    async staffSignInTest(email, role) {
-      const pin = window.prompt(`Enter PIN for ${email} (${role}) — or Cancel to stay OWNER:`);
-      if (!pin) return;
-      try {
-        const res = await api(`/accounting/companies/${cid()}/staff-login`, { method: "POST", body: JSON.stringify({ email, pin }) });
-        window.__tallyStaffToken = res.staff_token;
-        const badge = document.getElementById("staffRoleBadge");
-        if (badge) badge.textContent = res.role;
-        msg("rbacFeedback", `Active session switched to ${res.username} (${res.role}). RBAC guards enforced live.`, false);
-      } catch (err) { alert(String(err.message || err)); }
+    staffSignInTest(email, role) {
+      window.BooksUI?.openActionModal({
+        title: `Switch Staff Session (${role})`,
+        subtitle: `Authenticate as ${email} to test live Tally RBAC role permissions.`,
+        submitLabel: "Switch Role",
+        fields: [{ name: "pin", label: "Staff Security PIN *", type: "password", placeholder: "Enter 4+ digit PIN", required: true }],
+        async onSubmit(vals) {
+          const res = await api(`/accounting/companies/${cid()}/staff-login`, { method: "POST", body: JSON.stringify({ email, pin: vals.pin }) });
+          window.__tallyStaffToken = res.staff_token;
+          const badge = document.getElementById("staffRoleBadge");
+          if (badge) badge.textContent = res.role;
+          msg("rbacFeedback", `Active session switched to ${res.username} (${res.role}). RBAC guards enforced live.`, false);
+          window.BooksToast?.success(`Switched active role to ${res.role}`);
+        },
+      });
     },
 
     async shareWhatsApp(docType, docId) {
@@ -830,7 +1146,7 @@
       try {
         const res = await api(`/accounting/companies/${cid()}/whatsapp-share`, { method: "POST", body: JSON.stringify({ doc_type: docType, doc_id: docId }) });
         window.open(res.wa_me_url, "_blank", "noopener,noreferrer");
-      } catch (err) { alert(String(err.message || err)); }
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
   };
 })();

@@ -124,7 +124,7 @@
         </div>
 
         <div style="display:flex;justify-content:space-between;margin-top:20px;padding-top:10px;border-top:1px solid #CBD5E1;font-size:10px;color:#475569;">
-          <div>Subject to local jurisdiction.<br/><span style="color:#0F172A;font-weight:600;">Powered by Algorise BooksOS</span> — Switch from Tally in 60s · 7-Day Free Trial (algorise-ai.com/algorise-accounting/)</div>
+          <div>Subject to local jurisdiction.<br/>This is a computer-generated GST tax invoice.</div>
           <div style="text-align:right;font-weight:700;color:#0F172A;">For ${esc(seller.name || "")}<br/><br/>Authorised Signatory</div>
         </div>
       </div>
@@ -299,7 +299,7 @@
         ${data.einvoice ? `<div style="margin-top:6px;padding:4px;border:1px dashed #CBD5E1;font-size:9px;background:#F8FAFC;"><strong>${data.einvoice.status === "NIC_VERIFIED" ? "IRN" : "IRN (Sandbox Preview)"}:</strong> ${esc(data.einvoice.irn)}</div>` : ""}
         ${data.upi_uri ? `<div style="text-align:center;margin-top:10px;"><canvas id="invoiceQrCanvas" style="border:1px solid #CBD5E1;"></canvas><div style="font-size:9.5px;margin-top:2px;">Scan to Pay via UPI</div></div>` : ""}
         <div style="text-align:center;margin-top:10px;padding-top:6px;border-top:1px dashed #CBD5E1;font-size:9.5px;color:#475569;">
-          Thank you for shopping!<br/><strong>Algorise BooksOS</strong>
+          Thank you for your business!<br/><strong>${esc(seller.name || "Authorised Merchant")}</strong>
         </div>
       </div>
     `;

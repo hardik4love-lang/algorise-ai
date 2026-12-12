@@ -161,6 +161,195 @@
     el.textContent = msg;
   }
 
+  // Non-blocking Top-Layer Toast Manager + Accessible Action Prompt Modal (modern-web-guidance)
+  const toastTimers = new WeakMap();
+  const prevFocusedMap = new WeakMap();
+
+  function announceToastText(text) {
+    if (typeof document.ariaNotify === "function") {
+      try { document.ariaNotify(text); return; } catch (_e) {}
+    }
+    const sr = document.getElementById("toastSrLive");
+    if (sr) { sr.textContent = ""; setTimeout(() => { sr.textContent = text; }, 20); }
+  }
+
+  function syncToastStackVisibility() {
+    const stack = document.getElementById("toastStack");
+    if (!stack) return;
+    const hasToasts = stack.children.length > 0;
+    try {
+      if (hasToasts && typeof stack.showPopover === "function" && !stack.matches(":popover-open")) stack.showPopover();
+      else if (!hasToasts && typeof stack.hidePopover === "function" && stack.matches(":popover-open")) stack.hidePopover();
+    } catch (_e) {
+      stack.classList.toggle(":popover-open", hasToasts);
+    }
+  }
+
+  function removeToast(toastEl) {
+    if (!toastEl || !toastEl.parentNode) return;
+    const timer = toastTimers.get(toastEl);
+    if (timer) clearTimeout(timer);
+    const wasFocused = toastEl.contains(document.activeElement);
+    const prevEl = prevFocusedMap.get(toastEl);
+    const stack = toastEl.parentNode;
+    toastEl.remove();
+    syncToastStackVisibility();
+    if (wasFocused && stack) {
+      const nextBtn = stack.querySelector(".toast-close");
+      if (nextBtn) nextBtn.focus();
+      else if (prevEl && typeof prevEl.focus === "function" && document.contains(prevEl)) prevEl.focus();
+    }
+  }
+
+  const deferredToasts = [];
+
+  function pushToast(text, tone = "info", opts = {}) {
+    if (document.querySelector("dialog[open]:not(#detailDrawerDialog)")) {
+      deferredToasts.push({ text, tone, opts });
+      announceToastText(text);
+      return null;
+    }
+    const stack = document.getElementById("toastStack");
+    if (!stack) return null;
+    const toast = document.createElement("div");
+    toast.className = `erp-toast toast-${tone}`;
+    toast.setAttribute("role", "status");
+    prevFocusedMap.set(toast, document.activeElement);
+
+    const body = document.createElement("div");
+    body.style.flex = "1";
+    body.style.minWidth = "0";
+    const titleEl = document.createElement("div");
+    titleEl.style.fontWeight = "600";
+    titleEl.textContent = text;
+    body.appendChild(titleEl);
+    if (opts.actionLabel && typeof opts.onAction === "function") {
+      const actBtn = document.createElement("button");
+      actBtn.type = "button";
+      actBtn.className = "btn btn-xs";
+      actBtn.style.marginTop = "6px";
+      actBtn.textContent = opts.actionLabel;
+      actBtn.addEventListener("click", () => { removeToast(toast); opts.onAction(); });
+      body.appendChild(actBtn);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "toast-close";
+    closeBtn.setAttribute("aria-label", "Dismiss notification");
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", () => removeToast(toast));
+
+    toast.appendChild(body);
+    toast.appendChild(closeBtn);
+    stack.appendChild(toast);
+    syncToastStackVisibility();
+    announceToastText(opts.actionLabel ? `${text}. Actions available.` : text);
+
+    const ms = tone === "danger" ? 0 : (opts.durationMs ?? 4500);
+    if (ms > 0) {
+      const armTimer = () => {
+        const t = setTimeout(() => removeToast(toast), ms);
+        toastTimers.set(toast, t);
+      };
+      armTimer();
+      toast.addEventListener("mouseenter", () => { clearTimeout(toastTimers.get(toast)); });
+      toast.addEventListener("focusin", () => { clearTimeout(toastTimers.get(toast)); });
+      toast.addEventListener("mouseleave", armTimer);
+      toast.addEventListener("focusout", armTimer);
+    }
+    return toast;
+  }
+
+  window.BooksToast = {
+    show: pushToast,
+    success: (m, o) => pushToast(m, "success", o),
+    warn: (m, o) => pushToast(m, "warning", o),
+    error: (m, o) => pushToast(m, "danger", o),
+  };
+
+  window.BooksUI = {
+    toggleUtilityPopover(btn) {
+      const pop = document.getElementById("workspaceUtilityPopover");
+      if (!pop) return;
+      if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
+        const openNow = pop.classList.toggle(":popover-open");
+        if (btn) btn.setAttribute("aria-expanded", String(openNow));
+      } else if (btn) {
+        setTimeout(() => btn.setAttribute("aria-expanded", String(pop.matches(":popover-open"))), 0);
+      }
+    },
+    closeUtilityPopover() {
+      const pop = document.getElementById("workspaceUtilityPopover");
+      const btn = document.getElementById("workspaceUtilityBtn");
+      if (!pop) return;
+      try { if (typeof pop.hidePopover === "function" && pop.matches(":popover-open")) pop.hidePopover(); } catch (_e) {}
+      pop.classList.remove(":popover-open");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    },
+    fillNaturalPrompt(txt) {
+      const inp = document.getElementById("naturalEntryInput");
+      if (!inp) return;
+      inp.value = txt;
+      inp.focus();
+    },
+    openActionModal({ title, subtitle = "", fields = [], submitLabel = "Confirm", danger = false, onSubmit }) {
+      const dlg = document.getElementById("actionPromptDialog");
+      const heading = document.getElementById("actionPromptHeading");
+      const subEl = document.getElementById("actionPromptSubtitle");
+      const fieldsWrap = document.getElementById("actionPromptFields");
+      const fb = document.getElementById("actionPromptFeedback");
+      const form = document.getElementById("actionPromptForm");
+      const subBtn = document.getElementById("actionPromptSubmitBtn");
+      if (!dlg || !form || !fieldsWrap) return;
+
+      heading.textContent = title || "Confirm Action";
+      subEl.textContent = subtitle;
+      subEl.classList.toggle("hidden", !subtitle);
+      fb.classList.add("hidden");
+      subBtn.textContent = submitLabel;
+      subBtn.className = "btn btn-primary";
+      subBtn.style.background = danger ? "var(--danger)" : "";
+      subBtn.style.borderColor = danger ? "var(--danger)" : "";
+
+      fieldsWrap.innerHTML = fields.map((f, idx) => {
+        const id = `apField_${f.name}`;
+        const req = f.required ? "required" : "";
+        const auto = idx === 0 ? "autofocus" : "";
+        if (f.type === "select") {
+          const optsHtml = (f.options || []).map((opt) => {
+            const val = typeof opt === "object" ? opt.value : opt;
+            const lbl = typeof opt === "object" ? opt.label : opt;
+            const sel = String(val) === String(f.value ?? "") ? "selected" : "";
+            return `<option value="${escapeHtml(val)}" ${sel}>${escapeHtml(lbl)}</option>`;
+          }).join("");
+          return `<div><label for="${id}" class="field-label">${escapeHtml(f.label)}</label><select id="${id}" name="${escapeHtml(f.name)}" ${req}>${optsHtml}</select></div>`;
+        }
+        return `<div><label for="${id}" class="field-label">${escapeHtml(f.label)}</label><input type="${escapeHtml(f.type || "text")}" id="${id}" name="${escapeHtml(f.name)}" value="${escapeHtml(f.value ?? "")}" ${f.step ? `step="${escapeHtml(f.step)}"` : ""} placeholder="${escapeHtml(f.placeholder || "")}" class="${["number", "date", "password"].includes(f.type) ? "num" : ""}" ${req} ${auto} /></div>`;
+      }).join("");
+
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        fb.classList.add("hidden");
+        const vals = {};
+        for (const f of fields) {
+          const el = document.getElementById(`apField_${f.name}`);
+          vals[f.name] = el ? (f.type === "number" ? Number(el.value || 0) : el.value) : "";
+        }
+        subBtn.disabled = true;
+        try {
+          await onSubmit(vals);
+          if (dlg.open) dlg.close("ok");
+        } catch (err) {
+          fb.textContent = String(err.message || err);
+          fb.classList.remove("hidden");
+        } finally {
+          subBtn.disabled = false;
+        }
+      };
+      if (!dlg.open) dlg.showModal();
+    },
+  };
+
   async function sha256Hex(text) {
     if (window.crypto && window.crypto.subtle) {
       const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -323,6 +512,7 @@
         window.BooksOffline.refreshStatusUi();
       }
       badge.textContent = session.mode === "tenant" ? "Synced" : "Sample Mode";
+      document.getElementById("headerSyncDot")?.classList.remove("is-offline");
       renderAll();
       refreshStorageProtectionUI();
       window.autoPushCloudMirrorIfEnabled?.();
@@ -337,6 +527,7 @@
         window.BooksOffline.refreshStatusUi();
       }
       badge.textContent = "Offline (Cached)";
+      document.getElementById("headerSyncDot")?.classList.add("is-offline");
       renderAll();
     }
   };
@@ -456,27 +647,180 @@
     return { rows, totalDr, totalCr, isBalanced: totalDr === totalCr, variance: Math.abs(totalDr - totalCr) };
   }
 
-  function computeMsme43bh() {
+  function extractVoucherParty(v) {
+    if (!v || !v.entries || !v.entries.length) return "-";
+    if (v.partyName) return v.partyName;
+    const ledMap = Object.fromEntries((state.ledgers || []).map((l) => [l.name, l]));
+    const partyRow = v.entries.find((e) => {
+      const grp = ledMap[e.ledgerName]?.parentGroup;
+      return grp === "Sundry Debtors" || grp === "Sundry Creditors";
+    });
+    if (partyRow) return partyRow.ledgerName;
+    const nonTaxRow = v.entries.find((e) => !/\b(cgst|sgst|igst|sales gst|purchase gst|round off|output|input)\b/i.test(e.ledgerName || ""));
+    if (nonTaxRow) return nonTaxRow.ledgerName;
+    return v.entries[0].ledgerName || "-";
+  }
+
+  function computeVoucherSettlements() {
+    const settledByRef = {};
+    for (const v of state.vouchers || []) {
+      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc) continue;
+      if (!["RECEIPT", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"].includes(v.voucherType)) continue;
+      for (const e of v.entries || []) {
+        const ref = String(e.billRef || "").trim();
+        if (!ref) continue;
+        const isPartyLeg =
+          (["RECEIPT", "CREDIT_NOTE"].includes(v.voucherType) && e.drCr === "CR") ||
+          (["PAYMENT", "DEBIT_NOTE"].includes(v.voucherType) && e.drCr === "DR");
+        if (isPartyLeg) settledByRef[ref] = (settledByRef[ref] || 0) + Number(e.amountPaise || 0);
+      }
+    }
+    return settledByRef;
+  }
+
+  function getVoucherBillPendingPaise(v, settledByRef) {
+    const totalPaise = (v.entries || []).filter((e) => e.drCr === "DR").reduce((a, e) => a + Number(e.amountPaise || 0), 0);
+    const settled = settledByRef[String(v.voucherNo || "").trim()] || 0;
+    return { totalPaise, settledPaise: settled, pendingPaise: Math.max(0, totalPaise - settled) };
+  }
+
+  function computeMsme43bh(settledByRef) {
+    const sMap = settledByRef || computeVoucherSettlements();
     const today = new Date(isoToday()); const alerts = []; let exposedPaise = 0; let criticalPaise = 0;
     const ledgerMap = Object.fromEntries(state.ledgers.map((l) => [l.name, l]));
     for (const v of state.vouchers) {
-      if (v.status !== "POSTED" || v.voucherType !== "PURCHASE") continue;
+      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.voucherType !== "PURCHASE") continue;
       for (const e of v.entries) {
         if (e.drCr !== "CR") continue;
         const led = ledgerMap[e.ledgerName];
         if (!led || !["MICRO", "SMALL"].includes(led.msmeCategory)) continue;
+        const refKey = String(e.billRef || v.voucherNo || "").trim();
+        const settled = sMap[refKey] || sMap[v.voucherNo] || 0;
+        const pendingPaise = Math.max(0, Number(e.amountPaise || 0) - settled);
+        if (pendingPaise <= 0) continue;
         const capDays = v.hasWrittenAgreement ? Math.min(Math.max(Number(v.agreedCreditDays || 45), 1), 45) : 15;
         const dueDt = new Date(v.date); dueDt.setDate(dueDt.getDate() + capDays);
         const daysLeft = Math.round((dueDt - today) / 86400000);
         let status = "SAFE";
-        if (daysLeft < 0) { status = "DISALLOWED"; exposedPaise += e.amountPaise; }
-        else if (daysLeft <= 5) { status = "CRITICAL"; criticalPaise += e.amountPaise; }
+        if (daysLeft < 0) { status = "DISALLOWED"; exposedPaise += pendingPaise; }
+        else if (daysLeft <= 5) { status = "CRITICAL"; criticalPaise += pendingPaise; }
         else if (daysLeft <= 10) status = "DUE_SOON";
-        alerts.push({ supplierName: led.name, billRef: e.billRef || v.voucherNo, billDate: v.date, dueDate: dueDt.toISOString().slice(0, 10), daysLeft, amountPaise: e.amountPaise, status });
+        alerts.push({ supplierName: led.name, billRef: refKey, billDate: v.date, dueDate: dueDt.toISOString().slice(0, 10), daysLeft, amountPaise: pendingPaise, status });
       }
     }
     alerts.sort((a, b) => a.daysLeft - b.daysLeft);
     return { alerts, exposedPaise, criticalPaise };
+  }
+
+  function renderDashboardCharts(tb, settledByRef) {
+    const cfBox = document.getElementById("dashCashflowChart");
+    const pulseBox = document.getElementById("dashPulseChart");
+    if (!cfBox || !pulseBox) return;
+
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const buckets = {};
+    for (const v of state.vouchers || []) {
+      if (v.status === "CANCELLED" || v.isPdc) continue;
+      const ym = String(v.date || isoToday()).slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+      if (!buckets[ym]) buckets[ym] = { inc: 0, exp: 0 };
+      const tot = (v.entries || []).filter((e) => e.drCr === "DR").reduce((a, e) => a + Number(e.amountPaise || 0), 0) / 100;
+      if (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE") buckets[ym].inc += tot;
+      else if (v.voucherType === "PURCHASE" || v.voucherType === "PAYMENT") buckets[ym].exp += tot;
+    }
+    const keys = Object.keys(buckets).sort().slice(-6);
+    if (!keys.length) {
+      cfBox.innerHTML = '<div class="notice" style="margin:8px 0;">Post your first invoice or click Status ▾ → Load Sample Data to view live turnover trends.</div>';
+    } else {
+      const maxVal = Math.max(1000, ...keys.flatMap((k) => [buckets[k].inc, buckets[k].exp]));
+      const W = 540; const H = 185; const padL = 56; const padR = 14; const padT = 14; const padB = 30;
+      const plotW = W - padL - padR; const plotH = H - padT - padB;
+      const groupW = plotW / keys.length;
+      const barW = Math.min(24, Math.max(10, groupW * 0.28));
+      const fmtShort = (n) => (n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : `₹${Math.round(n)}`);
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map((p) => {
+        const y = (padT + plotH * (1 - p)).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="${p === 0 ? "none" : "3 3"}" /><text x="${padL - 8}" y="${Number(y) + 3}" text-anchor="end" font-size="10" fill="var(--text-muted)">${fmtShort(maxVal * p)}</text>`;
+      }).join("");
+      const bars = keys.map((ym, i) => {
+        const d = buckets[ym];
+        const cx = padL + i * groupW + groupW / 2;
+        const incH = Math.max(2, (d.inc / maxVal) * plotH);
+        const expH = Math.max(2, (d.exp / maxVal) * plotH);
+        const incY = padT + plotH - incH;
+        const expY = padT + plotH - expH;
+        const mIdx = Math.max(0, Math.min(11, Number(ym.slice(5, 7)) - 1));
+        const label = `${monthNames[mIdx]} '${ym.slice(2, 4)}`;
+        return `<g>
+          <rect x="${(cx - barW - 2).toFixed(1)}" y="${incY.toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="3" fill="var(--brand)"><title>${label} Revenue: ₹${d.inc.toLocaleString("en-IN")}</title></rect>
+          <rect x="${(cx + 2).toFixed(1)}" y="${expY.toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="3" fill="var(--warning)"><title>${label} Expense: ₹${d.exp.toLocaleString("en-IN")}</title></rect>
+          <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)" font-weight="600">${label}</text>
+        </g>`;
+      }).join("");
+      cfBox.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly revenue versus expenses chart">${gridLines}${bars}</svg>`;
+    }
+
+    let outGst = 0; let itcGst = 0;
+    for (const r of tb.rows) {
+      const ln = r.ledgerName.toLowerCase();
+      if (/(cgst|sgst|igst).*output|output.*(cgst|sgst|igst)/.test(ln)) outGst += (r.closeCr - r.closeDr) / 100;
+      else if (/(cgst|sgst|igst).*input|input.*(cgst|sgst|igst)/.test(ln)) itcGst += (r.closeDr - r.closeCr) / 100;
+    }
+    outGst = Math.max(0, outGst); itcGst = Math.max(0, itcGst);
+    const netGst = Math.max(0, outGst - itcGst);
+    const itcCoverPct = outGst > 0 ? Math.min(100, Math.round((itcGst / outGst) * 100)) : 0;
+
+    const today = new Date(isoToday());
+    const bkts = { b0: 0, b31: 0, b61: 0, b90: 0 };
+    for (const v of state.vouchers || []) {
+      if (v.status === "CANCELLED" || v.voucherType !== "SALES") continue;
+      const { pendingPaise } = getVoucherBillPendingPaise(v, settledByRef);
+      if (pendingPaise <= 0) continue;
+      const ageDays = Math.max(0, Math.round((today - new Date(v.date)) / 86400000));
+      const amt = pendingPaise / 100;
+      if (ageDays <= 30) bkts.b0 += amt;
+      else if (ageDays <= 60) bkts.b31 += amt;
+      else if (ageDays <= 90) bkts.b61 += amt;
+      else bkts.b90 += amt;
+    }
+    const totAr = bkts.b0 + bkts.b31 + bkts.b61 + bkts.b90;
+    const pct = (v) => (totAr > 0 ? ((v / totAr) * 100).toFixed(1) : "0");
+    pulseBox.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+            <span style="font-weight:600;">GST Position (Output vs ITC)</span>
+            <span class="num" style="font-weight:700;color:var(--brand);">Net Cash: ₹${netGst.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+          </div>
+          <div class="ageing-bar-track" style="height:12px;">
+            <div class="ageing-seg" style="width:${itcCoverPct}%;background:var(--success);" title="ITC Utilised"></div>
+            <div class="ageing-seg" style="width:${outGst > 0 ? Math.max(0, 100 - itcCoverPct) : 0}%;background:var(--brand);" title="Cash GST Due"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px;" class="num">
+            <span>Output: ₹${outGst.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
+            <span>ITC: ₹${itcGst.toLocaleString("en-IN", { maximumFractionDigits: 0 })} (${itcCoverPct}%)</span>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+            <span style="font-weight:600;">Receivables Bill Ageing</span>
+            <span class="num" style="font-weight:700;">Pending: ₹${totAr.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
+          </div>
+          <div class="ageing-bar-track">
+            <div class="ageing-seg" style="width:${pct(bkts.b0)}%;background:var(--success);" title="0-30d: ₹${Math.round(bkts.b0)}"></div>
+            <div class="ageing-seg" style="width:${pct(bkts.b31)}%;background:var(--brand);" title="31-60d: ₹${Math.round(bkts.b31)}"></div>
+            <div class="ageing-seg" style="width:${pct(bkts.b61)}%;background:var(--warning);" title="61-90d: ₹${Math.round(bkts.b61)}"></div>
+            <div class="ageing-seg" style="width:${pct(bkts.b90)}%;background:var(--danger);" title=">90d: ₹${Math.round(bkts.b90)}"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;font-size:10.5px;" class="num">
+            <div><span class="legend-swatch" style="background:var(--success);"></span>0–30d<br/><strong>₹${Math.round(bkts.b0).toLocaleString("en-IN")}</strong></div>
+            <div><span class="legend-swatch" style="background:var(--brand);"></span>31–60d<br/><strong>₹${Math.round(bkts.b31).toLocaleString("en-IN")}</strong></div>
+            <div><span class="legend-swatch" style="background:var(--warning);"></span>61–90d<br/><strong>₹${Math.round(bkts.b61).toLocaleString("en-IN")}</strong></div>
+            <div><span class="legend-swatch" style="background:var(--danger);"></span>&gt;90d<br/><strong>₹${Math.round(bkts.b90).toLocaleString("en-IN")}</strong></div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function renderAll() {
@@ -492,7 +836,9 @@
     planBtn.textContent = planLabel;
     planBtn.className = lic.license_status === "PAID_ACTIVE" ? "badge badge-success" : "badge badge-warning";
 
-    const tb = computeTrialBalance(); const msme = computeMsme43bh();
+    const tb = computeTrialBalance();
+    const settlements = computeVoucherSettlements();
+    const msme = computeMsme43bh(settlements);
     let liquidity = 0; let income = 0; let expense = 0; let debtors = 0;
     for (const r of tb.rows) {
       if (["Cash-in-Hand", "Bank Accounts"].includes(r.parentGroup)) liquidity += r.closeDr - r.closeCr;
@@ -513,6 +859,8 @@
     document.getElementById("kpiMsmeRisk").textContent = formatINR(msme.exposedPaise + msme.criticalPaise);
     document.getElementById("kpiMsmeCount").textContent = `${riskyCount} bills near 15/45d`;
 
+    renderDashboardCharts(tb, settlements);
+
     const recentBody = document.getElementById("recentVouchersBody");
     const dbQ = (document.getElementById("daybookSearch")?.value || "").toLowerCase().trim();
     const dbType = document.getElementById("daybookTypeFilter")?.value || "ALL";
@@ -526,35 +874,45 @@
         if (!hay.includes(dbQ)) return false;
       }
       return true;
-    }).slice(0, 25);
+    }).slice(0, 40);
+    const today = new Date(isoToday());
     recentBody.innerHTML = vList.length
       ? vList.map((v) => {
-          const totalPaise = v.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0);
-          const party = v.entries[0] ? v.entries[0].ledgerName : "-";
+          const { totalPaise, settledPaise, pendingPaise } = getVoucherBillPendingPaise(v, settlements);
+          const party = extractVoucherParty(v);
           const isQueued = v.status === "QUEUED_OFFLINE";
-          const bCls = v.status === "CANCELLED" ? "badge-danger" : isQueued || v.isPdc ? "badge-warning" : "badge-success";
-          const bText = v.status === "CANCELLED" ? "Cancelled" : isQueued ? "Queued Offline" : v.isPdc ? "PDC" : "Posted";
+          const isBillable = v.voucherType === "SALES" || v.voucherType === "PURCHASE";
+          const ageDays = Math.max(0, Math.round((today - new Date(v.date)) / 86400000));
+          let bCls = "badge-success"; let bText = "Posted";
+          if (v.status === "CANCELLED") { bCls = "badge-danger"; bText = "Cancelled"; }
+          else if (isQueued) { bCls = "badge-warning"; bText = "Queued"; }
+          else if (v.isPdc) { bCls = "badge-warning"; bText = "PDC"; }
+          else if (isBillable && totalPaise > 0) {
+            if (pendingPaise <= 0) { bCls = "badge-success"; bText = "PAID"; }
+            else if (settledPaise > 0) { bCls = "badge-warning"; bText = "PARTIAL"; }
+            else if (ageDays > 30) { bCls = "badge-danger"; bText = `OVERDUE ${ageDays}d`; }
+            else { bCls = "badge-info"; bText = "UNPAID"; }
+          }
           const safeId = escapeHtml(v.id);
           const canEdit = v.status !== "CANCELLED" && !isQueued;
-          return `<tr>
+          const canSettle = isBillable && pendingPaise > 0 && v.status !== "CANCELLED";
+          return `<tr class="clickable-row" onclick="openVoucherDrawer('${safeId}')">
             <td class="num">${escapeHtml(v.date)}</td>
             <td><span class="badge badge-info">${escapeHtml(v.voucherType)}</span></td>
             <td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td>
             <td class="party-cell">${escapeHtml(party)}</td>
-            <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}</td>
+            <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}${pendingPaise > 0 && settledPaise > 0 ? `<div style="font-size:10px;color:var(--warning);">Due ${formatINR(pendingPaise)}</div>` : ""}</td>
             <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
-            <td class="text-right action-col">
+            <td class="text-right action-col" onclick="event.stopPropagation()">
               <div style="display:inline-flex;gap:4px;align-items:center;">
+                ${canSettle ? `<button type="button" onclick="openBillSettleModal('${safeId}')" class="btn btn-xs btn-success" title="Record Payment / Receipt (Agst Ref)">${v.voucherType === "SALES" ? "Collect" : "Pay"}</button>` : ""}
                 <button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>
-                ${["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-xs" title="Print 80mm Thermal POS Slip">POS</button>` : ""}
-                ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.openAlterModal('${safeId}')" class="btn btn-xs">Edit</button>` : ""}
-                ${!isQueued ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('INVOICE','${safeId}')" class="btn btn-xs">WA</button>` : ""}
-                ${canEdit ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.cancelVoucher('${safeId}')" class="btn btn-xs" style="color:var(--danger);">Cancel</button>` : ""}
+                <button type="button" onclick="openVoucherDrawer('${safeId}')" class="btn btn-xs" title="Inspect Breakdown, 80mm POS, WhatsApp, Alter (11g) or Cancel">More</button>
               </div>
             </td>
           </tr>`;
         }).join("")
-      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No matching transactions. Click "+ Create" or Seed Sample to begin.</td></tr>';
+      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No matching transactions. Click "+ New Invoice" or Status ▾ → Load Sample Data.</td></tr>';
 
     populateLedgerSelects();
     renderStockItemsTable();
@@ -564,7 +922,8 @@
     populateSettingsForm();
     renderBillingView();
     previewWhatsAppReminder();
-    if (currentView === "reports") window.renderReports("tb");
+    renderLiveInvoicePreview();
+    if (currentView === "reports") window.renderReports(window.__activeReportTab || "tb");
     if (window.BooksTallyPro && window.BooksTallyPro.onRenderAll) window.BooksTallyPro.onRenderAll();
   }
 
@@ -574,6 +933,13 @@
       const sel = document.getElementById(id); if (!sel) continue;
       const prev = sel.value; sel.innerHTML = opts;
       if (prev && state.ledgers.some((l) => l.name === prev)) sel.value = prev;
+    }
+    const payAccts = state.ledgers.filter((l) => ["Cash-in-Hand", "Bank Accounts", "Bank OD A/c"].includes(l.parentGroup));
+    const colSel = document.getElementById("ivCollectAccount");
+    if (colSel) {
+      const prevCol = colSel.value;
+      colSel.innerHTML = (payAccts.length ? payAccts : state.ledgers).map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`).join("");
+      if (prevCol && [...colSel.options].some((o) => o.value === prevCol)) colSel.value = prevCol;
     }
     const debtors = state.ledgers.filter((l) => l.parentGroup === "Sundry Debtors");
     document.getElementById("waPartySelect").innerHTML = (debtors.length ? debtors : state.ledgers).map((l) => `<option value="${escapeHtml(l.name)}">${escapeHtml(l.name)}</option>`).join("");
@@ -609,7 +975,7 @@
   function renderStockItemsTable() {
     const tbody = document.getElementById("stockItemsBody"); if (!tbody) return;
     tbody.innerHTML = (state.stockItems || []).length
-      ? state.stockItems.map((it) => `<tr>
+      ? state.stockItems.map((it) => `<tr class="clickable-row" onclick="openStockDrawer('${escapeHtml(it.name)}')">
           <td><div style="font-weight:600;">${escapeHtml(it.name)}</div>${it.barcode ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">SKU: ${escapeHtml(it.barcode)}</div>` : ""}</td>
           <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
           <td class="num">${escapeHtml(it.gst_rate)}%</td>
@@ -702,6 +1068,90 @@
     updateItemInvoiceTotals();
   }
 
+  window.toggleIvCollectNow = function () {
+    const checked = Boolean(document.getElementById("ivCollectNow")?.checked);
+    document.getElementById("ivCollectNowFields")?.classList.toggle("hidden", !checked);
+    const lbl = document.getElementById("ivCollectNowLabel");
+    if (lbl) {
+      lbl.textContent = ["PURCHASE", "DEBIT_NOTE"].includes(currentVoucherType)
+        ? "Mark as Paid Now (Auto-post Payment voucher against supplier bill)"
+        : "Mark as Paid Immediately (Auto-post Receipt / Payment against this bill)";
+    }
+  };
+
+  window.validatePartyGstinUI = async function () {
+    const raw = (document.getElementById("ivPartyGstin")?.value || "").trim().toUpperCase();
+    const badge = document.getElementById("ivPartyGstinBadge");
+    if (!raw) {
+      if (badge) badge.innerHTML = '<span style="color:var(--text-muted);">(Unregistered B2C)</span>';
+      return;
+    }
+    const gstRe = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+    if (!gstRe.test(raw)) {
+      if (badge) badge.innerHTML = '<span style="color:var(--danger);">Invalid Format</span>';
+      window.BooksToast?.warn("Enter a valid 15-character GSTIN (e.g. 24AABCA1234F1Z5).");
+      return;
+    }
+    try {
+      const res = await apiFetch(`/accounting/compliance/validate-gstin?gstin=${encodeURIComponent(raw)}`);
+      if (badge) badge.innerHTML = res.valid ? `<span style="color:var(--success);">✓ State ${escapeHtml(res.state_code)} (${escapeHtml(res.entity_type || "Valid")})</span>` : '<span style="color:var(--danger);">Invalid GSTIN</span>';
+      window.BooksToast?.success(`Verified GSTIN for State ${res.state_code}`);
+    } catch (_e) {
+      if (badge) badge.innerHTML = `<span style="color:var(--success);">✓ Format OK (State ${escapeHtml(raw.slice(0, 2))})</span>`;
+    }
+    renderLiveInvoicePreview();
+  };
+
+  window.renderLiveInvoicePreview = function () {
+    const card = document.getElementById("ivLivePreviewCard");
+    if (!card) return;
+    const sellerGstin = state.company.gstin || "";
+    const buyerName = document.getElementById("ivPartyLedger")?.value || "Walk-in / Customer";
+    const buyerGstin = (document.getElementById("ivPartyGstin")?.value || "").trim().toUpperCase();
+    const invNo = document.getElementById("ivNo")?.value || "INV/DRAFT";
+    const invDate = document.getElementById("ivDate")?.value || isoToday();
+    const notes = document.getElementById("ivNarration")?.value || "";
+    const sellerState = (sellerGstin && sellerGstin.slice(0, 2)) || state.company.stateCode || "24";
+    const buyerState = (buyerGstin && buyerGstin.slice(0, 2)) || sellerState;
+    const isInter = sellerState !== buyerState;
+
+    const docMap = { SALES: "TAX INVOICE", PURCHASE: "PURCHASE BILL", CREDIT_NOTE: "CREDIT NOTE", DEBIT_NOTE: "DEBIT NOTE" };
+    document.getElementById("prevSellerName").textContent = state.company.name || "Your Business";
+    document.getElementById("prevSellerGstin").textContent = sellerGstin ? `GSTIN: ${sellerGstin} (State ${sellerState})` : `Unregistered · State ${sellerState}`;
+    document.getElementById("prevDocTitle").textContent = docMap[currentVoucherType] || "TAX INVOICE";
+    document.getElementById("prevInvNo").textContent = invNo;
+    document.getElementById("prevInvDate").textContent = invDate;
+    document.getElementById("prevBuyerName").textContent = buyerName;
+    document.getElementById("prevBuyerGstin").textContent = `${buyerGstin ? `GSTIN: ${buyerGstin} · ` : ""}${isInter ? `Inter-State IGST (${buyerState})` : `Intra-State CGST+SGST (${buyerState})`}`;
+
+    let taxableP = 0; let taxP = 0;
+    const rowsHtml = itemInvoiceDrafts.map((r) => {
+      const sub = Math.round(Number(r.qty || 0) * Number(r.rate || 0) * 100);
+      const tx = Math.round((sub * Number(r.gst_rate || 0)) / 100);
+      taxableP += sub; taxP += tx;
+      return `<tr><td>${escapeHtml(r.item_name || "Item")}</td><td class="num">${escapeHtml(r.hsn_code || "—")}</td><td class="num text-right">${escapeHtml(r.qty)}</td><td class="num text-right">${formatINR(sub + tx)}</td></tr>`;
+    }).join("");
+    document.getElementById("prevItemsBody").innerHTML = rowsHtml || '<tr><td colspan="4" style="color:#64748B;">Add an item row</td></tr>';
+
+    const halfTaxP = Math.round(taxP / 2);
+    const remTaxP = taxP - halfTaxP;
+    const grandP = taxableP + taxP;
+    const collectAmtEl = document.getElementById("ivCollectAmount");
+    if (collectAmtEl && !document.getElementById("ivCollectNow")?.checked) {
+      collectAmtEl.value = (grandP / 100).toFixed(2);
+    }
+    const taxRows = isInter
+      ? `<div style="display:flex;justify-content:space-between;"><span>IGST</span><span>${formatINR(taxP)}</span></div>`
+      : `<div style="display:flex;justify-content:space-between;"><span>CGST</span><span>${formatINR(halfTaxP)}</span></div><div style="display:flex;justify-content:space-between;"><span>SGST</span><span>${formatINR(remTaxP)}</span></div>`;
+    document.getElementById("prevTotalsBox").innerHTML = `
+      <div style="display:flex;justify-content:space-between;"><span>Taxable Value</span><span>${formatINR(taxableP)}</span></div>
+      ${taxRows}
+      <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;border-top:1.5px solid #0F172A;padding-top:4px;margin-top:3px;"><span>Grand Total</span><span>${formatINR(grandP)}</span></div>
+    `;
+    const upi = (state.license && state.license.upi_vpa) || state.company.upiVpa || "";
+    document.getElementById("prevNotesLine").textContent = `${notes ? `${notes} · ` : ""}${upi ? `UPI QR Ready: ${upi}` : "Set Business UPI VPA in Settings to embed instant QR"}`;
+  };
+
   function updateItemInvoiceTotals() {
     let taxableP = 0; let taxP = 0;
     itemInvoiceDrafts.forEach((r, idx) => {
@@ -712,6 +1162,7 @@
       if (cell) cell.textContent = formatINR(sub + tx);
     });
     document.getElementById("ivTaxSummary").textContent = `Taxable: ${formatINR(taxableP)} · GST: ${formatINR(taxP)} · Total: ${formatINR(taxableP + taxP)}`;
+    renderLiveInvoicePreview();
   }
 
   function generateNextVoucherNumber(vtype) {
@@ -772,7 +1223,8 @@
     } else if (!totals.amount_in_words) {
       totals = { ...totals, amount_in_words: `INR ${Math.round(Number(totals.grand_total || 0)).toLocaleString("en-IN")} Only (Offline Print)` };
     }
-    const upiVpa = state.company.upiVpa || "";
+    const upiVpa = state.company.upiVpa || (state.license && state.license.upi_vpa) || "";
+    const bankDetails = state.company.bankDetails || (state.license && state.license.bank_details) || {};
     const upiUri = upiVpa ? `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent((state.company.name || "Merchant").slice(0, 35))}&am=${Number(totals.grand_total || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Inv ${v.voucherNo}`)}` : "";
     const docTitles = { SALES: "TAX INVOICE", PURCHASE: "PURCHASE BILL", CREDIT_NOTE: "CREDIT NOTE (GST RETURN)", DEBIT_NOTE: "DEBIT NOTE" };
     return {
@@ -780,7 +1232,7 @@
       voucher_id: v.id,
       voucher_no: v.voucherNo,
       voucher_date: v.date,
-      seller: { name: state.company.name, gstin: state.company.gstin, state_code: state.company.stateCode, upi_vpa: upiVpa, bank_details: state.company.bankDetails || {} },
+      seller: { name: state.company.name, gstin: state.company.gstin, state_code: state.company.stateCode, upi_vpa: upiVpa, bank_details: bankDetails },
       buyer: { name: partyName, gstin: partyGstin },
       einvoice: null,
       items,
@@ -791,32 +1243,61 @@
 
   window.submitItemInvoiceForm = async function (event) {
     event.preventDefault();
+    const partyName = document.getElementById("ivPartyLedger").value;
+    const invDate = document.getElementById("ivDate").value || isoToday();
+    const invType = ITEMIZED_TYPES.includes(currentVoucherType) ? currentVoucherType : "SALES";
+    const collectNow = Boolean(document.getElementById("ivCollectNow")?.checked);
+    const collectAcct = document.getElementById("ivCollectAccount")?.value || "Cash";
     try {
       const res = await apiFetch(`/accounting/companies/${state.company.id}/invoices/itemized`, {
         method: "POST",
         body: JSON.stringify({
-          voucher_type: ITEMIZED_TYPES.includes(currentVoucherType) ? currentVoucherType : "SALES",
-          party_name: document.getElementById("ivPartyLedger").value,
+          voucher_type: invType,
+          party_name: partyName,
           voucher_no: document.getElementById("ivNo").value.trim(),
-          voucher_date: document.getElementById("ivDate").value || isoToday(),
+          voucher_date: invDate,
           party_gstin: document.getElementById("ivPartyGstin").value.trim().toUpperCase(),
           narration: document.getElementById("ivNarration").value.trim(),
           items: itemInvoiceDrafts,
         }),
       });
+      const collectAmt = Number(document.getElementById("ivCollectAmount")?.value || res.total_amount || 0);
+      if (collectNow && collectAmt > 0 && ["SALES", "PURCHASE"].includes(invType)) {
+        const settleType = invType === "SALES" ? "RECEIPT" : "PAYMENT";
+        const settleEntries = invType === "SALES"
+          ? [{ ledger_name: collectAcct, dr_cr: "DR", amount: collectAmt, bill_ref: "" }, { ledger_name: partyName, dr_cr: "CR", amount: collectAmt, bill_ref: res.voucher_no }]
+          : [{ ledger_name: partyName, dr_cr: "DR", amount: collectAmt, bill_ref: res.voucher_no }, { ledger_name: collectAcct, dr_cr: "CR", amount: collectAmt, bill_ref: "" }];
+        try {
+          await apiFetch(`/accounting/companies/${state.company.id}/vouchers`, {
+            method: "POST",
+            body: JSON.stringify({
+              voucher_type: settleType,
+              voucher_no: generateNextVoucherNumber(settleType),
+              voucher_date: invDate,
+              narration: `Immediate ${settleType.toLowerCase()} against ${res.voucher_no}`,
+              entries: settleEntries,
+            }),
+          });
+        } catch (_sErr) {}
+      }
       if (!res.queued_offline) {
         await window.syncWithBackend();
       } else {
         document.getElementById("ivNo").value = generateNextVoucherNumber(res.voucher_type || currentVoucherType);
         resetItemInvoiceRows();
       }
+      if (document.getElementById("ivCollectNow")) {
+        document.getElementById("ivCollectNow").checked = false;
+        window.toggleIvCollectNow();
+      }
       const fb = document.getElementById("ivFeedback");
       fb.className = "notice notice-success";
       fb.classList.remove("hidden");
       const statusLead = res.queued_offline
         ? `Saved OFFLINE ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)}) — Queued for Cloud Sync`
-        : `Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})`;
+        : `Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})${collectNow ? ` + ${invType === "SALES" ? "Receipt" : "Payment"} posted` : ""}`;
       fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>${statusLead}</span><div style="display:flex;gap:6px;"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">A4 Tax Invoice PDF</button><button type="button" onclick="openThermalReceiptById('${escapeHtml(res.voucher_id)}')" class="btn btn-sm">80mm Thermal POS</button></div></div>`;
+      window.BooksToast?.success(`Invoice ${res.voucher_no} saved (${formatINR(toPaise(res.total_amount))})`);
       if (res.queued_offline && res.localVoucher) {
         const localDto = buildLocalPrintablePayload(res.localVoucher);
         if (localDto) window.BooksPrint.openTaxInvoiceModal(localDto);
@@ -1037,13 +1518,145 @@
     try {
       const dto = await loadPrintableDtoWithOfflineFallback(voucherId);
       if (dto) window.BooksPrint.openTaxInvoiceModal(dto);
-    } catch (err) { alert(String(err.message || err)); }
+    } catch (err) { window.BooksToast?.error(String(err.message || err)); }
   };
   window.openThermalReceiptById = async function (voucherId) {
     try {
       const dto = await loadPrintableDtoWithOfflineFallback(voucherId);
       if (dto) window.BooksPrint.openThermalReceiptModal(dto, 80);
-    } catch (err) { alert(String(err.message || err)); }
+    } catch (err) { window.BooksToast?.error(String(err.message || err)); }
+  };
+
+  // Slide-Over Detail Drawers & 1-Click Bill Settlement (Agst Ref)
+  window.openBillSettleModal = function (voucherId) {
+    const v = (state.vouchers || []).find((x) => x.id === voucherId);
+    if (!v) return;
+    const settlements = computeVoucherSettlements();
+    const { pendingPaise } = getVoucherBillPendingPaise(v, settlements);
+    const party = extractVoucherParty(v);
+    const isReceivable = v.voucherType === "SALES";
+    const payAccts = state.ledgers.filter((l) => ["Cash-in-Hand", "Bank Accounts", "Bank OD A/c"].includes(l.parentGroup));
+    const acctOpts = (payAccts.length ? payAccts : state.ledgers).map((l) => l.name);
+    window.BooksUI.openActionModal({
+      title: isReceivable ? `Collect Payment (${v.voucherNo})` : `Pay Supplier (${v.voucherNo})`,
+      subtitle: `${party} · Outstanding Agst Ref: ${formatINR(pendingPaise)}`,
+      submitLabel: isReceivable ? "Post Receipt (F6)" : "Post Payment (F5)",
+      fields: [
+        { name: "account", label: isReceivable ? "Deposit Into Bank / Cash" : "Pay From Bank / Cash", type: "select", options: acctOpts, value: acctOpts[0] || "Cash", required: true },
+        { name: "amount", label: "Amount (₹)", type: "number", step: "0.01", value: (pendingPaise / 100).toFixed(2), required: true },
+        { name: "date", label: "Settlement Date", type: "date", value: isoToday(), required: true },
+        { name: "note", label: "UTR / Cheque Reference", type: "text", value: `${isReceivable ? "Receipt" : "Payment"} against ${v.voucherNo}`, placeholder: "Optional ref" },
+      ],
+      async onSubmit(vals) {
+        const amt = Number(vals.amount || 0);
+        if (amt <= 0) throw new Error("Amount must be greater than 0");
+        const vType = isReceivable ? "RECEIPT" : "PAYMENT";
+        const vNo = generateNextVoucherNumber(vType);
+        const entries = isReceivable
+          ? [{ ledger_name: vals.account, dr_cr: "DR", amount: amt, bill_ref: "" }, { ledger_name: party, dr_cr: "CR", amount: amt, bill_ref: v.voucherNo }]
+          : [{ ledger_name: party, dr_cr: "DR", amount: amt, bill_ref: v.voucherNo }, { ledger_name: vals.account, dr_cr: "CR", amount: amt, bill_ref: "" }];
+        await apiFetch(`/accounting/companies/${state.company.id}/vouchers`, {
+          method: "POST",
+          body: JSON.stringify({ voucher_type: vType, voucher_no: vNo, voucher_date: vals.date || isoToday(), narration: vals.note || "", entries }),
+        });
+        document.getElementById("detailDrawerDialog")?.close();
+        await window.syncWithBackend();
+        window.BooksToast?.success(`Settled ₹${amt.toLocaleString("en-IN")} against ${v.voucherNo}`);
+      },
+    });
+  };
+
+  window.openVoucherDrawer = function (voucherId) {
+    const v = (state.vouchers || []).find((x) => x.id === voucherId);
+    const dlg = document.getElementById("detailDrawerDialog");
+    if (!v || !dlg) return;
+    const settlements = computeVoucherSettlements();
+    const { totalPaise, settledPaise, pendingPaise } = getVoucherBillPendingPaise(v, settlements);
+    const party = extractVoucherParty(v);
+    const einv = (state.einvoices || []).find((e) => e.doc_no === v.voucherNo);
+    const canEdit = v.status !== "CANCELLED" && v.status !== "QUEUED_OFFLINE";
+    const canSettle = ["SALES", "PURCHASE"].includes(v.voucherType) && pendingPaise > 0 && v.status !== "CANCELLED";
+
+    document.getElementById("drawerHeading").textContent = `${v.voucherType} · ${v.voucherNo}`;
+    document.getElementById("drawerSubheading").textContent = `${v.date} · ${party} · Status: ${v.status}`;
+    document.getElementById("drawerBody").innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-brand"><div class="kpi-label">Voucher Total</div><div class="kpi-value num">${formatINR(totalPaise)}</div></div>
+          <div class="kpi-card ${pendingPaise > 0 && ["SALES", "PURCHASE"].includes(v.voucherType) ? "kpi-warning" : "kpi-success"}"><div class="kpi-label">Settlement Status</div><div class="kpi-value num">${["SALES", "PURCHASE"].includes(v.voucherType) ? (pendingPaise <= 0 ? "PAID" : formatINR(pendingPaise) + " Due") : escapeHtml(v.status)}</div><div class="kpi-meta">${settledPaise > 0 ? `Settled: ${formatINR(settledPaise)}` : escapeHtml(party)}</div></div>
+        </div>
+        ${einv ? `<div class="notice notice-info num"><strong>IRN:</strong> ${escapeHtml(einv.irn)} ${einv.ewb_no ? `· <strong>EWB:</strong> ${escapeHtml(einv.ewb_no)}` : ""}</div>` : ""}
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Dr/Cr</th><th>Ledger Account</th><th>Bill Ref</th><th class="text-right">Amount</th></tr></thead>
+            <tbody>${(v.entries || []).map((e) => `<tr class="clickable-row" onclick="openLedgerDrawer('${escapeHtml(e.ledgerName)}')"><td><span class="badge ${e.drCr === "DR" ? "badge-info" : "badge-neutral"}">${escapeHtml(e.drCr)}</span></td><td style="font-weight:600;">${escapeHtml(e.ledgerName)}</td><td class="num">${escapeHtml(e.billRef || "—")}</td><td class="num text-right">${formatINR(e.amountPaise)}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="notice" style="font-size:12px;"><strong>Narration:</strong> ${escapeHtml(v.narration || "None recorded")}</div>
+      </div>
+    `;
+    const safeId = escapeHtml(v.id);
+    document.getElementById("drawerFooter").innerHTML = `
+      ${canSettle ? `<button type="button" onclick="openBillSettleModal('${safeId}')" class="btn btn-success btn-sm">${v.voucherType === "SALES" ? "Collect Payment (Agst Ref)" : "Pay Supplier (Agst Ref)"}</button>` : ""}
+      <button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-primary btn-sm">A4 Invoice PDF</button>
+      ${["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-sm">80mm POS</button>` : ""}
+      ${v.status !== "QUEUED_OFFLINE" ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('INVOICE','${safeId}')" class="btn btn-sm">WhatsApp</button>` : ""}
+      ${canEdit ? `<button type="button" onclick="document.getElementById('detailDrawerDialog').close(); BooksTallyPro && BooksTallyPro.openAlterModal('${safeId}')" class="btn btn-sm">Alter (11g)</button>` : ""}
+    `;
+    if (!dlg.open) dlg.showModal();
+  };
+
+  window.openLedgerDrawer = function (ledgerName) {
+    const dlg = document.getElementById("detailDrawerDialog");
+    if (!dlg) return;
+    const led = (state.ledgers || []).find((l) => l.name === ledgerName) || { name: ledgerName, parentGroup: "Ledger", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" };
+    const tbRow = computeTrialBalance().rows.find((r) => r.ledgerName === ledgerName) || { closeDr: 0, closeCr: 0 };
+    const txns = (state.vouchers || []).filter((v) => v.status !== "CANCELLED" && (v.entries || []).some((e) => e.ledgerName === ledgerName)).slice(0, 15);
+    document.getElementById("drawerHeading").textContent = led.name;
+    document.getElementById("drawerSubheading").textContent = `${led.parentGroup}${led.gstin ? ` · GSTIN ${led.gstin}` : ""}${led.msmeCategory && led.msmeCategory !== "NONE" ? ` · MSME ${led.msmeCategory}` : ""}`;
+    document.getElementById("drawerBody").innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Opening Balance</div><div class="kpi-value num">${formatINR(led.openingPaise)} ${escapeHtml(led.openingDrCr)}</div></div>
+          <div class="kpi-card kpi-brand"><div class="kpi-label">Closing Balance</div><div class="kpi-value num">${tbRow.closeDr > 0 ? `${formatINR(tbRow.closeDr)} Dr` : `${formatINR(tbRow.closeCr)} Cr`}</div></div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Date</th><th>Type</th><th>Voucher No</th><th class="text-right">Dr / Cr</th></tr></thead>
+            <tbody>${txns.length ? txns.map((v) => {
+              const leg = (v.entries || []).find((e) => e.ledgerName === ledgerName) || {};
+              return `<tr class="clickable-row" onclick="openVoucherDrawer('${escapeHtml(v.id)}')"><td class="num">${escapeHtml(v.date)}</td><td>${escapeHtml(v.voucherType)}</td><td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td><td class="num text-right">${formatINR(leg.amountPaise || 0)} ${escapeHtml(leg.drCr || "")}</td></tr>`;
+            }).join("") : '<tr><td colspan="4" class="text-center" style="padding:16px;color:var(--text-muted);">No posted transactions yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    document.getElementById("drawerFooter").innerHTML = `
+      <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); switchView('parties'); const s=document.getElementById('stmtPartySelect'); if(s){s.value='${escapeHtml(led.name)}'; loadPartyStatementUI();}" class="btn btn-primary btn-sm">Open Full Khata</button>
+      <button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('KHATA','${escapeHtml(led.name)}')" class="btn btn-success btn-sm">WhatsApp Khata</button>
+    `;
+    if (!dlg.open) dlg.showModal();
+  };
+
+  window.openStockDrawer = function (itemName) {
+    const it = (state.stockItems || []).find((s) => s.name === itemName);
+    const dlg = document.getElementById("detailDrawerDialog");
+    if (!it || !dlg) return;
+    const sell = Number(it.selling_rate || 0);
+    const buy = Number(it.purchase_rate || 0);
+    const margin = sell > 0 ? (((sell - buy) / sell) * 100).toFixed(1) : "0.0";
+    document.getElementById("drawerHeading").textContent = it.name;
+    document.getElementById("drawerSubheading").textContent = `HSN ${it.hsn_code || "—"} · GST ${it.gst_rate}% · ${it.barcode ? `SKU ${it.barcode}` : "No Barcode"}`;
+    document.getElementById("drawerBody").innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card kpi-success"><div class="kpi-label">Closing Stock</div><div class="kpi-value num">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</div><div class="kpi-meta">Opening: ${escapeHtml(it.opening_qty)}</div></div>
+        <div class="kpi-card kpi-brand"><div class="kpi-label">Sale / Cost Rate</div><div class="kpi-value num">₹${sell.toFixed(2)}</div><div class="kpi-meta">Purchase: ₹${buy.toFixed(2)} · Margin ${margin}%</div></div>
+      </div>
+    `;
+    document.getElementById("drawerFooter").innerHTML = `
+      <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item'); window.__books.pickStockItem(0,'${escapeHtml(it.name)}');" class="btn btn-primary btn-sm">+ Bill This Item Now</button>
+    `;
+    if (!dlg.open) dlg.showModal();
   };
 
   window.loadPartyStatementUI = async function () {
@@ -1604,7 +2217,20 @@
       c.innerHTML = `<div class="kpi-grid"><div class="kpi-card kpi-success"><div class="kpi-label">Total Income</div><div class="kpi-value num">${formatINR(inc)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Total Expenses</div><div class="kpi-value num">${formatINR(exp)}</div></div><div class="kpi-card kpi-brand"><div class="kpi-label">Net Profit</div><div class="kpi-value num">${formatINR(inc - exp)}</div></div></div>`;
       return;
     }
-    c.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Ledger Account</th><th>Group</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>${tb.rows.map((r) => `<tr><td style="font-weight:500;">${escapeHtml(r.ledgerName)}</td><td>${escapeHtml(r.parentGroup)}</td><td class="num text-right">${r.closeDr ? formatINR(r.closeDr) : "—"}</td><td class="num text-right">${r.closeCr ? formatINR(r.closeCr) : "—"}</td></tr>`).join("")}</tbody></table></div>`;
+    const grouped = {};
+    for (const r of tb.rows) {
+      const g = r.parentGroup || "Other";
+      if (!grouped[g]) grouped[g] = { rows: [], dr: 0, cr: 0 };
+      grouped[g].rows.push(r);
+      grouped[g].dr += r.closeDr;
+      grouped[g].cr += r.closeCr;
+    }
+    const tbHtml = Object.entries(grouped).sort((a, b) => a[0].localeCompare(b[0])).map(([grp, info]) => {
+      const grpHead = `<tr class="group-parent-row"><td colspan="2">${escapeHtml(grp)} (${info.rows.length})</td><td class="num text-right">${info.dr ? formatINR(info.dr) : "—"}</td><td class="num text-right">${info.cr ? formatINR(info.cr) : "—"}</td></tr>`;
+      const ledRows = info.rows.map((r) => `<tr class="clickable-row" onclick="openLedgerDrawer('${escapeHtml(r.ledgerName)}')"><td style="padding-left:22px;font-weight:500;">${escapeHtml(r.ledgerName)}</td><td style="color:var(--text-muted);font-size:11px;">Drilldown →</td><td class="num text-right">${r.closeDr ? formatINR(r.closeDr) : "—"}</td><td class="num text-right">${r.closeCr ? formatINR(r.closeCr) : "—"}</td></tr>`).join("");
+      return grpHead + ledRows;
+    }).join("");
+    c.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Tally Group / Ledger Account</th><th>Drilldown</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>${tbHtml || '<tr><td colspan="4" class="text-center" style="padding:18px;color:var(--text-muted);">No balances recorded yet.</td></tr>'}</tbody></table></div>`;
   };
 
   window.previewWhatsAppReminder = function () {
@@ -1634,7 +2260,8 @@
       });
       document.getElementById("masterDialog").close();
       await window.syncWithBackend();
-    } catch (err) { alert(String(err.message || err)); }
+      window.BooksToast?.success("Ledger account saved.");
+    } catch (err) { window.BooksToast?.error(String(err.message || err)); }
   };
 
   // Consolidated Navigation & Sub-tabs
@@ -1650,6 +2277,7 @@
     if (view === "parties") window.loadPartyStatementUI();
     if (view === "banking" && window.BooksTallyPro) window.BooksTallyPro.loadBrs();
     if (view === "payroll" && window.BooksTallyPro) window.BooksTallyPro.loadPayroll();
+    if (view === "voucher") { renderLiveInvoicePreview(); window.BooksTallyPro?.loadPriceLevelsOptions?.(); }
     if (view === "settings-billing") { renderBillingView(); loadCompanyOrdersTable(); }
   };
 
@@ -1846,6 +2474,9 @@
     switchView: (v) => window.switchView(v),
     setVoucherType: (vt) => setVoucherType(vt),
     setBillingEntryMode: (m) => window.setBillingEntryMode(m),
+    openVoucherDrawer: (id) => window.openVoucherDrawer(id),
+    openLedgerDrawer: (name) => window.openLedgerDrawer(name),
+    openBillSettleModal: (id) => window.openBillSettleModal(id),
     renderAll,
   };
 
@@ -1885,8 +2516,14 @@
       });
     });
 
-    document.querySelectorAll("dialog.erp-dialog").forEach((dlg) => {
-      dlg.addEventListener("close", () => { dlg.returnValue = ""; });
+    document.querySelectorAll("dialog.erp-dialog, dialog.erp-drawer").forEach((dlg) => {
+      dlg.addEventListener("close", () => {
+        dlg.returnValue = "";
+        if (!document.querySelector("dialog[open]:not(#detailDrawerDialog)") && deferredToasts.length) {
+          const pending = deferredToasts.splice(0, deferredToasts.length);
+          for (const t of pending) pushToast(t.text, t.tone, t.opts);
+        }
+      });
     });
 
     if (!("closedBy" in HTMLDialogElement.prototype)) {
