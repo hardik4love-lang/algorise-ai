@@ -178,6 +178,9 @@ def _safe_sqlite_metrics() -> Dict[str, Any]:
         "field_reps_total": 0,
         "field_reps_on_duty": 0,
         "field_pipeline_inr": "0.00",
+        "field_complaints_open": 0,
+        "field_complaints_sla_risk": 0,
+        "field_amc_expiring": 0,
         "books_companies": 0,
         "books_vouchers": 0,
         "guardian_scans": 0,
@@ -240,6 +243,32 @@ def _safe_sqlite_metrics() -> Dict[str, Any]:
                     Decimal("0.00"),
                 )
                 metrics["field_pipeline_inr"] = f"{pipe:.2f}"
+                now_dt = datetime.now(timezone.utc)
+                now_iso = now_dt.isoformat()
+                cmps = conn.execute(
+                    "SELECT status, sla_due_at, COALESCE(archived_at, '') AS arch FROM field_complaints"
+                ).fetchall()
+                open_cmps = [c for c in cmps if not c["arch"] and c["status"] not in ("RESOLVED", "CANCELED")]
+                metrics["field_complaints_open"] = len(open_cmps)
+                metrics["field_complaints_sla_risk"] = sum(
+                    1
+                    for c in open_cmps
+                    if c["status"] not in ("PENDING", "OUTSIDE_REPAIR", "QUOTATION_GIVEN")
+                    and c["sla_due_at"]
+                    and c["sla_due_at"] < now_iso
+                )
+                assets = conn.execute("SELECT expiry_date FROM field_service_products").fetchall()
+                exp_cnt = 0
+                for a in assets:
+                    raw_exp = str(a["expiry_date"] or "").strip()[:10]
+                    if raw_exp:
+                        try:
+                            exp_d = datetime.fromisoformat(raw_exp).date()
+                            if (exp_d - now_dt.date()).days <= 30:
+                                exp_cnt += 1
+                        except Exception:
+                            pass
+                metrics["field_amc_expiring"] = exp_cnt
     except Exception:
         pass
 
@@ -455,7 +484,7 @@ def _generate_assistant_reply(
             f"Live Cross-Suite Business Pulse:\n"
             f"• Workforce & Inventory (PeopleOS): {metrics['hrms_employees']} active staff, {metrics['hrms_punched_today']} biometric punches today, {metrics['hrms_low_stock']} low-stock alert(s), {metrics.get('hrms_pending_leaves', 0)} pending leaves.\n"
             f"• Accounting & GST (BooksOS): {metrics.get('books_companies', 0)} active entities, {metrics.get('books_vouchers', 0)} Merkle-chained GST vouchers.\n"
-            f"• Field Sales (FieldCRM): {metrics['field_reps_on_duty']}/{metrics['field_reps_total']} reps on duty, open pipeline INR {metrics['field_pipeline_inr']}.\n"
+            f"• Field Sales & Service (FieldCRM): {metrics['field_reps_on_duty']}/{metrics['field_reps_total']} reps on duty, {metrics['field_complaints_open']} open tickets ({metrics['field_complaints_sla_risk']} SLA overdue), {metrics['field_amc_expiring']} AMCs expiring in 30d, pipeline INR {metrics['field_pipeline_inr']}.\n"
             f"• Security (Guardian Angel): {metrics['guardian_scans']} threat scans processed ({metrics['guardian_scams_blocked']} high-risk scams blocked).\n"
             f"• AI Influencer & Executive Queue: {cal_items} studio reels queued, {open_tasks} open action tasks."
         )

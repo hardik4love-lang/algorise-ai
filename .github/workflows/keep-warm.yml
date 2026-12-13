@@ -1,0 +1,24 @@
+name: Keep Backend Warm
+
+# Pings the Render backend health endpoint every 10 minutes during Indian business
+# hours (03:00-15:59 UTC / 08:30-21:29 IST) and once every 30 min overnight on
+# Mondays-Saturdays so FieldCRM operators experience zero cold-start latency.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: Ping Render Health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Warm up backend service
+        run: |
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 60 https://algorise-ai-backend.onrender.com/health || echo "000")
+          echo "Health ping status: $code"
+          exit 0
