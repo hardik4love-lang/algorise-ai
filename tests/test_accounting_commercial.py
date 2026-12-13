@@ -170,12 +170,18 @@ def test_commercial_upi_billing_utr_activation_and_branch_quota(tmp_path, monkey
     allowed_cloud, _ = get_company_entitlement(store, cid, "cloud_vault")
     assert allowed_cloud is False
 
-    with pytest.raises(AccountingError, match="Upgrade to Growth"):
+    with pytest.raises(AccountingError, match="Multi-GST Enterprise"):
         create_additional_company(store, key, "Surat Yarn Branch 2", gstin="27AABCS7721Q1Z1")
 
-    order = create_license_order(store, cid, plan_tier="GROWTH", payment_method="UPI_MANUAL")
-    assert order["amount_inr"] == "5999.00"
-    assert order["ca_commission_inr"] == "1499.75"
+    # Verify Monthly (500/30d), Annual (5000/365d), Single Lifetime (15000) & Multi-GST (30000)
+    m_ord = create_license_order(store, cid, plan_tier="MONTHLY", payment_method="UPI_MANUAL")
+    assert m_ord["amount_inr"] == "500.00"
+    assert create_license_order(store, cid, plan_tier="STARTER")["amount_inr"] == "5000.00"
+    assert create_license_order(store, cid, plan_tier="GROWTH")["amount_inr"] == "15000.00"
+
+    order = create_license_order(store, cid, plan_tier="ENTERPRISE", payment_method="UPI_MANUAL")
+    assert order["amount_inr"] == "30000.00"
+    assert order["ca_commission_inr"] == "7500.00"
     assert "algorise%40okhdfcbank" in order["upi_uri"]
 
     utr_res = submit_payment_utr(store, cid, order["order_id"], utr_reference="433199887766", payer_upi="mahesh@upi")
@@ -183,20 +189,21 @@ def test_commercial_upi_billing_utr_activation_and_branch_quota(tmp_path, monkey
 
     act = activate_license_order(store, order["order_id"], actor="founder_test")
     assert act["status"] == "LICENSE_ACTIVATED"
+    assert act["valid_until"][:4] >= "2100"
 
     allowed_after, _ = get_company_entitlement(store, cid, "cloud_vault")
     assert allowed_after is True
 
     branch = create_additional_company(store, key, "Surat Yarn Mumbai Branch", gstin="27AABCS7721Q1Z1")
-    assert branch["plan_tier"] == "GROWTH"
+    assert branch["plan_tier"] == "ENTERPRISE"
     assert branch["license_status"] == "PAID_ACTIVE"
 
     portfolio = get_ca_portfolio(store, "ca_mehta_demo")
-    assert any(c["company_id"] == cid and c["ca_rev_share_inr"] == "1499.75" for c in portfolio["clients"])
+    assert any(c["company_id"] == cid and c["ca_rev_share_inr"] == "7500.00" for c in portfolio["clients"])
 
     admin_view = list_admin_orders(store, status_filter="ACTIVATED")
-    assert admin_view["summary"]["activated_arr_inr"] == "5999.00"
-    assert admin_view["summary"]["ca_commission_payable_inr"] == "1499.75"
+    assert admin_view["summary"]["activated_arr_inr"] == "30000.00"
+    assert admin_view["summary"]["ca_commission_payable_inr"] == "7500.00"
 
 
 def test_commercial_api_routes_e2e(tmp_path, monkeypatch):

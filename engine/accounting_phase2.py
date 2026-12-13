@@ -33,9 +33,10 @@ GSTIN_REGEX = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 HSN_REGEX = re.compile(r"^\d{4}(\d{2})?(\d{2})?$")
 
 PLAN_FEES_INR: Dict[str, Decimal] = {
-    "STARTER": Decimal("2499.00"),
-    "GROWTH": Decimal("5999.00"),
-    "ENTERPRISE": Decimal("14999.00"),
+    "MONTHLY": Decimal("500.00"),
+    "STARTER": Decimal("5000.00"),
+    "GROWTH": Decimal("15000.00"),
+    "ENTERPRISE": Decimal("30000.00"),
 }
 
 

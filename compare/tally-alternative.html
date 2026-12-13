@@ -179,8 +179,8 @@
           <div id="tcoTallyTotal" class="text-2xl font-black text-rose-400 mt-1">₹1,13,500</div>
         </div>
         <div class="p-4 rounded-xl bg-slate-950 border border-emerald-500/40">
-          <div class="text-xs text-slate-400">Algorise BooksOS Growth (All-In)</div>
-          <div id="tcoAlgoriseTotal" class="text-2xl font-black text-emerald-400 mt-1">₹5,999</div>
+          <div class="text-xs text-slate-400">Algorise BooksOS Lifetime / Annual</div>
+          <div id="tcoAlgoriseTotal" class="text-2xl font-black text-emerald-400 mt-1">₹15,000</div>
         </div>
         <div class="p-4 rounded-xl bg-slate-950 border border-cyan-500/40">
           <div class="text-xs text-slate-400">Your Net Year-1 Savings</div>
@@ -260,7 +260,7 @@
         if (!resp.ok) throw new Error(data.detail || "Invalid XML");
         const m = data.masters_scanned || {};
         const recAmt = ((data.risk_findings || []).find((f) => f.amount_inr) || {}).amount_inr || 0;
-        const waText = encodeURIComponent("Just ran a free 60-sec Tally XML audit on Algorise BooksOS: scanned " + (Number(m.ledgers) || 0) + " ledgers & flagged MCA Rule 11(g) + .900 corruption risk. Switching for ₹2,499/yr (7-Day Free Trial): https://algorise-ai.com/algorise-accounting/");
+        const waText = encodeURIComponent("Just ran a free 60-sec Tally XML audit on Algorise BooksOS: scanned " + (Number(m.ledgers) || 0) + " ledgers & flagged MCA Rule 11(g) + .900 corruption risk. Switching from ₹500/mo or ₹15,000 Lifetime (7-Day Free Trial): https://algorise-ai.com/algorise-accounting/");
         box.innerHTML =
           '<div class="flex flex-wrap justify-between gap-2 items-center">' +
           '  <span class="font-bold text-emerald-400">Audit Complete · Scanned ' + (Number(m.ledgers) || 0) + ' Ledgers, ' + (Number(m.stock_items) || 0) + ' Stock Items, ' + (Number(m.vouchers) || 0) + ' Vouchers</span>' +
@@ -283,7 +283,7 @@
       const addons = Number(document.getElementById("calcAddons").value || 0);
       const baseTally = users > 1 ? 67500 : 22500;
       const tallyTotal = baseTally + (users * cloudPerUserMo * 12) + addons;
-      const algoriseTotal = users <= 2 ? 2499 : users <= 10 ? 5999 : 14999;
+      const algoriseTotal = users <= 1 ? 5000 : 30000;
       const savings = Math.max(0, tallyTotal - algoriseTotal);
       document.getElementById("tcoTallyTotal").textContent = "₹" + tallyTotal.toLocaleString("en-IN");
       document.getElementById("tcoAlgoriseTotal").textContent = "₹" + algoriseTotal.toLocaleString("en-IN");

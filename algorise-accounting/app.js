@@ -66,9 +66,10 @@
   };
 
   const DEFAULT_PLANS = {
-    STARTER: { name: "Starter Business", annual_fee_inr: "2499.00", badge: "₹2,499/yr per GSTIN", features: ["1 GSTIN · Unlimited Invoices", "Stock & HSN + A4 Tax Invoice PDF", "Encrypted Cloud Sync", "Own Gmail & Drive Backup"] },
-    GROWTH: { name: "Growth Multi-GSTIN", annual_fee_inr: "5999.00", badge: "Most Popular", features: ["Up to 3 GSTIN Companies", "Tally Port 9000 Live Sync", "GSTR-2B Match & 43B(h) Radar", "WhatsApp Khata + Gmail Vault"] },
-    ENTERPRISE: { name: "CA Partner & Enterprise", annual_fee_inr: "14999.00", badge: "25% CA Rev-Share", features: ["Up to 25 GSTIN Companies", "CA Super-Console & Schedule III", "Batch Rule 11(g) Verification", "25% Lifetime Partner Share"] },
+    MONTHLY: { name: "Single Business · Monthly", annual_fee_inr: "500.00", billing_cycle: "month", badge: "₹500/mo · vs Tally ₹750", features: ["1 GSTIN · Unlimited Invoices & POS", "0-Loss Cloud Mirror + Desktop Vault", "Own Gmail & Drive Encrypted Backup", "Cancel anytime · No lock-in"] },
+    STARTER: { name: "Single Business · Annual", annual_fee_inr: "5000.00", billing_cycle: "year", badge: "Save ₹1,000 · vs Tally ₹8,100", features: ["1 GSTIN · Unlimited Invoices & POS", "Fuzzy GSTR-2B Match & 43B(h) Radar", "WhatsApp Reminders + Gmail Vault", "Save 17% vs Monthly plan"] },
+    GROWTH: { name: "Single Business · Lifetime", annual_fee_inr: "15000.00", billing_cycle: "lifetime", badge: "Most Popular · vs Tally ₹22,500", features: ["1 GSTIN · Pay Once, Own Forever", "Tally XML, Vyapar & Zoho Import", "Stock/HSN, Barcode POS & A4/80mm", "0-Loss Cloud Mirror + Drive Vault"] },
+    ENTERPRISE: { name: "Multi-GST & CA Enterprise", annual_fee_inr: "30000.00", billing_cycle: "lifetime", badge: "Up to 25 GSTINs · Lifetime", features: ["Up to 25 GSTINs · Multi-Branch/User", "AlgoBridge Tally Port 9000 Sync", "CA Super-Console & Batch Rule 11(g)", "25% Lifetime Partner Rev-Share"] },
   };
 
   const THEMES = [
@@ -2131,18 +2132,23 @@
 
   function renderBillingView() {
     const lic = state.license || {};
-    document.getElementById("billingActiveCard").innerHTML = `Workspace: <strong>${escapeHtml(state.company.name)}</strong> · Plan: <strong>${escapeHtml(lic.plan_tier || "TRIAL")} (${escapeHtml(lic.license_status || "ACTIVE")})</strong> ${lic.valid_until ? `· Valid until ${escapeHtml(String(lic.valid_until).slice(0, 10))}` : ""}`;
-    document.getElementById("billingPlansGrid").innerHTML = ["STARTER", "GROWTH", "ENTERPRISE"].map((k) => {
+    const validLabel = String(lic.valid_until || "").slice(0, 4) >= "2100" ? "Lifetime Perpetual" : (lic.valid_until ? `Valid until ${escapeHtml(String(lic.valid_until).slice(0, 10))}` : "");
+    document.getElementById("billingActiveCard").innerHTML = `Workspace: <strong>${escapeHtml(state.company.name)}</strong> · Plan: <strong>${escapeHtml(lic.plan_tier || "TRIAL")} (${escapeHtml(lic.license_status || "ACTIVE")})</strong> ${validLabel ? `· ${validLabel}` : ""}`;
+    const cycleSuffixMap = { month: " / month", year: " / year", lifetime: " / lifetime" };
+    document.getElementById("billingPlansGrid").innerHTML = ["MONTHLY", "STARTER", "GROWTH", "ENTERPRISE"].map((k) => {
       const p = plansCatalog[k] || DEFAULT_PLANS[k];
-      const feats = (p.features || []).map((f) => `<li style="margin-bottom:5px;font-size:12px;color:var(--text-secondary);">✓ ${escapeHtml(f)}</li>`).join("");
+      const def = DEFAULT_PLANS[k] || {};
+      const cycle = p.billing_cycle || def.billing_cycle || "year";
+      const suffix = cycleSuffixMap[cycle] || " / year";
+      const feats = (p.features || []).map((f) => `<li style="margin-bottom:5px;font-size:11.5px;color:var(--text-secondary);">✓ ${escapeHtml(f)}</li>`).join("");
       return `<div class="plan-card ${k === "GROWTH" ? "recommended" : ""}">
         <div>
-          <span class="badge ${k === "GROWTH" ? "badge-info" : "badge-neutral"}" style="margin-bottom:8px;">${escapeHtml(p.badge || k)}</span>
-          <div style="font-size:15px;font-weight:700;">${escapeHtml(p.name)}</div>
-          <div class="num" style="font-size:24px;font-weight:700;margin:6px 0 12px;">₹${Number(p.annual_fee_inr).toLocaleString("en-IN")}<span style="font-size:11px;font-weight:400;color:var(--text-muted);"> / year</span></div>
+          <span class="badge ${k === "GROWTH" ? "badge-info" : (k === "ENTERPRISE" ? "badge-success" : "badge-neutral")}" style="margin-bottom:8px;">${escapeHtml(p.badge || k)}</span>
+          <div style="font-size:14.5px;font-weight:700;">${escapeHtml(p.name)}</div>
+          <div class="num" style="font-size:23px;font-weight:700;margin:6px 0 12px;">₹${Number(p.annual_fee_inr).toLocaleString("en-IN")}<span style="font-size:11px;font-weight:400;color:var(--text-muted);">${suffix}</span></div>
           <ul style="list-style:none;padding:0;margin:0;">${feats}</ul>
         </div>
-        <button type="button" onclick="createPlanOrderUI('${k}')" class="btn ${k === "GROWTH" ? "btn-primary" : ""}" style="width:100%;">Upgrade &amp; Pay via UPI</button>
+        <button type="button" onclick="createPlanOrderUI('${k}')" class="btn ${k === "GROWTH" || k === "ENTERPRISE" ? "btn-primary" : ""}" style="width:100%;">Upgrade &amp; Pay via UPI</button>
       </div>`;
     }).join("");
   }
@@ -2228,7 +2234,7 @@
   };
   window.shareReferralWhatsApp = function () {
     const link = getViralInviteUrl();
-    const msg = `Switch from Tally TSS/RDP fees to Algorise BooksOS — Keep F2-F9/Alt+C shortcuts, A4 GST Invoice PDF + UPI QR, Offline App & 1-Click Tally XML Migration at ₹2,499/yr (85% cheaper!). Start 7-Day Free Trial: ${link}`;
+    const msg = `Switch from Tally TSS/RDP fees to Algorise BooksOS — Keep F2-F9/Alt+C shortcuts, A4 GST Invoice PDF + UPI QR, Offline App & 1-Click Tally XML Migration from ₹500/mo, ₹5,000/yr, or ₹15,000 Lifetime (₹30,000 Multi-GST). Start 7-Day Free Trial: ${link}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 

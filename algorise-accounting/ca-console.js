@@ -7,7 +7,7 @@
 
   const CA_ID = "demo_ca_firm_01";
   const STORAGE_KEY = "algorise_ca_portfolio_v1";
-  const PLAN_FEES = { STARTER: 2499, GROWTH: 5999, ENTERPRISE: 14999 };
+  const PLAN_FEES = { MONTHLY: 500, STARTER: 5000, GROWTH: 15000, ENTERPRISE: 30000 };
 
   function escapeHtml(str) {
     return String(str ?? "")
@@ -44,8 +44,8 @@
           name: "Apex Fabrics & Traders",
           gstin: "24AABCA1234F1Z5",
           plan_tier: "GROWTH",
-          annual_fee_inr: "5999.00",
-          ca_rev_share_inr: "1499.75",
+          annual_fee_inr: "15000.00",
+          ca_rev_share_inr: "3750.00",
           trial_balance_balanced: true,
           net_profit: "225000.00",
           msme_43bh_risk: "126000.00",
@@ -92,8 +92,8 @@
           name: "Varachha CVD Diamonds LLP",
           gstin: "24AABCV5512D1Z8",
           plan_tier: "ENTERPRISE",
-          annual_fee_inr: "14999.00",
-          ca_rev_share_inr: "3749.75",
+          annual_fee_inr: "30000.00",
+          ca_rev_share_inr: "7500.00",
           trial_balance_balanced: true,
           net_profit: "115000.00",
           msme_43bh_risk: "89250.00",
@@ -140,8 +140,8 @@
           name: "Pandesara Chem & Dyes",
           gstin: "24AABCP8821K1Z4",
           plan_tier: "STARTER",
-          annual_fee_inr: "2499.00",
-          ca_rev_share_inr: "624.75",
+          annual_fee_inr: "5000.00",
+          ca_rev_share_inr: "1250.00",
           trial_balance_balanced: true,
           net_profit: "155000.00",
           msme_43bh_risk: "47250.00",
@@ -369,7 +369,7 @@
     const tier = document.getElementById("cTier").value;
     if (!name) return;
 
-    const fee = PLAN_FEES[tier] || 5999;
+    const fee = PLAN_FEES[tier] || 15000;
     const revShare = (fee * 0.25).toFixed(2);
     const newId = "demo_ca_" + Math.random().toString(16).slice(2, 8);
 

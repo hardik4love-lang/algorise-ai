@@ -52,6 +52,8 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
     "TRIAL": {
         "name": "7-Day Free Trial",
         "annual_fee_inr": "0.00",
+        "billing_cycle": "trial",
+        "duration_days": TRIAL_DAYS,
         "max_companies": 1,
         "max_vouchers": TRIAL_VOUCHER_LIMIT,
         "cloud_vault_sync": False,
@@ -64,48 +66,71 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
             "Offline Encrypted .algobook Download",
         ],
     },
-    "STARTER": {
-        "name": "Starter Business",
-        "annual_fee_inr": str(PLAN_FEES_INR["STARTER"]),
+    "MONTHLY": {
+        "name": "Single Business · Monthly",
+        "annual_fee_inr": str(PLAN_FEES_INR["MONTHLY"]),
+        "billing_cycle": "month",
+        "duration_days": 30,
         "max_companies": 1,
         "max_vouchers": 1_000_000,
         "cloud_vault_sync": True,
         "ca_console": False,
-        "badge": "₹2,499/yr per GSTIN",
+        "badge": "₹500/mo · vs Tally ₹750/mo",
         "features": [
             "1 GSTIN · Unlimited Invoices & Offline POS",
-            "0-Data-Loss Cloud Mirror (Desktop <-> Cloud Auto-Sync)",
-            "Non-C: Drive Hot Checkpoints + E2EE Cloud Relay",
-            "Own Gmail & Google Drive Automated Backup",
+            "0-Data-Loss Cloud Mirror (Desktop <-> Cloud Sync)",
+            "Non-C: Drive Hot Checkpoints + Gmail/Drive Vault",
+            "Flexible Monthly Billing · No Lock-In",
         ],
     },
-    "GROWTH": {
-        "name": "Growth Multi-GSTIN",
-        "annual_fee_inr": str(PLAN_FEES_INR["GROWTH"]),
-        "max_companies": 3,
+    "STARTER": {
+        "name": "Single Business · Annual",
+        "annual_fee_inr": str(PLAN_FEES_INR["STARTER"]),
+        "billing_cycle": "year",
+        "duration_days": 365,
+        "max_companies": 1,
         "max_vouchers": 1_000_000,
         "cloud_vault_sync": True,
         "ca_console": False,
-        "badge": "₹5,999/yr · Most Popular",
+        "badge": "₹5,000/yr · Save ₹1,000",
         "features": [
-            "Up to 3 GSTIN Companies · 0-Loss Cloud Mirror",
-            "AlgoBridge Tally Port 9000 Live Sync",
+            "1 GSTIN · All Monthly Features Included",
+            "Save ₹1,000 vs ₹500/mo Plan (vs Tally ₹8,100/yr)",
             "Fuzzy GSTR-2B / IMS & Sec 43B(h) Radar",
             "WhatsApp Khata Reminders + Gmail/Drive E2EE",
         ],
     },
+    "GROWTH": {
+        "name": "Single Business · Lifetime",
+        "annual_fee_inr": str(PLAN_FEES_INR["GROWTH"]),
+        "billing_cycle": "lifetime",
+        "duration_days": 36500,
+        "max_companies": 1,
+        "max_vouchers": 1_000_000,
+        "cloud_vault_sync": True,
+        "ca_console": False,
+        "badge": "Most Popular · Lifetime",
+        "features": [
+            "1 GSTIN · Pay Once, Own Forever (vs Tally ₹22,500)",
+            "0-Data-Loss Cloud Mirror + Desktop Non-C: Vault",
+            "Stock/HSN, Barcode POS, A4 & 80mm Prints",
+            "1-Click Tally XML, Vyapar, Zoho & Busy Import",
+        ],
+    },
     "ENTERPRISE": {
-        "name": "CA Partner & Enterprise",
+        "name": "Multi-GST & CA Enterprise",
         "annual_fee_inr": str(PLAN_FEES_INR["ENTERPRISE"]),
+        "billing_cycle": "lifetime",
+        "duration_days": 36500,
         "max_companies": 25,
         "max_vouchers": 10_000_000,
         "cloud_vault_sync": True,
         "ca_console": True,
-        "badge": "₹14,999/yr · 25% Rev-Share",
+        "badge": "Up to 25 GSTINs · Lifetime",
         "features": [
-            "Up to 25 GSTIN Client Companies · 0-Loss Cloud Mirror",
-            "CA Super-Console (Schedule III & GSTR-9)",
-            "Batch MCA Rule 11(g) Merkle Audit",
+            "Up to 25 GSTIN Companies · Multi-Branch & Multi-User",
+            "AlgoBridge Tally Port 9000 Live Sync",
+            "CA Super-Console (Schedule III, GSTR-9 & Batch Merkle)",
             "25% Lifetime Partner Rev-Share Dashboard",
         ],
     },
@@ -467,14 +492,14 @@ def create_additional_company(
         raise AccountingError("Owner workspace not found")
 
     # Highest tier owned governs multi-GSTIN quota
-    tier_rank = {"TRIAL": 0, "STARTER": 1, "GROWTH": 2, "ENTERPRISE": 3}
+    tier_rank = {"TRIAL": 0, "MONTHLY": 1, "STARTER": 2, "GROWTH": 3, "ENTERPRISE": 4}
     top_row = max(owner_rows, key=lambda r: tier_rank.get(r["plan_tier"], 0))
     if top_row["valid_until"] < now.isoformat():
         raise AccountingError(f"Your {top_row['plan_tier']} subscription has expired. Renew to add another GSTIN company.")
     max_allowed = PLAN_CATALOG.get(top_row["plan_tier"], PLAN_CATALOG["TRIAL"])["max_companies"]
     if len(owner_rows) >= max_allowed:
         raise AccountingError(
-            f"Your {top_row['plan_tier']} license supports up to {max_allowed} GSTIN company workspace(s). Upgrade to Growth/Enterprise for more branches."
+            f"Your {top_row['plan_tier']} license supports up to {max_allowed} GSTIN company workspace(s). Upgrade to Multi-GST Enterprise (₹30,000 Lifetime) for more GSTIN branches."
         )
 
     clean_name = (business_name or "").strip()
@@ -577,15 +602,15 @@ def get_company_entitlement(store: AccountingStore, company_id: str, feature: st
         now_iso = datetime.now(timezone.utc).isoformat()
         if acct["valid_until"] < now_iso:
             if plan_key == "TRIAL":
-                return (False, "Your 7-day free trial has ended. Upgrade to Starter (₹2,499/yr) to continue posting.")
-            return (False, f"Your {plan_key} license has expired. Renew your annual license to continue posting.")
+                return (False, "Your 7-day free trial has ended. Upgrade starting at ₹500/mo, ₹5,000/yr, or ₹15,000 Lifetime to continue posting.")
+            return (False, f"Your {plan_key} license has expired. Renew your plan to continue posting.")
         if plan_key == "TRIAL":
             if feature == "cloud_vault" and not plan_meta["cloud_vault_sync"]:
-                return (False, "Cloud E2EE Anywhere Sync & Gmail/Drive Auto-Backup require Starter (₹2,499/yr) or higher.")
+                return (False, "Cloud E2EE Anywhere Sync & Gmail/Drive Auto-Backup require a paid license (₹500/mo or higher).")
             if feature in {"voucher", "create_voucher"}:
                 cnt = conn.execute("SELECT COUNT(*) AS c FROM vouchers WHERE company_id = ?", (company_id,)).fetchone()["c"]
                 if cnt >= TRIAL_VOUCHER_LIMIT:
-                    return (False, f"Trial limit of {TRIAL_VOUCHER_LIMIT} vouchers reached. Upgrade to Starter for unlimited vouchers.")
+                    return (False, f"Trial limit of {TRIAL_VOUCHER_LIMIT} vouchers reached. Upgrade starting at ₹500/mo for unlimited vouchers.")
     return (True, "OK")
 
 
@@ -1169,7 +1194,7 @@ def create_license_order(
     comp = store.ensure_company(company_id)
     tier = (plan_tier or "GROWTH").upper().strip()
     if tier not in PLAN_FEES_INR:
-        raise AccountingError(f"Select a paid annual tier: STARTER, GROWTH, or ENTERPRISE (got {tier})")
+        raise AccountingError(f"Select a valid paid tier: MONTHLY, STARTER, GROWTH, or ENTERPRISE (got {tier})")
     amount = PLAN_FEES_INR[tier]
 
     with store._connect() as conn:
@@ -1361,6 +1386,7 @@ def activate_license_order(
         if ca_code.lower().startswith(("demo_", "bk_")) or ca_code == cid:
             ca_code = ""
 
+        dur_days = int((PLAN_CATALOG.get(tier) or {}).get("duration_days") or 365)
         acct = conn.execute("SELECT email, plan_tier, valid_until FROM books_accounts WHERE company_id = ?", (cid,)).fetchone()
         base_dt = now
         if acct and acct["plan_tier"] in PLAN_FEES_INR and acct["valid_until"]:
@@ -1370,7 +1396,7 @@ def activate_license_order(
                     base_dt = cur_vu
             except ValueError:
                 pass
-        valid_until = (base_dt + timedelta(days=365)).isoformat()
+        valid_until = (base_dt + timedelta(days=dur_days)).isoformat()
 
         conn.execute(
             "UPDATE books_orders SET status='ACTIVATED', activated_at=?, activated_by=? WHERE order_id=?",
