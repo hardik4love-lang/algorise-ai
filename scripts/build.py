@@ -195,7 +195,7 @@ SURFACES = [
 ]
 
 # Copied verbatim from source (assets and static root files).
-STATIC_FILES = ["CNAME", "robots.txt", "sitemap.xml", "brand.js", "manifest.webmanifest", "sw.js"]
+STATIC_FILES = ["CNAME", "robots.txt", "sitemap.xml", "brand.js", "manifest.webmanifest", "sw.js", "crm-manifest.webmanifest", "crm-sw.js"]
 STATIC_DIRS = ["assets"]
 
 

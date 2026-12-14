@@ -7,6 +7,8 @@
   <meta name="description" content="Production FieldCRM &amp; Service Desk on algorise-ai.com: 15-category service and complaint command tiles, live GPS technician routes, SLA tracking, AMC registry, and B2B pipeline." />
   <link rel="canonical" href="https://algorise-ai.com/crm.html" />
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
+  <link rel="manifest" href="/crm-manifest.webmanifest" />
+  <meta name="theme-color" content="#0B5ED7" />
   <link rel="stylesheet" href="/app.css?v=3.5.0" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -448,6 +450,10 @@
                   class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
             Field GPS
           </button>
+          <button type="button" role="tab" aria-selected="false" id="crmTab-customers" onclick="switchCrmView('customers')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+            Customers
+          </button>
           <button type="button" role="tab" aria-selected="false" id="crmTab-pipeline" onclick="switchCrmView('pipeline')"
                   class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
             Pipeline
@@ -511,6 +517,19 @@
           </button>
         </div>
       </div>
+
+      <!-- FIRST-TIME PRODUCTION WORKSPACE ONBOARDING CHECKLIST (shown on empty live workspaces) -->
+      <section id="liveOnboardingCard" hidden class="card-panel p-4 bg-blue-50/70 border-blue-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Complete Your Live Monday Setup</h2>
+          <p id="liveOnboardingText" class="text-xs text-slate-700">Set company GSTIN/UPI, add field technicians, or bulk-import existing complaints in 2 minutes.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="openWorkspaceModal(this)" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-semibold">Company Branding</button>
+          <button type="button" onclick="switchCrmView('gps'); openRepModal(this)" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">+ Add Technician</button>
+          <button type="button" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Import CSV Tickets</button>
+        </div>
+      </section>
 
       <!-- EXACT 15-TILE VIBRANT DASHBOARD GRID -->
       <section aria-label="Complaint and Service Status Counters" id="statusTileGrid" class="crm-tile-grid"></section>
@@ -734,6 +753,52 @@
           </div>
         </div>
       </section>
+
+      <section class="card-panel p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Per-Engineer Mileage &amp; Verified TA/DA Summary (₹8.50/km)</h2>
+            <p class="text-xs text-slate-500">Calculates verified GPS travel allowance per field technician after anti-spoof filtering.</p>
+          </div>
+        </div>
+        <div tabindex="0" role="region" aria-label="Per-Engineer Mileage TA/DA" class="table-wrap crm-responsive-table">
+          <table class="crm-table">
+            <thead><tr><th scope="col">Engineer</th><th scope="col">Territory</th><th scope="col">Duty</th><th scope="col" class="text-right">Pings</th><th scope="col" class="text-right">Verified KM</th><th scope="col" class="text-right">TA/DA Payable</th></tr></thead>
+            <tbody id="repTaDaBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW 3B: UNIFIED CUSTOMER 360 DIRECTORY ==================== -->
+    <section id="viewPanel-customers" hidden class="space-y-5">
+      <div class="card-panel p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Customer 360° Directory &amp; Balance Ledger</h2>
+            <p class="text-xs text-slate-500">Consolidated complaints, installed AMC assets, GSTIN, billed totals, and unpaid site balances per customer.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="custSearchInput" type="search" oninput="loadUnifiedCustomers()" placeholder="Search customer, phone, city, GSTIN..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white w-64 max-w-full" />
+            <button type="button" onclick="loadUnifiedCustomers()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Refresh</button>
+          </div>
+        </div>
+        <div tabindex="0" role="region" aria-label="Unified Customer Directory" class="table-wrap crm-responsive-table">
+          <table class="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Customer &amp; GSTIN</th>
+                <th scope="col">Contact &amp; City</th>
+                <th scope="col">Tickets (Open/Total)</th>
+                <th scope="col">AMCs</th>
+                <th scope="col" class="text-right">Billed / Paid / Due</th>
+                <th scope="col">Quick Action</th>
+              </tr>
+            </thead>
+            <tbody id="customersDirectoryBody"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- ==================== VIEW 4: B2B SALES PIPELINE ==================== -->
@@ -905,7 +970,7 @@
           </div>
           <div class="col-span-2 sm:col-span-1">
             <label for="cmpRep" class="block text-xs font-medium text-slate-700 mb-1">Assign Engineer</label>
-            <select id="cmpRep" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+            <select id="cmpRep" onchange="checkRepScheduleConflict()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
           </div>
         </div>
 
@@ -920,7 +985,48 @@
           </div>
           <div>
             <label for="cmpSched" class="block text-xs font-medium text-slate-700 mb-1">Schedule / ETA</label>
-            <input id="cmpSched" type="text" placeholder="Today 16:30 / Mon AM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="cmpSched" type="text" oninput="checkRepScheduleConflict()" placeholder="2026-12-14 14:30 or Mon AM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div id="cmpScheduleClashWarn" hidden class="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-[11px] font-semibold text-amber-900"></div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label for="cmpCustGstin" class="block text-xs font-medium text-slate-700 mb-1">Customer GSTIN</label>
+            <input id="cmpCustGstin" type="text" maxlength="15" placeholder="24AABCU9603R1ZM" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num uppercase" />
+          </div>
+          <div>
+            <label for="cmpCustState" class="block text-xs font-medium text-slate-700 mb-1">State Code</label>
+            <input id="cmpCustState" type="text" maxlength="2" value="24" placeholder="24" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="cmpPayStatus" class="block text-xs font-medium text-slate-700 mb-1">Payment Status</label>
+            <select id="cmpPayStatus" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
+              <option value="UNPAID">UNPAID</option>
+              <option value="PARTIAL">PARTIAL</option>
+              <option value="PAID">PAID</option>
+            </select>
+          </div>
+          <div>
+            <label for="cmpPayMode" class="block text-xs font-medium text-slate-700 mb-1">Mode / Ref</label>
+            <select id="cmpPayMode" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
+              <option value="">None</option>
+              <option value="UPI">UPI</option>
+              <option value="CASH">CASH</option>
+              <option value="NEFT">NEFT</option>
+              <option value="CARD">CARD</option>
+              <option value="CHEQUE">CHEQUE</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="cmpPaidAmt" class="block text-xs font-medium text-slate-700 mb-1">Collected Amount (₹)</label>
+            <input id="cmpPaidAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+          <div>
+            <label for="cmpPayRef" class="block text-xs font-medium text-slate-700 mb-1">UTR / Receipt Ref</label>
+            <input id="cmpPayRef" type="text" placeholder="UPI Ref / Cash Receipt #" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
         </div>
 
@@ -962,11 +1068,14 @@
             <button type="button" onclick="generateTicketOtp()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Generate Closure OTP</button>
             <button type="button" onclick="triggerTicketVisitEvent('COMPLETE')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Complete &amp; Resolve</button>
             <button type="button" onclick="copyCustomerTrackLink()" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-[11px] font-semibold">Copy Customer Track Link</button>
+            <button type="button" id="cmpRotateTokBtn" onclick="rotateCustomerTrackLink()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold">Rotate Link</button>
+            <button type="button" id="cmpStockBtn" onclick="deductTicketStock()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-semibold">Deduct Godown Stock</button>
             <button type="button" id="cmpBooksBtn" onclick="pushTicketToBooks()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold">Push GST Invoice to BooksOS</button>
           </div>
           <div class="flex flex-wrap items-center gap-2 pt-1">
             <label for="cmpClosureOtpInput" class="text-[11px] font-medium text-slate-600">Verify Customer OTP (if set):</label>
             <input id="cmpClosureOtpInput" type="text" maxlength="6" placeholder="4-digit OTP" class="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] num" />
+            <span id="cmpStockBadge" class="text-[11px] font-semibold text-amber-800"></span>
             <span id="cmpBooksBadge" class="text-[11px] font-semibold text-emerald-700"></span>
           </div>
         </div>
@@ -991,6 +1100,27 @@
             <button type="button" onclick="addComplaintPartRow()" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">+ Add</button>
           </div>
           <div id="cmpItemsBody" class="space-y-1 text-xs"></div>
+        </div>
+
+        <!-- Site Photo Evidence (Before / After / Serial Plate) -->
+        <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-900">Site Photos &amp; Repair Proof</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select id="cmpPhotoTag" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
+                <option value="BEFORE">Before Work</option>
+                <option value="AFTER">After Repair</option>
+                <option value="SERIAL_PLATE">Serial Plate</option>
+                <option value="CHALLAN">Courier / Challan</option>
+                <option value="OTHER">Other</option>
+              </select>
+              <label class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold cursor-pointer">
+                + Upload / Camera
+                <input id="cmpPhotoInput" type="file" accept="image/*" capture="environment" onchange="uploadTicketPhoto(event)" class="visually-hidden" />
+              </label>
+            </div>
+          </div>
+          <div id="cmpAttachmentsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
         </div>
 
         <!-- Digital Signature Canvas + Merge Duplicate -->
@@ -1161,6 +1291,34 @@
           </div>
           <button type="button" onclick="downloadWorkspaceBackup()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Download JSON Backup</button>
         </div>
+        <form onsubmit="submitWorkspaceSettings(event)" class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
+          <div class="text-xs font-bold text-slate-900">Company Branding &amp; Print Header (Live Workspaces)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="wsSetCompany" class="block text-[11px] font-medium text-slate-600 mb-1">Company Name</label>
+              <input id="wsSetCompany" type="text" placeholder="Angel Infotech Pvt Ltd" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+            </div>
+            <div>
+              <label for="wsSetGstin" class="block text-[11px] font-medium text-slate-600 mb-1">Company GSTIN</label>
+              <input id="wsSetGstin" type="text" maxlength="15" placeholder="24AABCA1234F1Z5" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs num uppercase" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="wsSetPhone" class="block text-[11px] font-medium text-slate-600 mb-1">Support Phone</label>
+              <input id="wsSetPhone" type="tel" placeholder="+91 98250 11220" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs num" />
+            </div>
+            <div>
+              <label for="wsSetUpi" class="block text-[11px] font-medium text-slate-600 mb-1">Business UPI VPA (Customer Pay)</label>
+              <input id="wsSetUpi" type="text" placeholder="yourbiz@icici" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs num" />
+            </div>
+          </div>
+          <div>
+            <label for="wsSetAddr" class="block text-[11px] font-medium text-slate-600 mb-1">Office Address</label>
+            <input id="wsSetAddr" type="text" placeholder="Ring Road Textile Market, Surat" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+          </div>
+          <button type="submit" class="w-full py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Save Company Branding</button>
+        </form>
       </div>
 
       <form id="wsRegForm" hidden onsubmit="submitWorkspaceRegister(event)" class="space-y-3">
@@ -1499,12 +1657,19 @@
       try {
         return await AlgoriseShell.apiFetch(path, opts);
       } catch (err) {
-        if (err && (err.name === "AbortError" || /502|503|504/.test(String(err.message || "")))) {
-          setSyncPill("Waking live server...", "warn");
+        const msg = String((err && err.message) || "");
+        const transient = (err && err.name === "AbortError") || /502|503|504|Failed to fetch|NetworkError|Load failed|ERR_CONNECTION/i.test(msg);
+        if (transient && navigator.onLine) {
+          setSyncPill("Reconnecting live server...", "warn");
+          await new Promise((r) => setTimeout(r, 1400));
           return await AlgoriseShell.apiFetch(path, opts);
         }
         throw err;
       }
+    }
+
+    function isTechnicianSession() {
+      return String((_session && _session.role) || "").toUpperCase() === "TECHNICIAN";
     }
 
     function showToast(msg, tone) {
@@ -1579,7 +1744,7 @@
 
     function switchCrmView(view) {
       _activeView = view;
-      ["home", "complaints", "gps", "pipeline"].forEach((v) => {
+      ["home", "complaints", "customers", "gps", "pipeline"].forEach((v) => {
         const panel = document.getElementById(`viewPanel-${v}`);
         const tab = document.getElementById(`crmTab-${v}`);
         const active = v === view;
@@ -1594,8 +1759,12 @@
       if (view === "gps") {
         setTimeout(() => {
           renderMapTelemetry(_overview.reps || [], _overview.recent_pings || []);
+          loadRepTaDaSummary();
           if (_map) _map.invalidateSize();
         }, 100);
+      }
+      if (view === "customers") {
+        loadUnifiedCustomers();
       }
       if (view === "complaints") {
         renderComplaintsTable();
@@ -1656,6 +1825,18 @@
         } else {
           amcPill.hidden = true;
         }
+      }
+
+      const isTech = isTechnicianSession();
+      const pipeTab = document.getElementById("crmTab-pipeline");
+      const custTab = document.getElementById("crmTab-customers");
+      if (pipeTab) pipeTab.hidden = isTech;
+      if (custTab) custTab.hidden = isTech;
+
+      const onbCard = document.getElementById("liveOnboardingCard");
+      if (onbCard) {
+        const needsSetup = !isDemo && !isTech && ((_overview.reps || []).length === 0 || (_overview.complaints || []).length === 0);
+        onbCard.hidden = !needsSetup;
       }
     }
 
@@ -2237,6 +2418,144 @@
       });
     }
 
+    let _activeAttachments = [];
+
+    function renderTicketAttachments() {
+      const grid = document.getElementById("cmpAttachmentsGrid");
+      if (!grid) return;
+      if (!_activeAttachments.length) {
+        grid.innerHTML = `<div class="col-span-full text-[11px] text-slate-500">No photos attached yet. Capture Before/After or Serial Plate proof above.</div>`;
+        return;
+      }
+      const canDel = !isTechnicianSession();
+      grid.innerHTML = _activeAttachments.map((att) => `
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1">
+          <img src="${att.data_url}" alt="${AlgoriseShell.esc(att.tag)}" class="w-full h-20 object-cover rounded" />
+          <div class="flex items-center justify-between gap-1 text-[10px]">
+            <span class="font-bold text-slate-800">${AlgoriseShell.esc(att.tag)}</span>
+            ${canDel ? `<button type="button" onclick="deleteTicketAttachment('${AlgoriseShell.esc(att.attachment_id)}')" class="text-rose-700 font-bold">Del</button>` : ""}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function compressImageToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read photo file"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Invalid image format"));
+          img.onload = () => {
+            const maxDim = 1024;
+            let w = img.width || 800;
+            let h = img.height || 600;
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            const cv = document.createElement("canvas");
+            cv.width = w;
+            cv.height = h;
+            cv.getContext("2d").drawImage(img, 0, 0, w, h);
+            resolve(cv.toDataURL("image/jpeg", 0.78));
+          };
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function uploadTicketPhoto(e) {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      const editId = document.getElementById("cmpEditId").value;
+      if (!file || !editId) return;
+      try {
+        showToast("Compressing & uploading photo...", "warn");
+        const dataUrl = await compressImageToDataUrl(file);
+        const tag = document.getElementById("cmpPhotoTag").value || "BEFORE";
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/attachments`, {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            tag,
+            filename: file.name || "site_photo.jpg",
+            data_url: dataUrl,
+            actor_name: _session.operatorName || "Field Technician",
+          }),
+        });
+        _activeAttachments.unshift(res.attachment);
+        renderTicketAttachments();
+        showToast(`${tag} photo uploaded`, "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function deleteTicketAttachment(attId) {
+      const editId = document.getElementById("cmpEditId").value;
+      if (!editId) return;
+      try {
+        await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/attachments/${encodeURIComponent(attId)}?workspace_id=${encodeURIComponent(wsId())}`, { method: "DELETE" });
+        _activeAttachments = _activeAttachments.filter((a) => a.attachment_id !== attId);
+        renderTicketAttachments();
+        showToast("Photo removed", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function rotateCustomerTrackLink() {
+      const editId = document.getElementById("cmpEditId").value;
+      if (!editId) return;
+      try {
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/rotate-tracking-token?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
+        const c = (_overview.complaints || []).find((x) => x.complaint_id === editId);
+        if (c) c.tracking_token = res.tracking_token;
+        await copyCustomerTrackLink();
+        showToast("Previous tracking link revoked; new link copied!", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function deductTicketStock() {
+      const editId = document.getElementById("cmpEditId").value;
+      if (!editId) return;
+      try {
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/deduct-stock?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
+        document.getElementById("cmpStockBadge").textContent = `Stock Synced (${(res.deducted || []).length} deducted)`;
+        document.getElementById("cmpStockBtn").disabled = true;
+        showToast(`Godown outward sync: ${(res.deducted || []).length} deducted, ${(res.skipped || []).length} skipped`, "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    function checkRepScheduleConflict() {
+      const box = document.getElementById("cmpScheduleClashWarn");
+      if (!box) return;
+      const rep = document.getElementById("cmpRep").value;
+      const sched = (document.getElementById("cmpSched").value || "").trim().toLowerCase();
+      const editId = document.getElementById("cmpEditId").value;
+      if (!rep || !sched || sched.length < 4) { box.hidden = true; return; }
+      const clash = (_overview.complaints || []).find((c) =>
+        c.complaint_id !== editId &&
+        c.status !== "RESOLVED" &&
+        c.status !== "CANCELED" &&
+        c.assigned_rep_code === rep &&
+        String(c.scheduled_at || "").trim().toLowerCase() === sched
+      );
+      if (clash) {
+        box.hidden = false;
+        box.textContent = `Schedule conflict: ${rep} already has ${clash.ticket_no} (${clash.customer_name}) scheduled at "${clash.scheduled_at}".`;
+      } else {
+        box.hidden = true;
+      }
+    }
+
     async function triggerTicketVisitEvent(action) {
       const editId = document.getElementById("cmpEditId").value;
       if (!editId) return;
@@ -2252,6 +2571,11 @@
         signature_data: readSignatureDataIfDirty(),
         closure_otp: document.getElementById("cmpClosureOtpInput").value.trim(),
         resolution_notes: document.getElementById("cmpNotes").value.trim(),
+        payment_status: document.getElementById("cmpPayStatus").value,
+        payment_mode: document.getElementById("cmpPayMode").value,
+        paid_amount_inr: Number(document.getElementById("cmpPaidAmt").value || 0),
+        payment_ref: document.getElementById("cmpPayRef").value.trim(),
+        deduct_stock: action === "COMPLETE",
         actor_name: _session.operatorName || "Field Technician",
       };
       try {
@@ -2277,6 +2601,8 @@
           method: "POST",
           body: JSON.stringify({
             workspace_id: wsId(),
+            party_gstin: document.getElementById("cmpCustGstin").value.trim().toUpperCase(),
+            party_state_code: document.getElementById("cmpCustState").value.trim() || "24",
             actor_name: _session.operatorName || "Desk Operator",
           }),
         });
@@ -2343,15 +2669,20 @@
 
       if (!complaintId) {
         _activeEditItems = [];
+        _activeAttachments = [];
         document.getElementById("cmpEditId").value = "";
         document.getElementById("cmpModalTitle").textContent = "Log New Service Complaint";
         document.getElementById("cmpModalSub").textContent = "Assign status across all 14 operational categories & track SLA.";
         document.getElementById("complaintForm").reset();
         document.getElementById("cmpCustCity").value = "Surat";
+        document.getElementById("cmpCustState").value = "24";
+        document.getElementById("cmpPayStatus").value = "UNPAID";
+        document.getElementById("cmpPaidAmt").value = "0";
         document.getElementById("cmpStatus").value = (_selectedStatus && _selectedStatus !== "ALL_COMPLAINS") ? _selectedStatus : "VISIT";
         document.getElementById("cmpPrio").value = "NORMAL";
         document.getElementById("cmpQuoteAmt").value = "0";
         document.getElementById("cmpRootCause").value = "";
+        document.getElementById("cmpScheduleClashWarn").hidden = true;
         loadSignatureImage("");
         histWrap.hidden = true;
         toolsWrap.hidden = true;
@@ -2364,6 +2695,7 @@
 
       const c = (_overview.complaints || []).find((x) => x.complaint_id === complaintId);
       if (!c) return;
+      _activeAttachments = [];
       document.getElementById("cmpEditId").value = c.complaint_id;
       document.getElementById("cmpModalTitle").textContent = `Manage Ticket ${c.ticket_no}`;
       document.getElementById("cmpModalSub").textContent = `Created ${String(c.created_at || "").slice(0, 10)} · Last updated ${String(c.updated_at || "").slice(0, 16).replace("T", " ")}`;
@@ -2371,6 +2703,12 @@
       document.getElementById("cmpCustPhone").value = c.customer_phone || "";
       document.getElementById("cmpCustAddr").value = c.customer_address || "";
       document.getElementById("cmpCustCity").value = c.city || "";
+      document.getElementById("cmpCustGstin").value = c.customer_gstin || "";
+      document.getElementById("cmpCustState").value = c.customer_state_code || "24";
+      document.getElementById("cmpPayStatus").value = c.payment_status || "UNPAID";
+      document.getElementById("cmpPayMode").value = c.payment_mode || "";
+      document.getElementById("cmpPaidAmt").value = Number(c.paid_amount_inr || 0);
+      document.getElementById("cmpPayRef").value = c.payment_ref || "";
       document.getElementById("cmpProdName").value = c.product_name || "";
       document.getElementById("cmpSerialNo").value = c.serial_no || "";
       document.getElementById("cmpRootCause").value = c.root_cause || "";
@@ -2385,8 +2723,12 @@
       document.getElementById("cmpClosureOtpInput").value = "";
       document.getElementById("cmpMergeTargetId").value = "";
       document.getElementById("cmpOtpBadge").textContent = c.closure_otp ? `Closure OTP active: ${c.closure_otp}` : "";
+      document.getElementById("cmpStockBadge").textContent = Number(c.stock_deducted || 0) === 1 ? "Godown Stock Synced" : "";
+      document.getElementById("cmpStockBtn").disabled = Number(c.stock_deducted || 0) === 1;
       document.getElementById("cmpBooksBadge").textContent = c.books_voucher_no ? `BooksOS Invoice: ${c.books_voucher_no}` : "";
-      document.getElementById("cmpBooksBtn").disabled = Boolean(c.books_voucher_id);
+      document.getElementById("cmpBooksBtn").disabled = Boolean(c.books_voucher_id) || isTechnicianSession();
+      document.getElementById("cmpBooksBtn").hidden = isTechnicianSession();
+      document.getElementById("cmpRotateTokBtn").hidden = isTechnicianSession();
       document.getElementById("cmpCsatPreview").textContent = c.csat_score
         ? `Customer Rating: ${c.csat_score}/5 ★ ${c.csat_comment ? "— " + c.csat_comment : ""}`
         : (c.quote_approved_at ? `Quote approved by ${c.quote_approved_by || "Customer"}` : "No customer rating submitted yet.");
@@ -2394,18 +2736,21 @@
       const mapUrl = googleMapsHref(c);
       if (mapUrl) { navLink.href = mapUrl; navLink.hidden = false; } else { navLink.hidden = true; }
       loadSignatureImage(c.signature_data || "");
+      checkRepScheduleConflict();
       printBtn.hidden = false;
-      archBtn.hidden = false;
+      archBtn.hidden = isTechnicianSession();
       toolsWrap.hidden = false;
       histWrap.hidden = false;
       const hList = document.getElementById("cmpHistoryList");
-      hList.innerHTML = `<div class="text-slate-500">Loading history &amp; line items...</div>`;
+      hList.innerHTML = `<div class="text-slate-500">Loading history, photos &amp; line items...</div>`;
       openDialog("complaintModal", triggerEl);
 
       try {
         const res = await crmFetch(`/field/complaints/${encodeURIComponent(c.complaint_id)}?workspace_id=${encodeURIComponent(wsId())}`);
         _activeEditItems = res.items || [];
+        _activeAttachments = res.attachments || [];
         renderComplaintItemsList();
+        renderTicketAttachments();
         const events = res.history || [];
         hList.innerHTML = events.length
           ? events.map((ev) => `
@@ -2419,7 +2764,9 @@
           : `<div class="text-slate-500">No history events yet.</div>`;
       } catch (err) {
         _activeEditItems = [];
+        _activeAttachments = [];
         renderComplaintItemsList();
+        renderTicketAttachments();
         hList.innerHTML = `<div class="text-slate-500">Details unavailable offline (${AlgoriseShell.esc(err.message)}).</div>`;
       }
     }
@@ -2428,6 +2775,7 @@
       const editId = document.getElementById("cmpEditId").value;
       const c = (_overview.complaints || []).find((x) => x.complaint_id === editId);
       if (!c) return;
+      const ws = _overview.workspace || {};
       const area = document.getElementById("printJobSheetArea");
       const meta = TILE_BY_KEY[c.status] || { label: c.status };
       const itemsHtml = _activeEditItems.length
@@ -2443,22 +2791,23 @@
         <div style="max-width:720px;margin:0 auto;border:2px solid #0F172A;padding:24px;font-family:Inter,sans-serif;">
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid #CBD5E1;padding-bottom:12px;margin-bottom:16px;">
             <div>
-              <h1 style="margin:0;font-size:20px;">${AlgoriseShell.esc((_overview.workspace && _overview.workspace.company_name) || "Algorise FieldCRM")}</h1>
-              <div style="font-size:12px;color:#475569;">Service &amp; Complaint Job Sheet</div>
+              <h1 style="margin:0;font-size:20px;">${AlgoriseShell.esc(ws.company_name || "Algorise FieldCRM")}</h1>
+              <div style="font-size:12px;color:#475569;">${AlgoriseShell.esc(ws.company_address || "Service & Complaint Job Sheet")}${ws.company_gstin ? ` · GSTIN: ${AlgoriseShell.esc(ws.company_gstin)}` : ""}${ws.company_phone ? ` · Ph: ${AlgoriseShell.esc(ws.company_phone)}` : ""}</div>
             </div>
             <div style="text-align:right;">
               <div style="font-size:18px;font-weight:800;">${AlgoriseShell.esc(c.ticket_no)}</div>
               <div style="font-size:12px;">Status: <strong>${AlgoriseShell.esc(meta.label)}</strong></div>
+              ${c.books_voucher_no ? `<div style="font-size:11px;">Inv: ${AlgoriseShell.esc(c.books_voucher_no)}</div>` : ""}
             </div>
           </div>
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr><td style="padding:6px 0;font-weight:600;width:160px;">Customer:</td><td>${AlgoriseShell.esc(c.customer_name)} (${AlgoriseShell.esc(c.customer_phone)})</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;width:160px;">Customer:</td><td>${AlgoriseShell.esc(c.customer_name)} (${AlgoriseShell.esc(c.customer_phone)})${c.customer_gstin ? ` · GSTIN: ${AlgoriseShell.esc(c.customer_gstin)}` : ""}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Address:</td><td>${AlgoriseShell.esc([c.customer_address, c.city].filter(Boolean).join(", "))}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Product / Serial:</td><td>${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `/ ${AlgoriseShell.esc(c.serial_no)}` : ""}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Complaint:</td><td>${AlgoriseShell.esc(c.issue_summary)}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Root Cause:</td><td>${AlgoriseShell.esc(c.root_cause || "—")}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Engineer:</td><td>${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Quotation / Ref:</td><td>${AlgoriseShell.fmtINR(c.quotation_amount_inr || 0)} ${c.vendor_or_courier ? `(${AlgoriseShell.esc(c.vendor_or_courier)})` : ""}</td></tr>
+            <tr><td style="padding:6px 0;font-weight:600;">Quotation / Payment:</td><td>${AlgoriseShell.fmtINR(c.quotation_amount_inr || 0)} · ${AlgoriseShell.esc(c.payment_status || "UNPAID")}${Number(c.paid_amount_inr || 0) > 0 ? ` (Paid ${AlgoriseShell.fmtINR(c.paid_amount_inr)} ${AlgoriseShell.esc(c.payment_mode || "")})` : ""}</td></tr>
             <tr><td style="padding:6px 0;font-weight:600;">Resolution Notes:</td><td>${AlgoriseShell.esc(c.resolution_notes || "—")}</td></tr>
           </table>
           ${itemsHtml}
@@ -2554,6 +2903,12 @@
         quotation_amount_inr: Number(document.getElementById("cmpQuoteAmt").value || 0),
         vendor_or_courier: document.getElementById("cmpVendor").value.trim(),
         scheduled_at: document.getElementById("cmpSched").value.trim(),
+        customer_gstin: document.getElementById("cmpCustGstin").value.trim().toUpperCase(),
+        customer_state_code: document.getElementById("cmpCustState").value.trim() || "24",
+        payment_status: document.getElementById("cmpPayStatus").value,
+        payment_mode: document.getElementById("cmpPayMode").value,
+        paid_amount_inr: Number(document.getElementById("cmpPaidAmt").value || 0),
+        payment_ref: document.getElementById("cmpPayRef").value.trim(),
         resolution_notes: document.getElementById("cmpNotes").value.trim(),
         actor_name: _session.operatorName || "Desk Operator",
       };
@@ -2872,22 +3227,25 @@
       document.getElementById("kpiCrmWon").textContent = AlgoriseShell.fmtINR(k.won_value_inr ?? 0);
 
       const reps = _overview.reps || [];
+      const isTech = isTechnicianSession();
       document.getElementById("repsTableBody").innerHTML = reps.length
         ? reps.map((r) => {
             const nextDuty = r.duty_status === "ON_DUTY" ? "OFF_DUTY" : "ON_DUTY";
+            const canToggle = !isTech || (_session.repCode && _session.repCode === r.rep_code);
             return `
             <tr>
               <td class="font-medium text-slate-900">${AlgoriseShell.esc(r.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(r.rep_code)})</span>${r.phone ? `<div class="num text-[10px] text-slate-500">${AlgoriseShell.esc(r.phone)}</div>` : ""}</td>
               <td class="text-slate-600">${AlgoriseShell.esc(r.territory)}</td>
               <td>
-                <button type="button" onclick="toggleRepDuty('${AlgoriseShell.esc(r.rep_code)}', '${nextDuty}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</button>
+                <button type="button" ${canToggle ? `onclick="toggleRepDuty('${AlgoriseShell.esc(r.rep_code)}', '${nextDuty}')"` : "disabled"} class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</button>
               </td>
               <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(r.last_label || "—")}</td>
               <td>
+                ${isTech ? `<span class="text-[10px] text-slate-400">Managed by Owner</span>` : `
                 <div class="flex flex-wrap gap-1">
                   <button type="button" onclick="openRepModal(this, '${AlgoriseShell.esc(r.rep_code)}')" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-semibold">Edit</button>
                   <button type="button" onclick="deleteFieldRep('${AlgoriseShell.esc(r.rep_code)}')" class="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button>
-                </div>
+                </div>`}
               </td>
             </tr>`;
           }).join("")
@@ -2961,7 +3319,70 @@
 
       if (_activeView === "gps") {
         renderMapTelemetry(reps, pings);
+        loadRepTaDaSummary();
       }
+      if (_activeView === "customers") {
+        loadUnifiedCustomers();
+      }
+    }
+
+    async function loadUnifiedCustomers() {
+      const tbody = document.getElementById("customersDirectoryBody");
+      if (!tbody) return;
+      const q = (document.getElementById("custSearchInput") && document.getElementById("custSearchInput").value.trim()) || "";
+      try {
+        const res = await crmFetch(`/field/customers?workspace_id=${encodeURIComponent(wsId())}&q=${encodeURIComponent(q)}`);
+        const list = res.customers || [];
+        if (!list.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-slate-500">No customers matched.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = list.map((c) => `
+          <tr>
+            <th scope="row" class="font-bold text-slate-900">${AlgoriseShell.esc(c.customer_name)}${c.customer_gstin ? `<div class="num text-[10px] text-blue-700">GSTIN: ${AlgoriseShell.esc(c.customer_gstin)}</div>` : ""}</th>
+            <td data-label="Contact & City"><div class="num text-slate-800">${AlgoriseShell.esc(c.customer_phone || "—")}</div><div class="text-[11px] text-slate-500">${AlgoriseShell.esc(c.city || c.customer_address || "")}</div></td>
+            <td data-label="Tickets" class="num font-semibold">${c.open_tickets} open / ${c.total_tickets} total</td>
+            <td data-label="AMCs" class="num">${c.assets_count}</td>
+            <td data-label="Balance" class="text-right num">
+              <div class="font-bold text-slate-900">${AlgoriseShell.fmtINR(c.billed_inr)}</div>
+              <div class="text-[10px] ${Number(c.unpaid_inr) > 0 ? "text-rose-700 font-bold" : "text-emerald-700"}">Paid: ${AlgoriseShell.fmtINR(c.paid_inr)} · Due: ${AlgoriseShell.fmtINR(c.unpaid_inr)}</div>
+            </td>
+            <td data-label="Action">
+              <button type="button" onclick="filterCustomerTickets('${AlgoriseShell.esc(c.customer_name)}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">View Tickets</button>
+            </td>
+          </tr>`).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-rose-700">${AlgoriseShell.esc(err.message)}</td></tr>`;
+      }
+    }
+
+    function filterCustomerTickets(name) {
+      _selectedStatus = "ALL_COMPLAINS";
+      const s = document.getElementById("cmpSearchInput");
+      if (s) s.value = name || "";
+      switchCrmView("complaints");
+    }
+
+    async function loadRepTaDaSummary() {
+      const tbody = document.getElementById("repTaDaBody");
+      if (!tbody) return;
+      try {
+        const res = await crmFetch(`/field/reps/ta-da-summary?workspace_id=${encodeURIComponent(wsId())}`);
+        const rows = res.rep_ta_da || [];
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-xs text-slate-500">No engineers recorded yet.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map((r) => `
+          <tr>
+            <th scope="row" class="font-semibold text-slate-900">${AlgoriseShell.esc(r.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(r.rep_code)})</span></th>
+            <td data-label="Territory" class="text-slate-600">${AlgoriseShell.esc(r.territory)}</td>
+            <td data-label="Duty"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(r.duty_status)}</span></td>
+            <td data-label="Pings" class="text-right num">${r.ping_count}${r.spoof_count ? ` <span class="text-rose-700">(${r.spoof_count}!)</span>` : ""}</td>
+            <td data-label="Verified KM" class="text-right num">${Number(r.verified_km || 0).toFixed(2)} km</td>
+            <td data-label="TA/DA Payable" class="text-right num font-bold text-slate-900">${AlgoriseShell.fmtINR(r.ta_da_inr)}</td>
+          </tr>`).join("");
+      } catch (_) {}
     }
 
     async function submitFieldPing(e) {
@@ -3150,7 +3571,21 @@
     // ==================== WORKSPACE AUTH (GO LIVE / LOGOUT) ====================
     function openWorkspaceModal(triggerEl) {
       document.getElementById("wsAuthMsg").hidden = true;
-      switchAuthTab(wsId().startsWith("demo_") ? "login" : "manage");
+      const manageBtn = document.getElementById("authTabManage");
+      if (manageBtn) manageBtn.hidden = isTechnicianSession();
+      const ws = _overview.workspace || {};
+      const mapFields = {
+        wsSetCompany: ws.company_name || _session.companyName || "",
+        wsSetGstin: ws.company_gstin || "",
+        wsSetPhone: ws.company_phone || "",
+        wsSetUpi: ws.company_upi_vpa || "",
+        wsSetAddr: ws.company_address || "",
+      };
+      Object.keys(mapFields).forEach((fid) => {
+        const el = document.getElementById(fid);
+        if (el) el.value = mapFields[fid];
+      });
+      switchAuthTab(wsId().startsWith("demo_") || isTechnicianSession() ? "login" : "manage");
       openDialog("workspaceModal", triggerEl);
     }
 
@@ -3224,6 +3659,33 @@
         document.getElementById("wsNewPin").value = "";
         closeDialog("workspaceModal");
         showToast("Workspace PIN updated successfully!", "ok");
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.hidden = false;
+      }
+    }
+
+    async function submitWorkspaceSettings(e) {
+      e.preventDefault();
+      const msg = document.getElementById("wsAuthMsg");
+      msg.hidden = true;
+      try {
+        const res = await crmFetch("/field/workspace/settings", {
+          method: "PATCH",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            company_name: document.getElementById("wsSetCompany").value.trim() || null,
+            company_gstin: document.getElementById("wsSetGstin").value.trim().toUpperCase(),
+            company_phone: document.getElementById("wsSetPhone").value.trim(),
+            company_upi_vpa: document.getElementById("wsSetUpi").value.trim(),
+            company_address: document.getElementById("wsSetAddr").value.trim(),
+          }),
+        });
+        _session.companyName = res.workspace.company_name;
+        saveSession(_session);
+        closeDialog("workspaceModal");
+        showToast("Saved company branding & UPI details!", "ok");
+        await syncFieldWorkspace(false);
       } catch (err) {
         msg.textContent = err.message;
         msg.hidden = false;
@@ -3501,17 +3963,40 @@
                </table>
              </div>`
           : "";
+        const payBadge = data.payment_status && data.payment_status !== "UNPAID"
+          ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">${AlgoriseShell.esc(data.payment_status)} (${AlgoriseShell.fmtINR(data.paid_amount_inr || 0)})</span>`
+          : "";
+        const dueAmt = Math.max(0, qNum - Number(data.paid_amount_inr || 0));
+        const upiPayHref = (data.company_upi_vpa && dueAmt > 0 && data.status !== "CANCELED")
+          ? `upi://pay?pa=${encodeURIComponent(data.company_upi_vpa)}&pn=${encodeURIComponent(data.company_name)}&tn=${encodeURIComponent(data.ticket_no)}&am=${dueAmt.toFixed(2)}&cu=INR`
+          : "";
+        const phoneVerifyInput = data.requires_phone_verification
+          ? `<div class="flex flex-wrap items-center gap-2 pt-1">
+               <label for="publicPhoneLast4" class="text-[11px] font-medium text-slate-700">Verify Mobile (${AlgoriseShell.esc(data.customer_phone_masked)}):</label>
+               <input id="publicPhoneLast4" type="text" maxlength="4" placeholder="Last 4 digits" class="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+             </div>`
+          : "";
+        const photosBlock = (data.proof_photos && data.proof_photos.length)
+          ? `<div class="space-y-1.5">
+               <div class="text-xs font-bold text-slate-900">Site &amp; Repair Photos</div>
+               <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                 ${data.proof_photos.map((ph) => `<div class="rounded-lg border border-slate-200 bg-slate-50 p-1"><img src="${ph.data_url}" alt="${AlgoriseShell.esc(ph.tag)}" class="w-full h-24 object-cover rounded" /><div class="text-[10px] font-semibold text-slate-700 mt-1">${AlgoriseShell.esc(ph.tag)}</div></div>`).join("")}
+               </div>
+             </div>`
+          : "";
         const quoteBlock = qNum > 0
           ? `<div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
                <div class="flex flex-wrap items-center justify-between gap-2">
-                 <span class="text-xs font-bold text-slate-900">Service Estimate / Payable Total</span>
+                 <span class="text-xs font-bold text-slate-900">Service Estimate / Payable Total ${payBadge}</span>
                  <span class="text-base font-extrabold text-slate-900 num">${AlgoriseShell.fmtINR(qNum)}</span>
                </div>
                ${itemsHtml}
+               ${upiPayHref ? `<a href="${upiPayHref}" class="inline-block px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-bold">Pay ${AlgoriseShell.fmtINR(dueAmt)} via UPI App</a>` : ""}
                ${data.quote_approved_at
                  ? `<div class="text-xs font-bold text-emerald-700">✓ Approved by ${AlgoriseShell.esc(data.quote_approved_by || data.customer_name)}</div>`
                  : (data.status !== "CANCELED" && data.status !== "RESOLVED"
-                    ? `<div class="flex flex-wrap gap-2">
+                    ? `${phoneVerifyInput}
+                       <div class="flex flex-wrap gap-2">
                          <button type="button" onclick="submitPublicQuote('${AlgoriseShell.esc(token)}', 'APPROVE')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve Estimate</button>
                          <button type="button" onclick="submitPublicQuote('${AlgoriseShell.esc(token)}', 'DECLINE')" class="px-4 py-2 rounded-lg border border-rose-200 bg-white text-rose-800 text-xs font-semibold">Decline</button>
                        </div>` : "")}
@@ -3552,6 +4037,7 @@
               <div class="sm:col-span-2"><span class="text-slate-500 block">Reported Issue:</span><span class="text-slate-800">${AlgoriseShell.esc(data.issue_summary)}</span></div>
             </div>
             ${quoteBlock}
+            ${photosBlock}
             ${csatBlock}
             <div class="space-y-1">
               <div class="text-xs font-bold text-slate-900">Service Progress Timeline</div>
@@ -3564,11 +4050,12 @@
     }
 
     async function submitPublicQuote(token, action) {
+      const last4 = (document.getElementById("publicPhoneLast4") && document.getElementById("publicPhoneLast4").value.trim()) || "";
       try {
         await AlgoriseShell.apiFetch(`/field/public/track/${encodeURIComponent(token)}/approve-quote`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action, phone_last4: last4 }),
         });
         showToast(action === "APPROVE" ? "Quote approved! Service team notified." : "Quote declined.", "ok");
         await loadPublicTrackingCard(token);
@@ -3599,7 +4086,7 @@
       if (trackTok) {
         const topBar = document.getElementById("crmOperatorTopBar");
         if (topBar) topBar.hidden = true;
-        ["home", "complaints", "gps", "pipeline"].forEach((v) => {
+        ["home", "complaints", "customers", "gps", "pipeline"].forEach((v) => {
           const p = document.getElementById(`viewPanel-${v}`);
           if (p) p.hidden = true;
         });
@@ -3609,6 +4096,9 @@
         if (trackBox) trackBox.hidden = false;
         loadPublicTrackingCard(trackTok);
         return;
+      }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/crm-sw.js").catch(() => {});
       }
       renderAllPanels();
       syncFieldWorkspace(false);

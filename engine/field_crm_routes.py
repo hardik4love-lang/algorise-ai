@@ -83,6 +83,9 @@ VALID_PRIORITIES = ("CRITICAL", "HIGH", "NORMAL", "LOW")
 PRIORITY_SLA_HOURS = {"CRITICAL": 4, "HIGH": 12, "NORMAL": 24, "LOW": 48}
 PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
 VALID_AMC_STATUSES = ("ACTIVE_AMC", "IN_WARRANTY", "OUT_OF_WARRANTY", "EXPIRED")
+VALID_PAYMENT_STATUSES = ("UNPAID", "PARTIAL", "PAID")
+VALID_PAYMENT_MODES = ("", "UPI", "CASH", "NEFT", "CARD", "CHEQUE")
+VALID_ATTACHMENT_TAGS = ("BEFORE", "AFTER", "SERIAL_PLATE", "CHALLAN", "OTHER")
 VALID_ROOT_CAUSES = (
     "",
     "HARDWARE_FAULT",
@@ -349,6 +352,17 @@ def _init_field_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS field_complaint_attachments (
+                attachment_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                complaint_id TEXT NOT NULL,
+                tag TEXT NOT NULL DEFAULT 'BEFORE',
+                filename TEXT DEFAULT '',
+                data_url TEXT NOT NULL,
+                uploaded_by TEXT DEFAULT 'Operator',
+                created_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS field_service_products (
                 asset_id TEXT PRIMARY KEY,
                 workspace_id TEXT NOT NULL,
@@ -374,10 +388,16 @@ def _init_field_db() -> None:
                 ON field_complaint_history(complaint_id, created_at);
             CREATE INDEX IF NOT EXISTS idx_field_items_cid
                 ON field_complaint_items(complaint_id);
+            CREATE INDEX IF NOT EXISTS idx_field_attach_cid
+                ON field_complaint_attachments(complaint_id);
             """
         )
 
         alter_statements = (
+            "ALTER TABLE field_workspaces ADD COLUMN company_gstin TEXT DEFAULT ''",
+            "ALTER TABLE field_workspaces ADD COLUMN company_address TEXT DEFAULT ''",
+            "ALTER TABLE field_workspaces ADD COLUMN company_phone TEXT DEFAULT ''",
+            "ALTER TABLE field_workspaces ADD COLUMN company_upi_vpa TEXT DEFAULT ''",
             "ALTER TABLE field_attendance_pings ADD COLUMN speed_kmh REAL NOT NULL DEFAULT 0.0",
             "ALTER TABLE field_attendance_pings ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'VERIFIED_GPS'",
             "ALTER TABLE field_reps ADD COLUMN phone TEXT DEFAULT ''",
@@ -406,6 +426,13 @@ def _init_field_db() -> None:
             "ALTER TABLE field_complaints ADD COLUMN checkin_ping_id TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN checkout_ping_id TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN merged_into_id TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN customer_gstin TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN customer_state_code TEXT DEFAULT '24'",
+            "ALTER TABLE field_complaints ADD COLUMN payment_status TEXT DEFAULT 'UNPAID'",
+            "ALTER TABLE field_complaints ADD COLUMN payment_mode TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN paid_amount_inr TEXT DEFAULT '0.00'",
+            "ALTER TABLE field_complaints ADD COLUMN payment_ref TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN stock_deducted INTEGER NOT NULL DEFAULT 0",
         )
         for col_sql in alter_statements:
             try:
@@ -489,6 +516,85 @@ async def _resolve_auth(workspace_id: str, api_key: str, write: bool = False) ->
 async def _authorize_workspace(workspace_id: str, api_key: str, write: bool = False) -> str:
     ws, _ = await _resolve_auth(workspace_id, api_key, write=write)
     return ws
+
+
+def _require_non_tech(auth: Dict[str, Any], action: str = "perform this administrative action") -> None:
+    if str(auth.get("role") or "").upper() == "TECHNICIAN":
+        raise HTTPException(status_code=403, detail=f"Technician session cannot {action}")
+
+
+def _assert_ticket_access(auth: Dict[str, Any], ticket: sqlite3.Row) -> None:
+    if str(auth.get("role") or "").upper() != "TECHNICIAN":
+        return
+    assigned = str(ticket["assigned_rep_code"] or "").strip().upper()
+    caller_rep = str(auth.get("rep_code") or "").strip().upper()
+    if assigned and caller_rep and assigned != caller_rep:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Technician {caller_rep} cannot modify ticket assigned to {assigned}",
+        )
+
+
+def _deduct_items_from_hrms_stock(
+    ws: str,
+    ticket_no: str,
+    items: List[sqlite3.Row],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Deduct SKU-linked spare parts from PeopleOS Godown inventory atomically."""
+    deducted: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+    sku_items = [it for it in items if str(it["sku"] or "").strip()]
+    if not sku_items:
+        return {"deducted": deducted, "skipped": skipped}
+    try:
+        import engine.hrms_routes as hr
+
+        hrms_db = Path(hr.HRMS_DB_PATH)
+        if not hrms_db.exists():
+            return {"deducted": deducted, "skipped": [{"sku": str(it["sku"]), "reason": "HRMS DB absent"} for it in sku_items]}
+        target_ws = "demo_process_house" if ws.startswith("demo_") else ws
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(str(hrms_db), timeout=10.0) as hconn:
+            hconn.row_factory = sqlite3.Row
+            hconn.execute("BEGIN IMMEDIATE;")
+            for it in sku_items:
+                sku = str(it["sku"] or "").strip().upper()
+                req_qty = _dec2(it["qty"])
+                stock_row = hconn.execute(
+                    "SELECT * FROM hrms_stock_items WHERE workspace_id = ? AND sku = ?",
+                    (target_ws, sku),
+                ).fetchone()
+                if not stock_row and ws.startswith("demo_"):
+                    stock_row = hconn.execute(
+                        "SELECT * FROM hrms_stock_items WHERE sku = ? LIMIT 1",
+                        (sku,),
+                    ).fetchone()
+                if not stock_row:
+                    skipped.append({"sku": sku, "reason": "SKU not in PeopleOS godown"})
+                    continue
+                cur_qty = _dec2(stock_row["current_qty"])
+                if cur_qty < req_qty:
+                    skipped.append({"sku": sku, "reason": f"Low stock ({cur_qty} < {req_qty})"})
+                    continue
+                new_qty = (cur_qty - req_qty).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+                hconn.execute(
+                    "UPDATE hrms_stock_items SET current_qty = ?, updated_at = ? WHERE item_id = ?",
+                    (str(new_qty), now, stock_row["item_id"]),
+                )
+                mv_id = f"MV-{uuid.uuid4().hex[:8].upper()}"
+                hconn.execute(
+                    """
+                    INSERT INTO hrms_stock_movements
+                    (mv_id, workspace_id, item_id, sku, item_name, mv_type, qty, party_or_dept, ref_doc, balance_after, created_at)
+                    VALUES (?, ?, ?, ?, ?, 'OUTWARD_GATEPASS', ?, 'FieldCRM Service', ?, ?, ?)
+                    """,
+                    (mv_id, stock_row["workspace_id"], stock_row["item_id"], sku, stock_row["item_name"], str(req_qty), ticket_no, str(new_qty), now),
+                )
+                deducted.append({"sku": sku, "qty": str(req_qty), "balance_after": str(new_qty), "mv_id": mv_id})
+            hconn.commit()
+    except Exception as exc:
+        logger.warning("hrms_stock_deduct_skipped", error=str(exc))
+    return {"deducted": deducted, "skipped": skipped}
 
 
 def _ensure_field_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
@@ -853,6 +959,23 @@ class FieldAdminResetPinRequest(BaseModel):
     new_pin: str = Field(..., min_length=4, max_length=16)
 
 
+class FieldWorkspaceSettingsRequest(BaseModel):
+    workspace_id: str = Field(..., min_length=2, max_length=64)
+    company_name: Optional[str] = Field(default=None, max_length=120)
+    company_gstin: Optional[str] = Field(default=None, max_length=20)
+    company_address: Optional[str] = Field(default=None, max_length=240)
+    company_phone: Optional[str] = Field(default=None, max_length=32)
+    company_upi_vpa: Optional[str] = Field(default=None, max_length=80)
+
+
+class FieldComplaintAttachmentRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    tag: str = Field("BEFORE", max_length=24)
+    filename: str = Field("photo.jpg", max_length=120)
+    data_url: str = Field(..., min_length=20, max_length=1_500_000)
+    actor_name: str = Field("Field Technician", max_length=80)
+
+
 class FieldRepCreateRequest(BaseModel):
     workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
     rep_code: str = Field(..., min_length=2, max_length=24)
@@ -942,6 +1065,12 @@ class FieldComplaintCreateRequest(BaseModel):
     customer_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     customer_lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     items: Optional[List[FieldComplaintItemPayload]] = None
+    customer_gstin: str = Field("", max_length=20)
+    customer_state_code: str = Field("24", max_length=4)
+    payment_status: str = Field("UNPAID", max_length=16)
+    payment_mode: str = Field("", max_length=16)
+    paid_amount_inr: float = Field(0.0, ge=0.0, le=100000000.0)
+    payment_ref: str = Field("", max_length=80)
     strict_duplicate_check: bool = False
     actor_name: str = Field("Desk Operator", max_length=80)
 
@@ -966,6 +1095,12 @@ class FieldComplaintUpdateRequest(BaseModel):
     signature_data: Optional[str] = Field(default=None, max_length=250000)
     customer_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     customer_lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    customer_gstin: Optional[str] = Field(default=None, max_length=20)
+    customer_state_code: Optional[str] = Field(default=None, max_length=4)
+    payment_status: Optional[str] = Field(default=None, max_length=16)
+    payment_mode: Optional[str] = Field(default=None, max_length=16)
+    paid_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
+    payment_ref: Optional[str] = Field(default=None, max_length=80)
     actor_name: str = Field("Desk Operator", max_length=80)
     history_note: Optional[str] = Field(default=None, max_length=300)
 
@@ -983,6 +1118,11 @@ class FieldComplaintVisitEventRequest(BaseModel):
     signature_data: Optional[str] = Field(default=None, max_length=250000)
     closure_otp: str = Field("", max_length=12)
     resolution_notes: Optional[str] = Field(default=None, max_length=400)
+    payment_status: Optional[str] = Field(default=None, max_length=16)
+    payment_mode: Optional[str] = Field(default=None, max_length=16)
+    paid_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
+    payment_ref: Optional[str] = Field(default=None, max_length=80)
+    deduct_stock: bool = False
     actor_name: str = Field("Field Technician", max_length=80)
 
 
@@ -998,18 +1138,21 @@ class FieldPushToBooksRequest(BaseModel):
     books_company_id: str = Field("", max_length=64)
     gst_rate: float = Field(18.0, ge=0.0, le=28.0)
     party_gstin: str = Field("", max_length=20)
+    party_state_code: str = Field("", max_length=4)
     actor_name: str = Field("Desk Operator", max_length=80)
 
 
 class FieldPublicQuoteApprovalRequest(BaseModel):
     action: str = Field("APPROVE", max_length=16)  # APPROVE | DECLINE
     customer_name: str = Field("", max_length=120)
+    phone_last4: str = Field("", max_length=8)
     note: str = Field("", max_length=300)
 
 
 class FieldPublicCsatRequest(BaseModel):
     rating: int = Field(..., ge=1, le=5)
     comment: str = Field("", max_length=400)
+    phone_last4: str = Field("", max_length=8)
 
 
 class FieldServiceProductCreateRequest(BaseModel):
@@ -1291,16 +1434,55 @@ async def admin_reset_field_workspace_pin(
     return {"reset": True, "workspace_id": ws}
 
 
+@router.patch("/workspace/settings")
+async def update_workspace_settings(
+    req: FieldWorkspaceSettingsRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "modify company branding and settings")
+    if ws.startswith("demo_"):
+        raise HTTPException(status_code=400, detail="Register a live workspace to save custom company branding")
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM field_workspaces WHERE workspace_id = ?", (ws,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        conn.execute(
+            """
+            UPDATE field_workspaces
+            SET company_name=?, company_gstin=?, company_address=?, company_phone=?, company_upi_vpa=?, updated_at=?
+            WHERE workspace_id=?
+            """,
+            (
+                req.company_name.strip() if req.company_name is not None else row["company_name"],
+                req.company_gstin.strip().upper() if req.company_gstin is not None else (row["company_gstin"] or ""),
+                req.company_address.strip() if req.company_address is not None else (row["company_address"] or ""),
+                req.company_phone.strip() if req.company_phone is not None else (row["company_phone"] or ""),
+                req.company_upi_vpa.strip() if req.company_upi_vpa is not None else (row["company_upi_vpa"] or ""),
+                now,
+                ws,
+            ),
+        )
+        conn.commit()
+        updated = conn.execute(
+            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+    return {"updated": True, "workspace": dict(updated)}
+
+
 @router.get("/workspace/backup")
 async def export_workspace_backup(
     workspace_id: str = Query("demo_field_team", max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
+    _require_non_tech(auth, "export full workspace backup data")
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         ws_row = conn.execute(
-            "SELECT workspace_id, company_name, operator_name, created_at, updated_at FROM field_workspaces WHERE workspace_id = ?",
+            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa, created_at, updated_at FROM field_workspaces WHERE workspace_id = ?",
             (ws,),
         ).fetchone()
         reps = [
@@ -1316,6 +1498,9 @@ async def export_workspace_backup(
         history = [
             dict(r) for r in conn.execute("SELECT * FROM field_complaint_history WHERE workspace_id = ?", (ws,)).fetchall()
         ]
+        attachments = [
+            dict(r) for r in conn.execute("SELECT * FROM field_complaint_attachments WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
         products = [
             dict(r) for r in conn.execute("SELECT * FROM field_service_products WHERE workspace_id = ?", (ws,)).fetchall()
         ]
@@ -1326,7 +1511,7 @@ async def export_workspace_backup(
             dict(r) for r in conn.execute("SELECT * FROM field_attendance_pings WHERE workspace_id = ?", (ws,)).fetchall()
         ]
     return {
-        "schema_version": "field_crm_backup_v2",
+        "schema_version": "field_crm_backup_v3",
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "workspace_id": ws,
         "workspace": dict(ws_row) if ws_row else {"workspace_id": ws, "company_name": ws},
@@ -1334,6 +1519,7 @@ async def export_workspace_backup(
         "complaints": complaints,
         "complaint_items": items,
         "complaint_history": history,
+        "complaint_attachments": attachments,
         "service_products": products,
         "leads": leads,
         "attendance_pings": pings,
@@ -1354,7 +1540,7 @@ async def get_field_overview(
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         ws_row = conn.execute(
-            "SELECT workspace_id, company_name, operator_name FROM field_workspaces WHERE workspace_id = ?",
+            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
             (ws,),
         ).fetchone()
         reps = [
@@ -1551,6 +1737,153 @@ async def list_parts_catalog(
     return {"workspace_id": ws, "parts": parts}
 
 
+@router.get("/customers")
+async def list_unified_customers(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    q: str = Query("", max_length=100),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Unified Customer 360 directory aggregating complaints, assets, billed/paid totals, and GSTIN."""
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        cmps = conn.execute(
+            "SELECT * FROM field_complaints WHERE workspace_id = ? AND COALESCE(archived_at, '') = '' ORDER BY updated_at DESC",
+            (ws,),
+        ).fetchall()
+        assets = conn.execute(
+            "SELECT * FROM field_service_products WHERE workspace_id = ?",
+            (ws,),
+        ).fetchall()
+
+    directory: Dict[str, Dict[str, Any]] = {}
+    for c in cmps:
+        phone_key = _normalize_phone_digits(str(c["customer_phone"] or ""))
+        name_key = str(c["customer_name"] or "").strip().lower()
+        key = f"ph:{phone_key}" if len(phone_key) >= 8 else f"nm:{name_key}"
+        entry = directory.setdefault(
+            key,
+            {
+                "customer_key": key,
+                "customer_name": c["customer_name"],
+                "customer_phone": c["customer_phone"] or "",
+                "customer_address": c["customer_address"] or "",
+                "city": c["city"] or "",
+                "customer_gstin": c["customer_gstin"] or "",
+                "total_tickets": 0,
+                "open_tickets": 0,
+                "assets_count": 0,
+                "billed_inr": Decimal("0.00"),
+                "paid_inr": Decimal("0.00"),
+                "latest_ticket_no": c["ticket_no"],
+                "latest_updated_at": c["updated_at"],
+            },
+        )
+        entry["total_tickets"] += 1
+        if c["status"] not in TERMINAL_COMPLAINT_STATUSES:
+            entry["open_tickets"] += 1
+        if not entry["customer_gstin"] and c["customer_gstin"]:
+            entry["customer_gstin"] = c["customer_gstin"]
+        entry["billed_inr"] += _dec2(c["quotation_amount_inr"])
+        entry["paid_inr"] += _dec2(c["paid_amount_inr"])
+
+    for a in assets:
+        phone_key = _normalize_phone_digits(str(a["customer_phone"] or ""))
+        name_key = str(a["customer_name"] or "").strip().lower()
+        key = f"ph:{phone_key}" if len(phone_key) >= 8 else f"nm:{name_key}"
+        if key not in directory:
+            for k, v in directory.items():
+                if v["customer_name"].strip().lower() == name_key:
+                    key = k
+                    break
+        entry = directory.setdefault(
+            key,
+            {
+                "customer_key": key,
+                "customer_name": a["customer_name"],
+                "customer_phone": a["customer_phone"] or "",
+                "customer_address": a["site_address"] or "",
+                "city": "",
+                "customer_gstin": "",
+                "total_tickets": 0,
+                "open_tickets": 0,
+                "assets_count": 0,
+                "billed_inr": Decimal("0.00"),
+                "paid_inr": Decimal("0.00"),
+                "latest_ticket_no": "",
+                "latest_updated_at": a["updated_at"],
+            },
+        )
+        entry["assets_count"] += 1
+
+    search = q.strip().lower()
+    out: List[Dict[str, Any]] = []
+    for entry in directory.values():
+        if search:
+            hay = f"{entry['customer_name']} {entry['customer_phone']} {entry['city']} {entry['customer_gstin']}".lower()
+            if search not in hay:
+                continue
+        billed = entry["billed_inr"].quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        paid = entry["paid_inr"].quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        unpaid = max(Decimal("0.00"), billed - paid).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        out.append(
+            {
+                **{k: v for k, v in entry.items() if k not in ("billed_inr", "paid_inr")},
+                "billed_inr": str(billed),
+                "paid_inr": str(paid),
+                "unpaid_inr": str(unpaid),
+            }
+        )
+    out.sort(key=lambda x: str(x.get("latest_updated_at") or ""), reverse=True)
+    return {"workspace_id": ws, "customers": out}
+
+
+@router.get("/reps/ta-da-summary")
+async def get_reps_ta_da_summary(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Per-technician travel distance and verified INR 8.50/km TA/DA reimbursement summary."""
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        reps = conn.execute("SELECT rep_code, full_name, territory, duty_status FROM field_reps WHERE workspace_id = ? ORDER BY rep_code ASC", (ws,)).fetchall()
+        pings = conn.execute(
+            """
+            SELECT rep_code,
+                   COUNT(*) AS ping_count,
+                   COALESCE(SUM(distance_from_prev_km), 0.0) AS total_km,
+                   COALESCE(SUM(CASE WHEN COALESCE(verification_status, 'VERIFIED_GPS') = 'VERIFIED_GPS' THEN distance_from_prev_km ELSE 0.0 END), 0.0) AS verified_km,
+                   COALESCE(SUM(CASE WHEN verification_status = 'IMPOSSIBLE_SPEED_SPOOF' THEN 1 ELSE 0 END), 0) AS spoof_count
+            FROM field_attendance_pings
+            WHERE workspace_id = ?
+            GROUP BY rep_code
+            """,
+            (ws,),
+        ).fetchall()
+    by_code = {str(p["rep_code"]).upper(): dict(p) for p in pings}
+    summary = []
+    for r in reps:
+        code = str(r["rep_code"]).upper()
+        st = by_code.get(code, {})
+        v_km = round(float(st.get("verified_km") or 0.0), 2)
+        allowance = (Decimal(str(v_km)) * TA_DA_RATE_INR_PER_KM).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        summary.append(
+            {
+                "rep_code": code,
+                "full_name": r["full_name"],
+                "territory": r["territory"],
+                "duty_status": r["duty_status"],
+                "ping_count": int(st.get("ping_count") or 0),
+                "total_km": round(float(st.get("total_km") or 0.0), 2),
+                "verified_km": v_km,
+                "spoof_count": int(st.get("spoof_count") or 0),
+                "ta_da_inr": str(allowance),
+            }
+        )
+    return {"workspace_id": ws, "rate_per_km_inr": str(TA_DA_RATE_INR_PER_KM), "rep_ta_da": summary}
+
+
 # ---------------------------------------------------------------------------
 # Service & Complaint Endpoints (14 Operational Statuses + Master Ledger)
 # ---------------------------------------------------------------------------
@@ -1732,7 +2065,14 @@ async def get_field_complaint_detail(
                 (cid, ws),
             ).fetchall()
         ]
-    return {"workspace_id": ws, "complaint": dict(row), "items": items, "history": history}
+        attachments = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM field_complaint_attachments WHERE complaint_id = ? AND workspace_id = ? ORDER BY created_at DESC",
+                (cid, ws),
+            ).fetchall()
+        ]
+    return {"workspace_id": ws, "complaint": dict(row), "items": items, "attachments": attachments, "history": history}
 
 
 @router.post("/complaints")
@@ -1757,6 +2097,13 @@ async def create_field_complaint(
     tok = f"trk_{secrets.token_urlsafe(10)}"
     rc = req.assigned_rep_code.strip().upper()
     q_amt = str(Decimal(str(req.quotation_amount_inr)).quantize(TWOPLACES, rounding=ROUND_HALF_UP))
+    pay_st = req.payment_status.strip().upper()
+    if pay_st not in VALID_PAYMENT_STATUSES:
+        raise HTTPException(status_code=400, detail=f"payment_status must be one of {VALID_PAYMENT_STATUSES}")
+    pay_mode = req.payment_mode.strip().upper()
+    if pay_mode not in VALID_PAYMENT_MODES:
+        raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
+    paid_amt = str(_dec2(req.paid_amount_inr))
     res_at = now if st in TERMINAL_COMPLAINT_STATUSES else ""
     paused_at = now if st in PAUSED_COMPLAINT_STATUSES else ""
 
@@ -1789,8 +2136,9 @@ async def create_field_complaint(
                     (complaint_id, workspace_id, ticket_no, customer_name, customer_phone, customer_address, city,
                      product_name, serial_no, issue_summary, status, priority, assigned_rep_code, assigned_rep_name,
                      quotation_amount_inr, vendor_or_courier, scheduled_at, sla_due_at, resolution_notes,
-                     created_at, updated_at, resolved_at, tracking_token, root_cause, sla_paused_at, customer_lat, customer_lng)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     created_at, updated_at, resolved_at, tracking_token, root_cause, sla_paused_at, customer_lat, customer_lng,
+                     customer_gstin, customer_state_code, payment_status, payment_mode, paid_amount_inr, payment_ref)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cid, ws, tno, req.customer_name.strip(), req.customer_phone.strip(),
@@ -1799,6 +2147,8 @@ async def create_field_complaint(
                         q_amt, req.vendor_or_courier.strip(), req.scheduled_at.strip(), sla_due,
                         req.resolution_notes.strip(), now, now, res_at, tok, rc_cause, paused_at,
                         req.customer_lat, req.customer_lng,
+                        req.customer_gstin.strip().upper(), req.customer_state_code.strip() or "24",
+                        pay_st, pay_mode, paid_amt, req.payment_ref.strip(),
                     ),
                 )
                 if req.items:
@@ -1860,6 +2210,7 @@ async def update_field_complaint(
         ).fetchone()
         if not cur:
             raise HTTPException(status_code=404, detail="Complaint not found")
+        _assert_ticket_access(auth, cur)
 
         old_status = str(cur["status"] or "")
         new_status = _normalize_complaint_status(req.status) if req.status is not None else old_status
@@ -1935,7 +2286,23 @@ async def update_field_complaint(
             "signature_data": req.signature_data if req.signature_data is not None else cur["signature_data"],
             "customer_lat": req.customer_lat if req.customer_lat is not None else cur["customer_lat"],
             "customer_lng": req.customer_lng if req.customer_lng is not None else cur["customer_lng"],
+            "customer_gstin": req.customer_gstin.strip().upper() if req.customer_gstin is not None else (cur["customer_gstin"] or ""),
+            "customer_state_code": req.customer_state_code.strip() if req.customer_state_code is not None else (cur["customer_state_code"] or "24"),
+            "payment_ref": req.payment_ref.strip() if req.payment_ref is not None else (cur["payment_ref"] or ""),
         }
+        pay_st = str(cur["payment_status"] or "UNPAID")
+        if req.payment_status is not None:
+            cand_ps = req.payment_status.strip().upper()
+            if cand_ps not in VALID_PAYMENT_STATUSES:
+                raise HTTPException(status_code=400, detail=f"payment_status must be one of {VALID_PAYMENT_STATUSES}")
+            pay_st = cand_ps
+        pay_mode = str(cur["payment_mode"] or "")
+        if req.payment_mode is not None:
+            cand_pm = req.payment_mode.strip().upper()
+            if cand_pm not in VALID_PAYMENT_MODES:
+                raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
+            pay_mode = cand_pm
+        paid_amt = str(_dec2(req.paid_amount_inr)) if req.paid_amount_inr is not None else (cur["paid_amount_inr"] or "0.00")
 
         conn.execute(
             """
@@ -1945,7 +2312,9 @@ async def update_field_complaint(
                 assigned_rep_code=?, assigned_rep_name=?, quotation_amount_inr=?,
                 vendor_or_courier=?, scheduled_at=?, sla_due_at=?, sla_paused_at=?,
                 sla_paused_minutes=?, resolution_notes=?, root_cause=?, signature_data=?,
-                customer_lat=?, customer_lng=?, updated_at=?, resolved_at=?
+                customer_lat=?, customer_lng=?, customer_gstin=?, customer_state_code=?,
+                payment_status=?, payment_mode=?, paid_amount_inr=?, payment_ref=?,
+                updated_at=?, resolved_at=?
             WHERE complaint_id=?
             """,
             (
@@ -1971,6 +2340,12 @@ async def update_field_complaint(
                 upd["signature_data"],
                 upd["customer_lat"],
                 upd["customer_lng"],
+                upd["customer_gstin"],
+                upd["customer_state_code"],
+                pay_st,
+                pay_mode,
+                paid_amt,
+                upd["payment_ref"],
                 now,
                 res_at,
                 cid,
@@ -2019,6 +2394,7 @@ async def delete_or_archive_complaint(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "archive or delete complaints")
     actor = _safe_actor(actor_name, auth)
     cid = complaint_id.strip().upper()
     now = datetime.now(timezone.utc).isoformat()
@@ -2058,6 +2434,7 @@ async def merge_duplicate_complaint(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "merge complaints")
     actor = _safe_actor(req.actor_name, auth)
     src_id = complaint_id.strip().upper()
     tgt_key = req.target_complaint_id.strip().upper()
@@ -2230,6 +2607,161 @@ async def generate_complaint_closure_otp(
     return {"generated": True, "complaint_id": cid, "closure_otp": otp}
 
 
+@router.post("/complaints/{complaint_id}/attachments")
+async def upload_complaint_attachment(
+    complaint_id: str,
+    req: FieldComplaintAttachmentRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Attach a Before/After/Serial-Plate photo evidence image (base64 data URL) to a ticket."""
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    actor = _safe_actor(req.actor_name, auth)
+    cid = complaint_id.strip().upper()
+    tag = req.tag.strip().upper()
+    if tag not in VALID_ATTACHMENT_TAGS:
+        raise HTTPException(status_code=400, detail=f"tag must be one of {VALID_ATTACHMENT_TAGS}")
+    if not req.data_url.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="Only image/* base64 data URLs are supported")
+    now = datetime.now(timezone.utc).isoformat()
+    att_id = f"ATT-{uuid.uuid4().hex[:8].upper()}"
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+            (cid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        _assert_ticket_access(auth, cur)
+        conn.execute(
+            """
+            INSERT INTO field_complaint_attachments
+            (attachment_id, workspace_id, complaint_id, tag, filename, data_url, uploaded_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (att_id, ws, cid, tag, req.filename.strip() or "photo.jpg", req.data_url, actor, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO field_complaint_history
+            (event_id, workspace_id, complaint_id, from_status, to_status, actor_name, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"HIS-{uuid.uuid4().hex[:8].upper()}",
+                ws,
+                cid,
+                cur["status"],
+                cur["status"],
+                actor,
+                f"Uploaded {tag} photo ({req.filename.strip() or 'image'})",
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM field_complaint_attachments WHERE attachment_id = ?", (att_id,)).fetchone()
+    return {"uploaded": True, "attachment": dict(row)}
+
+
+@router.delete("/complaints/{complaint_id}/attachments/{attachment_id}")
+async def delete_complaint_attachment(
+    complaint_id: str,
+    attachment_id: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "delete ticket photo evidence")
+    cid = complaint_id.strip().upper()
+    att_id = attachment_id.strip().upper()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT 1 FROM field_complaint_attachments WHERE attachment_id = ? AND complaint_id = ? AND workspace_id = ?",
+            (att_id, cid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        conn.execute("DELETE FROM field_complaint_attachments WHERE attachment_id = ?", (att_id,))
+        conn.commit()
+    return {"deleted": True, "attachment_id": att_id}
+
+
+@router.post("/complaints/{complaint_id}/rotate-tracking-token")
+async def rotate_complaint_tracking_token(
+    complaint_id: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Revoke previously shared customer tracking URL and issue a fresh token."""
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "revoke or rotate customer tracking links")
+    cid = complaint_id.strip().upper()
+    new_tok = f"trk_{secrets.token_urlsafe(10)}"
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT 1 FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+            (cid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        conn.execute(
+            "UPDATE field_complaints SET tracking_token = ?, updated_at = ? WHERE complaint_id = ?",
+            (new_tok, now, cid),
+        )
+        conn.commit()
+    return {"rotated": True, "complaint_id": cid, "tracking_token": new_tok}
+
+
+@router.post("/complaints/{complaint_id}/deduct-stock")
+async def deduct_complaint_parts_stock(
+    complaint_id: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Deduct SKU-linked spare parts on this ticket from PeopleOS Godown inventory."""
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    cid = complaint_id.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+            (cid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        _assert_ticket_access(auth, cur)
+        if int(cur["stock_deducted"] or 0) == 1:
+            raise HTTPException(status_code=409, detail="Godown stock was already deducted for this ticket")
+        items_rows = conn.execute(
+            "SELECT * FROM field_complaint_items WHERE complaint_id = ? AND workspace_id = ?",
+            (cid, ws),
+        ).fetchall()
+        stock_res = _deduct_items_from_hrms_stock(ws, cur["ticket_no"], items_rows)
+        conn.execute(
+            "UPDATE field_complaints SET stock_deducted = 1, updated_at = ? WHERE complaint_id = ?",
+            (now, cid),
+        )
+        conn.execute(
+            """
+            INSERT INTO field_complaint_history
+            (event_id, workspace_id, complaint_id, from_status, to_status, actor_name, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"HIS-{uuid.uuid4().hex[:8].upper()}",
+                ws,
+                cid,
+                cur["status"],
+                cur["status"],
+                auth.get("actor_name") or "Operator",
+                f"Godown outward sync: {len(stock_res['deducted'])} SKU deducted, {len(stock_res['skipped'])} skipped",
+                now,
+            ),
+        )
+        conn.commit()
+    return {"processed": True, **stock_res}
+
+
 @router.post("/complaints/{complaint_id}/visit-event")
 async def record_complaint_visit_event(
     complaint_id: str,
@@ -2251,6 +2783,7 @@ async def record_complaint_visit_event(
         ).fetchone()
         if not cur:
             raise HTTPException(status_code=404, detail="Complaint not found")
+        _assert_ticket_access(auth, cur)
 
         rc = (req.rep_code or cur["assigned_rep_code"] or auth.get("rep_code") or "").strip().upper()
         ping_id = ""
@@ -2288,16 +2821,41 @@ async def record_complaint_visit_event(
                 raise HTTPException(status_code=400, detail=f"root_cause must be one of {VALID_ROOT_CAUSES}")
             sig = req.signature_data if req.signature_data is not None else cur["signature_data"]
             res_notes = req.resolution_notes.strip() if req.resolution_notes is not None else cur["resolution_notes"]
+            pay_st = str(cur["payment_status"] or "UNPAID")
+            if req.payment_status is not None:
+                cand_ps = req.payment_status.strip().upper()
+                if cand_ps not in VALID_PAYMENT_STATUSES:
+                    raise HTTPException(status_code=400, detail=f"payment_status must be one of {VALID_PAYMENT_STATUSES}")
+                pay_st = cand_ps
+            pay_mode = str(cur["payment_mode"] or "")
+            if req.payment_mode is not None:
+                cand_pm = req.payment_mode.strip().upper()
+                if cand_pm not in VALID_PAYMENT_MODES:
+                    raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
+                pay_mode = cand_pm
+            paid_amt = str(_dec2(req.paid_amount_inr)) if req.paid_amount_inr is not None else (cur["paid_amount_inr"] or "0.00")
+            pay_ref = req.payment_ref.strip() if req.payment_ref is not None else (cur["payment_ref"] or "")
+            stock_ded = int(cur["stock_deducted"] or 0)
+            stock_res = None
+            if req.deduct_stock and stock_ded == 0:
+                items_rows = conn.execute(
+                    "SELECT * FROM field_complaint_items WHERE complaint_id = ? AND workspace_id = ?",
+                    (cid, ws),
+                ).fetchall()
+                stock_res = _deduct_items_from_hrms_stock(ws, cur["ticket_no"], items_rows)
+                stock_ded = 1
             conn.execute(
                 """
                 UPDATE field_complaints
                 SET status = 'RESOLVED', checkout_at = ?, checkout_ping_id = ?, resolved_at = ?,
-                    sla_paused_at = '', root_cause = ?, signature_data = ?, resolution_notes = ?, updated_at = ?
+                    sla_paused_at = '', root_cause = ?, signature_data = ?, resolution_notes = ?,
+                    payment_status = ?, payment_mode = ?, paid_amount_inr = ?, payment_ref = ?,
+                    stock_deducted = ?, updated_at = ?
                 WHERE complaint_id = ?
                 """,
-                (now, ping_id or cur["checkout_ping_id"], now, rc_cause, sig, res_notes, now, cid),
+                (now, ping_id or cur["checkout_ping_id"], now, rc_cause, sig, res_notes, pay_st, pay_mode, paid_amt, pay_ref, stock_ded, now, cid),
             )
-            hist_note = f"Visit completed & closed by {rc or actor}"
+            hist_note = f"Visit completed & closed by {rc or actor}" + (f" [Paid ₹{paid_amt} {pay_mode}]" if Decimal(paid_amt) > Decimal("0") else "")
 
         conn.execute(
             """
@@ -2310,7 +2868,10 @@ async def record_complaint_visit_event(
         conn.commit()
         comp = dict(conn.execute("SELECT * FROM field_complaints WHERE complaint_id = ?", (cid,)).fetchone())
         counts = _compute_complaint_counts(conn, ws)
-    return {"recorded": True, "action": action, "ping": ping_obj, "complaint": comp, "complaint_counts": counts}
+    out = {"recorded": True, "action": action, "ping": ping_obj, "complaint": comp, "complaint_counts": counts}
+    if action == "COMPLETE" and locals().get("stock_res") is not None:
+        out["stock_sync"] = stock_res
+    return out
 
 
 @router.post("/complaints/{complaint_id}/push-to-books")
@@ -2321,6 +2882,7 @@ async def push_complaint_to_books_invoice(
 ) -> Dict[str, Any]:
     """Generate an itemized Sales GST voucher inside Algorise BooksOS from a service complaint."""
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "post BooksOS accounting GST invoices")
     actor = _safe_actor(req.actor_name, auth)
     cid = complaint_id.strip().upper()
     now = datetime.now(timezone.utc).isoformat()
@@ -2383,6 +2945,8 @@ async def push_complaint_to_books_invoice(
     accounting_store.ensure_company(target_books_cid, name=comp_name)
     v_no = f"CRM-{cur['ticket_no']}"
 
+    eff_gstin = req.party_gstin.strip().upper() or str(cur["customer_gstin"] or "").strip().upper()
+    eff_state = req.party_state_code.strip() or str(cur["customer_state_code"] or "").strip() or None
     try:
         res = post_itemized_voucher(
             store=accounting_store,
@@ -2391,7 +2955,8 @@ async def push_complaint_to_books_invoice(
             party_name=cur["customer_name"],
             items=invoice_items,
             voucher_no=v_no,
-            party_gstin=req.party_gstin.strip(),
+            party_gstin=eff_gstin,
+            party_state_code=eff_state,
             narration=f"FieldCRM Service Invoice for {cur['ticket_no']} ({cur['product_name']})",
             actor=actor,
         )
@@ -2476,7 +3041,7 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
         if not row:
             raise HTTPException(status_code=404, detail="Tracking link not found or archived")
         ws_row = conn.execute(
-            "SELECT company_name FROM field_workspaces WHERE workspace_id = ?",
+            "SELECT company_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
             (row["workspace_id"],),
         ).fetchone()
         items = [
@@ -2492,6 +3057,18 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
                 (row["complaint_id"],),
             ).fetchall()
         ]
+        photos = [
+            {
+                "tag": r["tag"],
+                "filename": r["filename"],
+                "data_url": r["data_url"],
+                "created_at": r["created_at"],
+            }
+            for r in conn.execute(
+                "SELECT tag, filename, data_url, created_at FROM field_complaint_attachments WHERE complaint_id = ? AND tag IN ('BEFORE', 'AFTER', 'SERIAL_PLATE') ORDER BY created_at DESC LIMIT 8",
+                (row["complaint_id"],),
+            ).fetchall()
+        ]
         timeline = [
             {
                 "status": r["to_status"],
@@ -2504,10 +3081,16 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
             ).fetchall()
         ]
 
+    ph_norm = _normalize_phone_digits(str(row["customer_phone"] or ""))
+    ph_masked = f"******{ph_norm[-4:]}" if len(ph_norm) >= 4 else ""
     return {
         "ticket_no": row["ticket_no"],
         "company_name": ws_row["company_name"] if ws_row else "Algorise FieldCRM Service Desk",
+        "company_phone": (ws_row["company_phone"] or "") if ws_row else "",
+        "company_upi_vpa": (ws_row["company_upi_vpa"] or "") if ws_row else "",
         "customer_name": row["customer_name"],
+        "customer_phone_masked": ph_masked,
+        "requires_phone_verification": bool(len(ph_norm) >= 4),
         "city": row["city"],
         "product_name": row["product_name"],
         "serial_no": row["serial_no"],
@@ -2518,6 +3101,8 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
         "scheduled_at": row["scheduled_at"],
         "sla_due_at": row["sla_due_at"],
         "quotation_amount_inr": row["quotation_amount_inr"],
+        "payment_status": row["payment_status"] or "UNPAID",
+        "paid_amount_inr": row["paid_amount_inr"] or "0.00",
         "quote_approved_at": row["quote_approved_at"],
         "quote_approved_by": row["quote_approved_by"],
         "csat_score": int(row["csat_score"] or 0),
@@ -2525,8 +3110,18 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
         "resolved_at": row["resolved_at"],
         "updated_at": row["updated_at"],
         "items": items,
+        "proof_photos": photos,
         "timeline": timeline,
     }
+
+
+def _verify_public_phone_last4(row: sqlite3.Row, phone_last4: str) -> None:
+    supplied = (phone_last4 or "").strip()
+    if not supplied:
+        return
+    ph_norm = _normalize_phone_digits(str(row["customer_phone"] or ""))
+    if not ph_norm or supplied[-4:] != ph_norm[-4:]:
+        raise HTTPException(status_code=403, detail="Last 4 digits do not match registered customer mobile")
 
 
 @router.post("/public/track/{tracking_token}/approve-quote")
@@ -2546,6 +3141,7 @@ async def public_approve_complaint_quote(
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Tracking link not found")
+        _verify_public_phone_last4(row, req.phone_last4)
         signer = req.customer_name.strip() or row["customer_name"]
         old_st = str(row["status"] or "")
         if act == "APPROVE":
@@ -2588,6 +3184,7 @@ async def public_submit_csat(
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Tracking link not found")
+        _verify_public_phone_last4(row, req.phone_last4)
         conn.execute(
             "UPDATE field_complaints SET csat_score = ?, csat_comment = ?, updated_at = ? WHERE complaint_id = ?",
             (req.rating, req.comment.strip(), now, row["complaint_id"]),
@@ -2759,7 +3356,8 @@ async def delete_service_product(
     workspace_id: str = Query("demo_field_team", max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "delete AMC or service product assets")
     aid = asset_id.strip().upper()
     with _connect() as conn:
         cur = conn.execute(
@@ -2783,7 +3381,8 @@ async def create_field_rep(
     req: FieldRepCreateRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(req.workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "add field representatives")
     now = datetime.now(timezone.utc).isoformat()
     rep_id = f"rep_{uuid.uuid4().hex[:10]}"
     code = req.rep_code.strip().upper()
@@ -2817,8 +3416,13 @@ async def update_field_rep(
     req: FieldRepUpdateRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(req.workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     code = rep_code.strip().upper()
+    if str(auth.get("role") or "").upper() == "TECHNICIAN":
+        caller_rep = str(auth.get("rep_code") or "").strip().upper()
+        mutating_admin = any(x is not None for x in (req.full_name, req.role_title, req.territory, req.is_active, req.pin))
+        if code != caller_rep or mutating_admin:
+            raise HTTPException(status_code=403, detail="Technician can only toggle own duty status")
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         cur = conn.execute(
@@ -2871,7 +3475,8 @@ async def delete_field_rep(
     workspace_id: str = Query("demo_field_team", max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "delete field representatives")
     code = rep_code.strip().upper()
     with _connect() as conn:
         cur = conn.execute(
@@ -2948,7 +3553,8 @@ async def create_field_lead(
     req: FieldLeadCreateRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(req.workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "create B2B leads")
     now = datetime.now(timezone.utc).isoformat()
     lead_id = f"LD-{uuid.uuid4().hex[:8].upper()}"
     code = req.assigned_rep_code.strip().upper()
@@ -2979,7 +3585,8 @@ async def update_field_lead(
     req: FieldLeadUpdateRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(req.workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "update B2B leads")
     now = datetime.now(timezone.utc).isoformat()
     with _connect() as conn:
         cur = conn.execute(
@@ -3042,7 +3649,8 @@ async def delete_field_lead(
     workspace_id: str = Query("demo_field_team", max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(workspace_id, x_algorise_key, write=True)
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "delete B2B leads")
     lid = lead_id.strip().upper()
     with _connect() as conn:
         cur = conn.execute(

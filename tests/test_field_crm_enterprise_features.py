@@ -397,5 +397,158 @@ def test_merge_archive_and_full_crud_for_assets_reps_leads_backup(isolated_crm):
     # Complete Workspace Backup Snapshot
     bkp = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}")
     assert bkp.status_code == 200
-    assert bkp.json()["schema_version"] == "field_crm_backup_v2"
+    assert bkp.json()["schema_version"] == "field_crm_backup_v3"
+    assert "complaint_attachments" in bkp.json()
     assert len(bkp.json()["complaints"]) >= 1
+
+
+def test_rbac_photos_payments_godown_stock_deduction_customers_and_branding(isolated_crm, tmp_path, monkeypatch):
+    import engine.hrms_routes as hrms_routes
+
+    client, _, test_store = isolated_crm
+    hrms_db = tmp_path / "hrms_test.db"
+    monkeypatch.setattr(hrms_routes, "HRMS_DB_PATH", hrms_db)
+    hrms_routes._init_hrms_db()
+
+    # Seed PeopleOS stock item for real godown outward deduction verification
+    ws = "prod_rbac_ws"
+    token_owner = _register_live_ws(client, ws, "4321")
+    from engine.config import get_settings as _gs
+    plat_key = [k for k, v in _gs().api_keys.items() if not isinstance(v, dict) or v.get("role") != "viewer"][0]
+    hrms_resp = client.post(
+        "/api/v1/hrms/stock/items",
+        headers={"X-Algorise-Key": plat_key},
+        json={
+            "workspace_id": ws,
+            "sku": "SP-FUSER-100",
+            "item_name": "HP Fuser Kit",
+            "category": "Spares",
+            "unit": "Nos",
+            "opening_qty": 10.0,
+            "reorder_level": 2.0,
+            "unit_cost_inr": 2500.0,
+        },
+    )
+    assert hrms_resp.status_code == 200, hrms_resp.text
+
+    # Owner configures branding & creates 2 reps (TECH-A with PIN, TECH-B without)
+    assert client.patch(
+        "/api/v1/field/workspace/settings",
+        headers={"X-Algorise-Key": token_owner},
+        json={
+            "workspace_id": ws,
+            "company_name": "Angel Service Pro",
+            "company_gstin": "24AABCA1234F1Z5",
+            "company_address": "Surat Textile Market",
+            "company_phone": "+919825011220",
+            "company_upi_vpa": "angel@icici",
+        },
+    ).status_code == 200
+
+    assert client.post(
+        "/api/v1/field/reps",
+        headers={"X-Algorise-Key": token_owner},
+        json={"workspace_id": ws, "rep_code": "TECH-A", "full_name": "Arjun Tech", "territory": "Ring Road", "pin": "1122"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/field/reps",
+        headers={"X-Algorise-Key": token_owner},
+        json={"workspace_id": ws, "rep_code": "TECH-B", "full_name": "Bhavin Tech", "territory": "BKC"},
+    ).status_code == 200
+
+    tech_tok = client.post(
+        "/api/v1/field/workspace/login",
+        json={"workspace_id": ws, "rep_code": "TECH-A", "pin": "1122"},
+    ).json()["session_key"]
+
+    # Create Ticket 1 assigned to TECH-A and Ticket 2 assigned to TECH-B
+    t1 = client.post(
+        "/api/v1/field/complaints",
+        headers={"X-Algorise-Key": token_owner},
+        json={
+            "workspace_id": ws,
+            "customer_name": "Mahavir Dyeing",
+            "customer_phone": "+919876543210",
+            "customer_gstin": "27AABCM9999K1Z1",
+            "customer_state_code": "27",
+            "product_name": "LaserJet M428",
+            "issue_summary": "Fuser error",
+            "assigned_rep_code": "TECH-A",
+            "status": "QUOTATION_GIVEN",
+        },
+    ).json()["complaint"]
+    t2 = client.post(
+        "/api/v1/field/complaints",
+        headers={"X-Algorise-Key": token_owner},
+        json={"workspace_id": ws, "customer_name": "Kaveri Mills", "product_name": "UPS", "issue_summary": "Fault", "assigned_rep_code": "TECH-B"},
+    ).json()["complaint"]
+
+    # RBAC: Technician blocked from admin actions AND from modifying TECH-B's ticket
+    assert client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers={"X-Algorise-Key": tech_tok}).status_code == 403
+    assert client.delete(f"/api/v1/field/complaints/{t1['complaint_id']}?workspace_id={ws}", headers={"X-Algorise-Key": tech_tok}).status_code == 403
+    assert client.delete(f"/api/v1/field/reps/TECH-B?workspace_id={ws}", headers={"X-Algorise-Key": tech_tok}).status_code == 403
+    assert client.post(f"/api/v1/field/complaints/{t1['complaint_id']}/push-to-books", headers={"X-Algorise-Key": tech_tok}, json={"workspace_id": ws}).status_code == 403
+    assert client.patch(f"/api/v1/field/complaints/{t2['complaint_id']}", headers={"X-Algorise-Key": tech_tok}, json={"workspace_id": ws, "status": "VISIT"}).status_code == 403
+
+    # RBAC: Technician CAN toggle own duty & attach site photo to OWN ticket
+    assert client.patch(f"/api/v1/field/reps/TECH-A", headers={"X-Algorise-Key": tech_tok}, json={"workspace_id": ws, "duty_status": "ON_DUTY"}).status_code == 200
+    att = client.post(
+        f"/api/v1/field/complaints/{t1['complaint_id']}/attachments",
+        headers={"X-Algorise-Key": tech_tok},
+        json={"workspace_id": ws, "tag": "AFTER", "filename": "fuser.jpg", "data_url": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="},
+    )
+    assert att.status_code == 200, att.text
+
+    # Add SKU-linked part item & test Public Portal phone_last4 challenge
+    client.put(
+        f"/api/v1/field/complaints/{t1['complaint_id']}/items",
+        headers={"X-Algorise-Key": token_owner},
+        json={"workspace_id": ws, "items": [{"item_name": "HP Fuser Kit", "sku": "SP-FUSER-100", "qty": 2, "unit_rate_inr": 2500, "gst_pct": 18}]},
+    )
+    pub_info = client.get(f"/api/v1/field/public/track/{t1['tracking_token']}").json()
+    assert pub_info["requires_phone_verification"] is True
+    assert pub_info["customer_phone_masked"] == "******3210"
+    assert len(pub_info["proof_photos"]) == 1
+    assert client.post(f"/api/v1/field/public/track/{t1['tracking_token']}/approve-quote", json={"action": "APPROVE", "phone_last4": "0000"}).status_code == 403
+    assert client.post(f"/api/v1/field/public/track/{t1['tracking_token']}/approve-quote", json={"action": "APPROVE", "phone_last4": "3210"}).status_code == 200
+
+    # Complete visit with on-site UPI payment & deduct_stock=True -> verifies PeopleOS stock went 10 -> 8!
+    fin = client.post(
+        f"/api/v1/field/complaints/{t1['complaint_id']}/visit-event",
+        headers={"X-Algorise-Key": tech_tok},
+        json={
+            "workspace_id": ws,
+            "event_action": "COMPLETE",
+            "payment_status": "PAID",
+            "payment_mode": "UPI",
+            "paid_amount_inr": 5900.0,
+            "payment_ref": "UTR449911",
+            "deduct_stock": True,
+        },
+    )
+    assert fin.status_code == 200, fin.text
+    assert fin.json()["stock_sync"]["deducted"][0]["balance_after"] == "8.00"
+    assert fin.json()["complaint"]["payment_status"] == "PAID"
+
+    # Owner pushes BooksOS GST Sales Invoice using customer state 27 (IGST)
+    inv = client.post(
+        f"/api/v1/field/complaints/{t1['complaint_id']}/push-to-books",
+        headers={"X-Algorise-Key": token_owner},
+        json={"workspace_id": ws, "books_company_id": "demo_company"},
+    )
+    assert inv.status_code == 200, inv.text
+    assert Decimal(inv.json()["gross_total"]) == Decimal("5900.00")
+
+    # Unified Customer 360 directory & Per-Rep TA/DA Summary + Link Rotation
+    custs = client.get(f"/api/v1/field/customers?workspace_id={ws}", headers={"X-Algorise-Key": token_owner}).json()["customers"]
+    m_cust = next(x for x in custs if x["customer_name"] == "Mahavir Dyeing")
+    assert Decimal(m_cust["paid_inr"]) == Decimal("5900.00")
+    assert Decimal(m_cust["unpaid_inr"]) == Decimal("0.00")
+    assert client.get(f"/api/v1/field/reps/ta-da-summary?workspace_id={ws}", headers={"X-Algorise-Key": token_owner}).status_code == 200
+
+    old_tok = t1["tracking_token"]
+    rot = client.post(f"/api/v1/field/complaints/{t1['complaint_id']}/rotate-tracking-token?workspace_id={ws}", headers={"X-Algorise-Key": token_owner})
+    assert rot.status_code == 200
+    assert rot.json()["tracking_token"] != old_tok
+    assert client.get(f"/api/v1/field/public/track/{old_tok}").status_code == 404
+    assert client.get(f"/api/v1/field/public/track/{rot.json()['tracking_token']}").status_code == 200
