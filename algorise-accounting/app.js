@@ -1304,16 +1304,81 @@
     renderStockSummaryStrip();
     const tbody = document.getElementById("stockItemsBody"); if (!tbody) return;
     tbody.innerHTML = (state.stockItems || []).length
-      ? state.stockItems.map((it) => `<tr class="clickable-row" onclick="openStockDrawer('${escapeHtml(it.name)}')">
-          <td><div style="font-weight:600;">${escapeHtml(it.name)}</div>${it.barcode ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">SKU: ${escapeHtml(it.barcode)}</div>` : ""}</td>
-          <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
-          <td class="num">${escapeHtml(it.gst_rate)}%</td>
-          <td class="num text-right">₹${Number(it.selling_rate || 0).toFixed(2)}</td>
-          <td class="num text-right">${escapeHtml(it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
-          <td class="num text-right" style="font-weight:700;color:var(--success);">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
-        </tr>`).join("")
-      : '<tr><td colspan="6" class="text-center" style="padding:20px;color:var(--text-muted);">No stock items added yet.</td></tr>';
+      ? state.stockItems.map((it, idx) => {
+          const code = window.BooksBarcode ? window.BooksBarcode.deriveItemBarcodeCode(it, idx + 1) : (it.barcode || "");
+          const skuLine = it.barcode ? `SKU: ${escapeHtml(it.barcode)}` : (code ? `Auto SKU: ${escapeHtml(code)}` : "");
+          return `<tr class="clickable-row" onclick="openStockDrawer('${escapeHtml(it.name)}')">
+            <td><div style="font-weight:600;">${escapeHtml(it.name)}</div>${skuLine ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">${skuLine}</div>` : ""}</td>
+            <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
+            <td class="num">${escapeHtml(it.gst_rate)}%</td>
+            <td class="num text-right">₹${Number(it.selling_rate || 0).toFixed(2)}</td>
+            <td class="num text-right">${escapeHtml(it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
+            <td class="num text-right" style="font-weight:700;color:var(--success);">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
+            <td class="text-right action-col" onclick="event.stopPropagation()"><button type="button" onclick="event.stopPropagation(); openBarcodePrintModal('${escapeHtml(it.name)}')" class="btn btn-xs">Barcode</button></td>
+          </tr>`;
+        }).join("")
+      : '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--text-muted);">No stock items added yet.</td></tr>';
   }
+
+  window.autoGenerateItemBarcode = function () {
+    const inp = document.getElementById("stBarcode");
+    if (!inp || !window.BooksBarcode) return;
+    const name = (document.getElementById("stName")?.value || "").trim() || `ITEM-${(state.stockItems || []).length + 1}`;
+    const hsn = (document.getElementById("stHsn")?.value || "").trim();
+    const code = window.BooksBarcode.generateAutoBarcode(name, hsn);
+    inp.value = code;
+    inp.focus();
+    window.BooksToast?.show(`Generated EAN-13 SKU: ${code}`, "info", { durationMs: 2600 });
+  };
+
+  window.openBarcodePrintModal = function (focusItemName = null, customCopiesMap = null) {
+    if (!window.BooksBarcode) return;
+    const items = state.stockItems || [];
+    if (!items.length && !customCopiesMap) {
+      window.BooksToast?.warn("Add at least one stock item (or load Sample Data) before printing barcodes.");
+      switchView("stock");
+      const disc = document.getElementById("stockFormDisclosure");
+      if (disc) disc.open = true;
+      return;
+    }
+    const companyName = state.company?.name || "Algorise BooksOS";
+    window.BooksBarcode.openBarcodePrintModal(companyName, items, focusItemName, customCopiesMap);
+  };
+
+  window.openInvoiceBarcodeModal = function () {
+    if (!window.BooksBarcode) return;
+    const rows = (itemInvoiceDrafts || []).filter((r) => String(r.item_name || "").trim());
+    if (!rows.length) {
+      window.BooksToast?.warn("Add at least one item row before printing invoice barcode labels.");
+      return;
+    }
+    const stockByName = Object.fromEntries((state.stockItems || []).map((s) => [s.name, s]));
+    const items = [];
+    const copiesMap = {};
+    rows.forEach((r) => {
+      const name = String(r.item_name).trim();
+      const qty = Math.max(1, Math.min(200, Math.round(Number(r.qty || 1))));
+      copiesMap[name] = (copiesMap[name] || 0) + qty;
+      if (!items.some((x) => x.name === name)) {
+        const existing = stockByName[name];
+        items.push(existing || {
+          name,
+          barcode: "",
+          hsn_code: r.hsn_code || "5407",
+          base_unit: r.unit || "Pcs",
+          gst_rate: Number(r.gst_rate || 5),
+          selling_rate: Number(r.rate || 0),
+          opening_qty: qty,
+          closing_qty: qty,
+        });
+      }
+    });
+    (state.stockItems || []).forEach((s) => {
+      if (!items.some((x) => x.name === s.name)) items.push(s);
+    });
+    const companyName = state.company?.name || "Algorise BooksOS";
+    window.BooksBarcode.openBarcodePrintModal(companyName, items, null, copiesMap);
+  };
 
   const ITEMIZED_TYPES = ["SALES", "PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE"];
   let lastOrdersCache = [];
@@ -2041,21 +2106,39 @@
   };
 
   window.openStockDrawer = function (itemName) {
-    const it = (state.stockItems || []).find((s) => s.name === itemName);
+    const stockList = state.stockItems || [];
+    const idx = stockList.findIndex((s) => s.name === itemName);
+    const it = idx >= 0 ? stockList[idx] : null;
     const dlg = document.getElementById("detailDrawerDialog");
     if (!it || !dlg) return;
     const sell = Number(it.selling_rate || 0);
     const buy = Number(it.purchase_rate || 0);
     const margin = sell > 0 ? (((sell - buy) / sell) * 100).toFixed(1) : "0.0";
+    const bcCode = window.BooksBarcode ? window.BooksBarcode.deriveItemBarcodeCode(it, idx + 1) : (it.barcode || it.name);
+    const bcSvg = window.BooksBarcode ? window.BooksBarcode.renderBarcodeSvg(bcCode, { heightPx: 46 }) : "";
     document.getElementById("drawerHeading").textContent = it.name;
-    document.getElementById("drawerSubheading").textContent = `HSN ${it.hsn_code || "—"} · GST ${it.gst_rate}% · ${it.barcode ? `SKU ${it.barcode}` : "No Barcode"}`;
+    document.getElementById("drawerSubheading").textContent = `HSN ${it.hsn_code || "—"} · GST ${it.gst_rate}% · ${it.barcode ? `SKU ${it.barcode}` : `Auto Code ${bcCode}`}`;
     document.getElementById("drawerBody").innerHTML = `
       <div class="kpi-grid">
         <div class="kpi-card kpi-success"><div class="kpi-label">Closing Stock</div><div class="kpi-value num">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</div><div class="kpi-meta">Opening: ${escapeHtml(it.opening_qty)}</div></div>
         <div class="kpi-card kpi-brand"><div class="kpi-label">Sale / Cost Rate</div><div class="kpi-value num">₹${sell.toFixed(2)}</div><div class="kpi-meta">Purchase: ₹${buy.toFixed(2)} · Margin ${margin}%</div></div>
       </div>
+      ${bcSvg ? `
+        <div class="barcode-preview-card">
+          <div class="barcode-preview-meta">
+            <strong>Code 128B Retail Barcode Label Preview</strong>
+            <span class="num">${escapeHtml(it.barcode ? "Saved SKU" : "Auto SKU")}</span>
+          </div>
+          <div>${bcSvg}</div>
+          <div class="barcode-preview-meta num" style="font-weight:700;">
+            <span>${escapeHtml(bcCode)}</span>
+            <span>MRP ₹${sell.toFixed(2)} / ${escapeHtml(it.base_unit || "Pcs")}</span>
+          </div>
+        </div>
+      ` : ""}
     `;
     document.getElementById("drawerFooter").innerHTML = `
+      <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); openBarcodePrintModal('${escapeHtml(it.name)}')" class="btn btn-sm">Print Barcode Labels</button>
       <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item'); window.__books.pickStockItem(0,'${escapeHtml(it.name)}');" class="btn btn-primary btn-sm">+ Bill This Item Now</button>
     `;
     if (!dlg.open) dlg.showModal();

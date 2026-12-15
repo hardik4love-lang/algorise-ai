@@ -449,7 +449,10 @@
                   </div>
 
                   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-                    <button type="button" onclick="addItemInvoiceRow()" class="btn btn-sm">+ Add Item Row</button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                      <button type="button" onclick="addItemInvoiceRow()" class="btn btn-sm">+ Add Item Row</button>
+                      <button type="button" id="ivPrintBarcodesBtn" onclick="openInvoiceBarcodeModal()" class="btn btn-sm" title="Print Code 128B barcode sticker labels for these line items">Print Barcodes</button>
+                    </div>
                     <div id="ivTaxSummary" class="num" style="font-weight:700;font-size:13px;">Taxable: ₹0.00 · GST: ₹0.00 · Total: ₹0.00</div>
                   </div>
 
@@ -600,8 +603,9 @@
               <button type="button" data-ktab="analytics" onclick="BooksTallyPro && BooksTallyPro.switchSub('ktab','data-ktab','analytics'); BooksTallyPro.loadInventoryAnalytics()" class="subtab-btn">Valuation, Reorder &amp; Ageing</button>
             </div>
             <div id="ktab-masters" class="ktab-pane">
-              <div class="card-header">
+              <div class="card-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                 <div><h2 class="card-title">Inventory Items &amp; HSN/SAC Register</h2><p class="card-subtitle">Click any item row to inspect stock valuation, margins, and quick-create sales or purchase entries.</p></div>
+                <button type="button" id="openBarcodeStudioBtn" onclick="openBarcodePrintModal()" class="btn btn-primary btn-sm">Print Barcode Labels</button>
               </div>
               <div id="stockSummaryStrip" style="margin-bottom:14px;"></div>
               <details id="stockFormDisclosure" class="create-disclosure">
@@ -609,7 +613,13 @@
                 <div class="disclosure-body">
                   <form id="stockForm" onsubmit="submitStockItem(event)" class="form-grid">
                     <div><label class="field-label">Item / Service Name *</label><input type="text" id="stName" required placeholder="e.g. 60gm Dola Silk Fabric" /></div>
-                    <div><label class="field-label">Barcode / SKU</label><input type="text" id="stBarcode" maxlength="64" placeholder="8901234567890" class="num" /></div>
+                    <div>
+                      <label class="field-label">Barcode / SKU</label>
+                      <div style="display:flex;gap:5px;">
+                        <input type="text" id="stBarcode" maxlength="64" placeholder="8901234567890" class="num" style="flex:1;min-width:0;" />
+                        <button type="button" id="autoBarcodeBtn" onclick="autoGenerateItemBarcode()" class="btn btn-xs" style="white-space:nowrap;" title="Auto-generate EAN-13 SKU from Item Name &amp; HSN">Auto SKU</button>
+                      </div>
+                    </div>
                     <div><label class="field-label">HSN / SAC</label><input type="text" id="stHsn" maxlength="8" placeholder="5407" class="num" /></div>
                     <div><label class="field-label">Unit</label><input type="text" id="stUnit" value="Mtr" maxlength="12" /></div>
                     <div><label class="field-label">GST Rate</label><select id="stGst"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
@@ -623,7 +633,7 @@
               <div id="stockFormFeedback" class="hidden notice" style="margin-bottom:14px;"></div>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>Item Name &amp; Barcode</th><th>HSN/SAC</th><th>GST%</th><th class="text-right">Sale Price</th><th class="text-right">Opening</th><th class="text-right">Closing Stock</th></tr></thead>
+                  <thead><tr><th>Item Name &amp; Barcode</th><th>HSN/SAC</th><th>GST%</th><th class="text-right">Sale Price</th><th class="text-right">Opening</th><th class="text-right">Closing Stock</th><th class="text-right action-col">Labels</th></tr></thead>
                   <tbody id="stockItemsBody"></tbody>
                 </table>
               </div>
@@ -1530,10 +1540,11 @@
 
   <script src="/config.js"></script>
   <script src="/algorise-accounting/qr.js?v=20261205"></script>
+  <script src="/algorise-accounting/barcode.js?v=20261215"></script>
   <script src="/algorise-accounting/invoice-print.js?v=20261213"></script>
   <script src="/algorise-accounting/tally-pro-print.js?v=20261205"></script>
   <script src="/algorise-accounting/offline-sync.js?v=20261210&b=20261213"></script>
-  <script src="/algorise-accounting/app.js?v=20261210&b=20261213"></script>
+  <script src="/algorise-accounting/app.js?v=20261210&b=20261215"></script>
   <script src="/algorise-accounting/tally-pro.js?v=20261213"></script>
 </body>
 </html>

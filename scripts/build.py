@@ -172,6 +172,7 @@ SURFACES = [
     "algorise-accounting/offline-sync.js",
     "algorise-accounting/app.js",
     "algorise-accounting/qr.js",
+    "algorise-accounting/barcode.js",
     "algorise-accounting/invoice-print.js",
     "algorise-accounting/tally-pro-print.js",
     "algorise-accounting/tally-pro.js",

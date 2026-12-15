@@ -569,11 +569,18 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             app_js = client.get("/algorise-accounting/app.js").text
             off_js = client.get("/algorise-accounting/offline-sync.js").text
             assert "booksos-shell-v20261210" in sw_js
+            assert "barcode.js?v=20261215" in sw_js
             assert "app.js?v=20261210" in idx_html
+            assert "barcode.js?v=20261215" in idx_html
+            assert 'id="openBarcodeStudioBtn"' in idx_html
             assert "offline-sync.js?v=20261210" in idx_html
             assert "buildLocalPrintablePayload" in app_js
             assert "generateNextVoucherNumber" in app_js
             assert "pushDesktopToCloudMirror" in app_js
+            assert "openBarcodePrintModal" in app_js
+            barcode_res = client.get("/algorise-accounting/barcode.js")
+            assert barcode_res.status_code == 200
+            assert "encodeCode128B" in barcode_res.text
             assert "Offline browser storage is unavailable or full" in off_js
             assert (ROOT / "Install_BooksOS_Other_Drive.bat").is_file()
             assert (ROOT / "Setup_Offline_Desktop.bat").is_file()
@@ -611,6 +618,7 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
                 assert "AlgoriseBooksOS/requirements_desktop.txt" in names
                 assert "AlgoriseBooksOS/engine/booksos_desktop_app.py" in names
                 assert "AlgoriseBooksOS/dist/algorise-accounting/index.html" in names
+                assert "AlgoriseBooksOS/dist/algorise-accounting/barcode.js" in names
                 assert not any(n.endswith(".env") or n.endswith(".db") or ".sqlite" in n for n in names)
 
             # Verify lightweight desktop FastAPI entrypoint serves UI and Accounting API cleanly

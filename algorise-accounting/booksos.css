@@ -786,6 +786,24 @@ dialog.erp-dialog::backdrop {
     margin: 0 auto !important;
     padding: 4mm !important;
   }
+  #barcodePreviewSheetWrap {
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .barcode-sheet-grid.is-a4-sheet {
+    gap: 4mm !important;
+    width: 100% !important;
+  }
+  .barcode-sheet-grid.is-thermal-roll {
+    margin: 0 auto !important;
+  }
+  .bc-label-cell {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 /* ============================================================================
@@ -1355,4 +1373,24 @@ body.app-locked .app-shell {
 }
 body.app-locked #authCloseBtn {
   display: none;
+}
+
+/* Barcode Label Preview Card & Print Studio */
+.barcode-preview-card {
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.barcode-preview-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 11px;
+  color: #334155;
 }
