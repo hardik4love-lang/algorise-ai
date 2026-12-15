@@ -4,8 +4,8 @@
    into shared HTTP Cache Storage (tenant bootstrap lives in IndexedDB).
    ============================================================================ */
 
-const LEGACY_CACHE_NAMES = ["booksos-shell-v20261210", "booksos-shell-v20261213"];
-const CACHE_NAME = "booksos-shell-v20261215";
+const LEGACY_CACHE_NAMES = ["booksos-shell-v20261210", "booksos-shell-v20261213", "booksos-shell-v20261215"];
+const CACHE_NAME = "booksos-shell-v20261216";
 const APP_SHELL_ASSETS = [
   "/algorise-accounting/",
   "/algorise-accounting/index.html",
@@ -17,7 +17,7 @@ const APP_SHELL_ASSETS = [
   "/algorise-accounting/tally-pro.js?v=20261213",
   "/algorise-accounting/tally-pro-print.js?v=20261205",
   "/algorise-accounting/invoice-print.js?v=20261213",
-  "/algorise-accounting/barcode.js?v=20261215",
+  "/algorise-accounting/barcode.js?v=20261216",
   "/algorise-accounting/qr.js?v=20261205",
   "/algorise-accounting/manifest.webmanifest",
   "/algorise-accounting/samples/tally_sample_masters.xml",

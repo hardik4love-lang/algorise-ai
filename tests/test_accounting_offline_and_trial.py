@@ -569,9 +569,9 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             app_js = client.get("/algorise-accounting/app.js").text
             off_js = client.get("/algorise-accounting/offline-sync.js").text
             assert "booksos-shell-v20261210" in sw_js
-            assert "barcode.js?v=20261215" in sw_js
+            assert "barcode.js?v=20261216" in sw_js
             assert "app.js?v=20261210" in idx_html
-            assert "barcode.js?v=20261215" in idx_html
+            assert "barcode.js?v=20261216" in idx_html
             assert 'id="openBarcodeStudioBtn"' in idx_html
             assert "offline-sync.js?v=20261210" in idx_html
             assert "buildLocalPrintablePayload" in app_js
@@ -580,7 +580,8 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             assert "openBarcodePrintModal" in app_js
             barcode_res = client.get("/algorise-accounting/barcode.js")
             assert barcode_res.status_code == 200
-            assert "encodeCode128B" in barcode_res.text
+            for marker in ("encodeCode128B", "A4_65", "A4_84", "TH_100150", "TH_JEWEL_8012", "booksos_custom_barcode_presets_v1"):
+                assert marker in barcode_res.text
             assert "Offline browser storage is unavailable or full" in off_js
             assert (ROOT / "Install_BooksOS_Other_Drive.bat").is_file()
             assert (ROOT / "Setup_Offline_Desktop.bat").is_file()

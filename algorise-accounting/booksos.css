@@ -791,12 +791,8 @@ dialog.erp-dialog::backdrop {
     padding: 0 !important;
     margin: 0 !important;
   }
-  .barcode-sheet-grid.is-a4-sheet {
-    gap: 4mm !important;
-    width: 100% !important;
-  }
-  .barcode-sheet-grid.is-thermal-roll {
-    margin: 0 auto !important;
+  .barcode-sheet-grid {
+    margin: 0 !important;
   }
   .bc-label-cell {
     break-inside: avoid !important;
