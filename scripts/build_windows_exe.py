@@ -57,27 +57,42 @@ def build_setup_exe(out_dir: Path, include_wheels: bool = False) -> Path:
             whl_zip = shutil.make_archive(str(tmp_p / "BooksOS_Wheels"), "zip", str(whl_dir))
             extra_files.append(Path(whl_zip).name)
 
-        install_cmd = tmp_p / "Install_BooksOS.cmd"
-        wheels_extract = (
-            'if exist "%~dp0BooksOS_Wheels.zip" ('
-            'powershell -NoProfile -Command "Expand-Archive -Path \'%~dp0BooksOS_Wheels.zip\' -DestinationPath \'%APP_DEST%\\AlgoriseBooksOS\\wheels\' -Force"'
-            ")\r\n"
-            if include_wheels
-            else ""
+        bootstrap_ps1 = tmp_p / "Bootstrap_Install.ps1"
+        bootstrap_ps1.write_text(
+            "param([Parameter(Mandatory=$true)][string]$KitZip)\r\n"
+            "$ErrorActionPreference = 'Stop'\r\n"
+            "$sysDrive = ($env:SystemDrive.TrimEnd('\\') + '\\')\r\n"
+            "$nonSys = [System.IO.DriveInfo]::GetDrives() | Where-Object {\r\n"
+            "    $_.DriveType -eq 'Fixed' -and $_.IsReady -and ($_.Name -ne $sysDrive)\r\n"
+            "} | Select-Object -First 1 -ExpandProperty Name\r\n"
+            "$root = if ($nonSys) { $nonSys.TrimEnd('\\') + '\\' } else { $env:LOCALAPPDATA }\r\n"
+            "$appDest = if ($env:BOOKSOS_TEST_APP_DEST) { $env:BOOKSOS_TEST_APP_DEST } else { Join-Path $root 'AlgoriseBooksOS_App' }\r\n"
+            "New-Item -ItemType Directory -Path $appDest -Force | Out-Null\r\n"
+            "Expand-Archive -Path $KitZip -DestinationPath $appDest -Force\r\n"
+            "$kitDir = Split-Path -Parent $KitZip\r\n"
+            "$whlZip = Join-Path $kitDir 'BooksOS_Wheels.zip'\r\n"
+            "if (Test-Path $whlZip) {\r\n"
+            "    $whlDest = Join-Path $appDest 'AlgoriseBooksOS\\wheels'\r\n"
+            "    New-Item -ItemType Directory -Path $whlDest -Force | Out-Null\r\n"
+            "    Expand-Archive -Path $whlZip -DestinationPath $whlDest -Force\r\n"
+            "}\r\n"
+            "if ($env:BOOKSOS_BOOTSTRAP_DRY_RUN -eq '1') {\r\n"
+            "    Write-Output ('BOOTSTRAP_OK:' + $appDest)\r\n"
+            "    exit 0\r\n"
+            "}\r\n"
+            "$wiz = Join-Path $appDest 'AlgoriseBooksOS\\Setup_Wizard.ps1'\r\n"
+            "if (Test-Path $wiz) {\r\n"
+            "    Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',$wiz) -Wait\r\n"
+            "} else {\r\n"
+            "    Start-Process -FilePath (Join-Path $appDest 'AlgoriseBooksOS\\Setup_Offline_Desktop.bat') -Wait\r\n"
+            "}\r\n",
+            encoding="ascii",
         )
+
+        install_cmd = tmp_p / "Install_BooksOS.cmd"
         install_cmd.write_text(
             "@echo off\r\n"
-            "setlocal\r\n"
-            "for /f \"usebackq delims=\" %%D in (`powershell -NoProfile -Command \"$sys=($env:SystemDrive+'\\\\'); $d=[System.IO.DriveInfo]::GetDrives()|Where-Object{$_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.Name -ne $sys}|Select-Object -First 1 -ExpandProperty Name; if($d){Join-Path ($d.TrimEnd('\\\\')+'\\\\') 'AlgoriseBooksOS_App'}else{Join-Path $env:LOCALAPPDATA 'AlgoriseBooksOS_App'}\"` ) do set \"APP_DEST=%%D\"\r\n"
-            "if not exist \"%APP_DEST%\" mkdir \"%APP_DEST%\"\r\n"
-            "powershell -NoProfile -Command \"Expand-Archive -Path '%~dp0BooksOS_Kit.zip' -DestinationPath '%APP_DEST%' -Force\"\r\n"
-            f"{wheels_extract}"
-            "set \"WIZ=%APP_DEST%\\AlgoriseBooksOS\\Setup_Wizard.ps1\"\r\n"
-            "if exist \"%WIZ%\" (\r\n"
-            "  start \"\" powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File \"%WIZ%\"\r\n"
-            ") else (\r\n"
-            "  call \"%APP_DEST%\\AlgoriseBooksOS\\Setup_Offline_Desktop.bat\"\r\n"
-            ")\r\n",
+            "powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File \"%~dp0Bootstrap_Install.ps1\" -KitZip \"%~dp0BooksOS_Kit.zip\"\r\n",
             encoding="ascii",
         )
 
@@ -85,14 +100,16 @@ def build_setup_exe(out_dir: Path, include_wheels: bool = False) -> Path:
         src_files_lines = [
             "%FILE0%=",
             "%FILE1%=",
+            "%FILE2%=",
         ]
         strings_lines = [
             f'FILE0="{bundle_zip.name}"',
             f'FILE1="{install_cmd.name}"',
+            f'FILE2="{bootstrap_ps1.name}"',
         ]
         if include_wheels and extra_files:
-            src_files_lines.append("%FILE2%=")
-            strings_lines.append(f'FILE2="{extra_files[0]}"')
+            src_files_lines.append("%FILE3%=")
+            strings_lines.append(f'FILE3="{extra_files[0]}"')
 
         sed_body = (
             "[Version]\n"
@@ -100,7 +117,7 @@ def build_setup_exe(out_dir: Path, include_wheels: bool = False) -> Path:
             "SEDVersion=3\n"
             "[Options]\n"
             "PackagePurpose=InstallApp\n"
-            "ShowInstallProgramWindow=0\n"
+            "ShowInstallProgramWindow=1\n"
             "HideExtractAnimation=0\n"
             "UseLongFileName=1\n"
             "InsideCompressed=0\n"
