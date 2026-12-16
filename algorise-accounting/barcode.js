@@ -685,6 +685,7 @@
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box) return;
     ensurePrintStyleLifecycle(dlg, box);
+    document.getElementById("printToggleThermal58Btn")?.classList.add("hidden");
     document.getElementById("printToggleThermalBtn")?.classList.add("hidden");
     document.getElementById("printToggleA4Btn")?.classList.add("hidden");
 

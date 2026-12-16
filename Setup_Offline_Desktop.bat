@@ -95,7 +95,13 @@ if not exist "%~dp0.venv\Scripts\python.exe" %PY_CMD% -m venv "%~dp0.venv"
 if not %errorlevel%==0 (
   set "REQ_FILE=%~dp0requirements_desktop.txt"
   if not exist "%REQ_FILE%" set "REQ_FILE=%~dp0requirements.txt"
-  "%~dp0.venv\Scripts\python.exe" -m pip install --prefer-binary -r "%REQ_FILE%"
+  if exist "%~dp0wheels" (
+    "%~dp0.venv\Scripts\python.exe" -m pip install --no-index --find-links "%~dp0wheels" --no-input -r "%REQ_FILE%" >nul 2>&1
+  )
+  "%~dp0.venv\Scripts\python.exe" -c "import importlib.util, fastapi, uvicorn, cryptography, httpx, pydantic_settings; assert importlib.util.find_spec('python_multipart') or importlib.util.find_spec('multipart')" >nul 2>&1
+  if not %errorlevel%==0 (
+    "%~dp0.venv\Scripts\python.exe" -m pip install --prefer-binary --no-input -r "%REQ_FILE%"
+  )
 )
 if exist "%~dp0Install_BooksOS_Other_Drive.bat" call "%~dp0Install_BooksOS_Other_Drive.bat" /AUTO
 endlocal

@@ -4,19 +4,19 @@
    into shared HTTP Cache Storage (tenant bootstrap lives in IndexedDB).
    ============================================================================ */
 
-const LEGACY_CACHE_NAMES = ["booksos-shell-v20261210", "booksos-shell-v20261213", "booksos-shell-v20261215"];
-const CACHE_NAME = "booksos-shell-v20261216";
+const LEGACY_CACHE_NAMES = ["booksos-shell-v20261210", "booksos-shell-v20261213", "booksos-shell-v20261215", "booksos-shell-v20261216"];
+const CACHE_NAME = "booksos-shell-v20261216b";
 const APP_SHELL_ASSETS = [
   "/algorise-accounting/",
   "/algorise-accounting/index.html",
   "/algorise-accounting/download.html",
   "/algorise-accounting/guides.html",
-  "/algorise-accounting/booksos.css?v=20261213",
-  "/algorise-accounting/app.js?v=20261210&b=20261215",
-  "/algorise-accounting/offline-sync.js?v=20261210&b=20261213",
-  "/algorise-accounting/tally-pro.js?v=20261213",
+  "/algorise-accounting/booksos.css?v=20261216",
+  "/algorise-accounting/app.js?v=20261210&b=20261216",
+  "/algorise-accounting/offline-sync.js?v=20261210&b=20261216",
+  "/algorise-accounting/tally-pro.js?v=20261216",
   "/algorise-accounting/tally-pro-print.js?v=20261205",
-  "/algorise-accounting/invoice-print.js?v=20261213",
+  "/algorise-accounting/invoice-print.js?v=20261216",
   "/algorise-accounting/barcode.js?v=20261216",
   "/algorise-accounting/qr.js?v=20261205",
   "/algorise-accounting/manifest.webmanifest",

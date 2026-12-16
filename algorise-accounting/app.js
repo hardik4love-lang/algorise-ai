@@ -446,11 +446,14 @@
         name: lic.business_name || comp.name || "Business Workspace",
         stateCode: comp.state_code || "24",
         gstin: lic.gstin ?? comp.gstin ?? "",
+        upiVpa: lic.upi_vpa || "",
+        bankDetails: lic.bank_details || {},
       },
       license: lic,
       ledgers: (b.ledgers || []).map((l) => ({
         name: l.name, parentGroup: l.parent_group, nature: l.nature || GROUP_NATURE[l.parent_group] || "ASSET",
         gstin: l.gstin || "", msmeCategory: l.msme_category || "NONE", udyamNo: l.udyam_no || "",
+        phone: l.phone || "",
         openingPaise: toPaise(l.opening_balance), openingDrCr: l.opening_dr_cr || "DR",
       })),
       stockItems: b.stock_items || [],
@@ -784,7 +787,23 @@
   }
 
   function getVoucherBillPendingPaise(v, settledByRef) {
-    const totalPaise = (v.entries || []).filter((e) => e.drCr === "DR").reduce((a, e) => a + Number(e.amountPaise || 0), 0);
+    const entries = v.entries || [];
+    let totalPaise = 0;
+    if (["SALES", "PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE"].includes(v.voucherType)) {
+      const expectedSide = (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE") ? "DR" : "CR";
+      const ledMap = Object.fromEntries((state.ledgers || []).map((l) => [l.name, l]));
+      const vNo = String(v.voucherNo || "").trim();
+      const sideEntries = entries.filter((e) => e.drCr === expectedSide && !/^round off$/i.test(String(e.ledgerName || "").trim()));
+      const partyEntries = sideEntries.filter((e) => {
+        const grp = ledMap[e.ledgerName]?.parentGroup || "";
+        return (vNo && String(e.billRef || "").trim() === vNo) ||
+          grp === "Sundry Debtors" || grp === "Sundry Creditors" || grp === "Cash-in-Hand" || grp === "Bank Accounts";
+      });
+      const chosen = partyEntries.length ? partyEntries : sideEntries;
+      totalPaise = chosen.reduce((a, e) => a + Number(e.amountPaise || 0), 0);
+    } else {
+      totalPaise = entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + Number(e.amountPaise || 0), 0);
+    }
     const settled = settledByRef[String(v.voucherNo || "").trim()] || 0;
     return { totalPaise, settledPaise: settled, pendingPaise: Math.max(0, totalPaise - settled) };
   }
@@ -944,10 +963,13 @@
     const tb = computeTrialBalance();
     const settlements = computeVoucherSettlements();
     const msme = computeMsme43bh(settlements);
-    let liquidity = 0; let income = 0; let expense = 0; let debtors = 0;
+    let liquidity = 0; let income = 0; let expense = 0; let debtors = 0; let creditors = 0; let salesTotalP = 0; let purchTotalP = 0;
     for (const r of tb.rows) {
       if (["Cash-in-Hand", "Bank Accounts"].includes(r.parentGroup)) liquidity += r.closeDr - r.closeCr;
       if (r.parentGroup === "Sundry Debtors") debtors += r.closeDr - r.closeCr;
+      if (r.parentGroup === "Sundry Creditors") creditors += r.closeCr - r.closeDr;
+      if (r.parentGroup === "Sales Accounts") salesTotalP += r.closeCr - r.closeDr;
+      if (r.parentGroup === "Purchase Accounts") purchTotalP += r.closeDr - r.closeCr;
       if (r.nature === "INCOME") income += r.closeCr - r.closeDr;
       if (r.nature === "EXPENSE") expense += r.closeDr - r.closeCr;
     }
@@ -963,6 +985,25 @@
     document.getElementById("kpiDebtors").textContent = formatINR(debtors);
     document.getElementById("kpiMsmeRisk").textContent = formatINR(msme.exposedPaise + msme.criticalPaise);
     document.getElementById("kpiMsmeCount").textContent = `${riskyCount} bills near 15/45d`;
+
+    const lowStockCnt = (state.stockItems || []).filter((s) => Number(s.closing_qty ?? s.opening_qty ?? 0) <= 5).length;
+    if (document.getElementById("ownerSalesVal")) document.getElementById("ownerSalesVal").textContent = formatINR(salesTotalP);
+    if (document.getElementById("ownerPurchVal")) document.getElementById("ownerPurchVal").textContent = formatINR(purchTotalP);
+    if (document.getElementById("ownerPayablesVal")) document.getElementById("ownerPayablesVal").textContent = formatINR(Math.max(0, creditors));
+    if (document.getElementById("ownerLowStockVal")) {
+      const lsEl = document.getElementById("ownerLowStockVal");
+      lsEl.textContent = `${lowStockCnt} SKU${lowStockCnt === 1 ? "" : "s"}`;
+      lsEl.style.color = lowStockCnt > 0 ? "var(--danger)" : "var(--success)";
+    }
+    const chkCard = document.getElementById("firstRunChecklistCard");
+    if (chkCard) {
+      let dismissed = false;
+      try { dismissed = localStorage.getItem("booksos_hide_checklist_v1") === "1"; } catch (_e) {}
+      const bankMeta = lic.bank_details || {};
+      const hasBrand = Boolean(bankMeta.address || bankMeta.logo_data_url || bankMeta.phone);
+      const needsGuide = !dismissed && (!hasBrand || !(state.stockItems || []).length || (state.vouchers || []).length < 1);
+      chkCard.classList.toggle("hidden", !needsGuide);
+    }
 
     renderDashboardCharts(tb, settlements);
 
@@ -1300,25 +1341,42 @@
     `;
   }
 
-  function renderStockItemsTable() {
+  window.dismissSetupChecklist = function () {
+    try { localStorage.setItem("booksos_hide_checklist_v1", "1"); } catch (_e) {}
+    document.getElementById("firstRunChecklistCard")?.classList.add("hidden");
+  };
+
+  window.renderStockItemsTable = function renderStockItemsTable() {
     renderStockSummaryStrip();
     const tbody = document.getElementById("stockItemsBody"); if (!tbody) return;
-    tbody.innerHTML = (state.stockItems || []).length
-      ? state.stockItems.map((it, idx) => {
+    const q = (document.getElementById("stockSearchInput")?.value || "").trim().toLowerCase();
+    const lowOnly = Boolean(document.getElementById("stockLowOnlyChk")?.checked);
+    const filtered = (state.stockItems || []).filter((it) => {
+      const closing = Number(it.closing_qty ?? it.opening_qty ?? 0);
+      if (lowOnly && closing > 5) return false;
+      if (q) {
+        const hay = `${it.name || ""} ${it.hsn_code || ""} ${it.barcode || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    tbody.innerHTML = filtered.length
+      ? filtered.map((it, idx) => {
           const code = window.BooksBarcode ? window.BooksBarcode.deriveItemBarcodeCode(it, idx + 1) : (it.barcode || "");
           const skuLine = it.barcode ? `SKU: ${escapeHtml(it.barcode)}` : (code ? `Auto SKU: ${escapeHtml(code)}` : "");
+          const closing = Number(it.closing_qty ?? it.opening_qty ?? 0);
           return `<tr class="clickable-row" onclick="openStockDrawer('${escapeHtml(it.name)}')">
             <td><div style="font-weight:600;">${escapeHtml(it.name)}</div>${skuLine ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">${skuLine}</div>` : ""}</td>
             <td class="num">${escapeHtml(it.hsn_code || "—")}</td>
             <td class="num">${escapeHtml(it.gst_rate)}%</td>
             <td class="num text-right">₹${Number(it.selling_rate || 0).toFixed(2)}</td>
             <td class="num text-right">${escapeHtml(it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
-            <td class="num text-right" style="font-weight:700;color:var(--success);">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
+            <td class="num text-right" style="font-weight:700;color:${closing <= 5 ? "var(--danger)" : "var(--success)"};">${escapeHtml(it.closing_qty ?? it.opening_qty)} ${escapeHtml(it.base_unit)}</td>
             <td class="text-right action-col" onclick="event.stopPropagation()"><button type="button" onclick="event.stopPropagation(); openBarcodePrintModal('${escapeHtml(it.name)}')" class="btn btn-xs">Barcode</button></td>
           </tr>`;
         }).join("")
-      : '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--text-muted);">No stock items added yet.</td></tr>';
-  }
+      : `<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--text-muted);">${(state.stockItems || []).length ? "No stock items match your filter." : "No stock items added yet."}</td></tr>`;
+  };
 
   window.autoGenerateItemBarcode = function () {
     const inp = document.getElementById("stBarcode");
@@ -1403,8 +1461,10 @@
       hsn_code: first ? (first.hsn_code || "5407") : "5407",
       qty: 10, unit: first ? (first.base_unit || "Mtr") : "Nos",
       rate: first ? Number(first.selling_rate || 450) : 1000,
+      discount_pct: 0,
       gst_rate: first ? Number(first.gst_rate || 5) : 5,
     }];
+    if (document.getElementById("ivExtraCharges")) document.getElementById("ivExtraCharges").value = "0.00";
     renderItemInvoiceRows();
   }
 
@@ -1415,7 +1475,7 @@
     updateItemInvoiceTotals();
   };
   window.addItemInvoiceRow = function () {
-    itemInvoiceDrafts.push({ item_name: "", hsn_code: "5407", qty: 1, unit: "Nos", rate: 0, gst_rate: 5 });
+    itemInvoiceDrafts.push({ item_name: "", hsn_code: "5407", qty: 1, unit: "Nos", rate: 0, discount_pct: 0, gst_rate: 5 });
     renderItemInvoiceRows();
   };
   window.scanPosBarcode = function () {
@@ -1436,7 +1496,7 @@
       existing.qty = Number(existing.qty || 0) + 1;
     } else {
       const rate = ["PURCHASE", "DEBIT_NOTE"].includes(currentVoucherType) ? Number(match.purchase_rate || 0) : Number(match.selling_rate || 0);
-      const nextRow = { item_name: match.name, hsn_code: match.hsn_code || "5407", qty: 1, unit: match.base_unit || "Nos", rate, gst_rate: Number(match.gst_rate || 5) };
+      const nextRow = { item_name: match.name, hsn_code: match.hsn_code || "5407", qty: 1, unit: match.base_unit || "Nos", rate, discount_pct: 0, gst_rate: Number(match.gst_rate || 5) };
       if (itemInvoiceDrafts.length === 1 && !itemInvoiceDrafts[0].item_name) itemInvoiceDrafts[0] = nextRow;
       else itemInvoiceDrafts.push(nextRow);
     }
@@ -1444,6 +1504,14 @@
     renderItemInvoiceRows();
     showElMsg("ivFeedback", `Added "${match.name}" via POS quick scan.`, false);
   };
+
+  function calcLineNetPaise(r) {
+    const gross = Number(r.qty || 0) * Number(r.rate || 0) * 100;
+    const disc = Math.min(100, Math.max(0, Number(r.discount_pct || 0)));
+    const sub = Math.round(gross * (1 - disc / 100));
+    const tx = Math.round((sub * Number(r.gst_rate || 0)) / 100);
+    return { sub, tx, total: sub + tx };
+  }
 
   function renderItemInvoiceRows() {
     const tbody = document.getElementById("ivLinesBody");
@@ -1460,6 +1528,7 @@
         <td><input type="number" step="0.01" min="0.01" data-iv-field="qty" value="${row.qty}" oninput="window.__books.upItem(${idx}, 'qty', Number(this.value))" class="num text-right" /></td>
         <td><input type="text" data-iv-field="unit" value="${escapeHtml(row.unit)}" oninput="window.__books.upItem(${idx}, 'unit', this.value)" /></td>
         <td><input type="number" step="0.01" min="0" data-iv-field="rate" value="${row.rate}" oninput="window.__books.upItem(${idx}, 'rate', Number(this.value))" class="num text-right" /></td>
+        <td><input type="number" step="0.1" min="0" max="100" data-iv-field="discount_pct" value="${Number(row.discount_pct || 0)}" oninput="window.__books.upItem(${idx}, 'discount_pct', Number(this.value))" class="num text-right" /></td>
         <td><input type="number" step="0.01" min="0" max="28" data-iv-field="gst_rate" value="${row.gst_rate}" oninput="window.__books.upItem(${idx}, 'gst_rate', Number(this.value))" class="num text-right" /></td>
         <td class="num text-right" style="font-weight:700;" id="ivRowTot_${idx}">₹0.00</td>
         <td class="text-center"><button type="button" onclick="window.__books.rmItem(${idx})" class="btn btn-ghost btn-sm" style="color:var(--danger);">✕</button></td>
@@ -1529,16 +1598,20 @@
 
     let taxableP = 0; let taxP = 0;
     const rowsHtml = itemInvoiceDrafts.map((r) => {
-      const sub = Math.round(Number(r.qty || 0) * Number(r.rate || 0) * 100);
-      const tx = Math.round((sub * Number(r.gst_rate || 0)) / 100);
+      const { sub, tx, total } = calcLineNetPaise(r);
       taxableP += sub; taxP += tx;
-      return `<tr><td>${escapeHtml(r.item_name || "Item")}</td><td class="num">${escapeHtml(r.hsn_code || "—")}</td><td class="num text-right">${escapeHtml(r.qty)}</td><td class="num text-right">${formatINR(sub + tx)}</td></tr>`;
+      return `<tr><td>${escapeHtml(r.item_name || "Item")}${Number(r.discount_pct || 0) > 0 ? ` <span style="color:#64748B;">(-${Number(r.discount_pct)}%)</span>` : ""}</td><td class="num">${escapeHtml(r.hsn_code || "—")}</td><td class="num text-right">${escapeHtml(r.qty)}</td><td class="num text-right">${formatINR(total)}</td></tr>`;
     }).join("");
     document.getElementById("prevItemsBody").innerHTML = rowsHtml || '<tr><td colspan="4" style="color:#64748B;">Add an item row</td></tr>';
 
+    const extraP = Math.max(0, Math.round(Number(document.getElementById("ivExtraCharges")?.value || 0) * 100));
+    const extraLbl = (document.getElementById("ivExtraLabel")?.value || "Shipping & Packing Charges").trim() || "Shipping & Packing Charges";
+    const autoRound = Boolean(document.getElementById("ivAutoRoundOff")?.checked);
     const halfTaxP = Math.round(taxP / 2);
     const remTaxP = taxP - halfTaxP;
-    const grandP = taxableP + taxP;
+    const rawGrandP = taxableP + taxP + extraP;
+    const grandP = autoRound ? Math.round(rawGrandP / 100) * 100 : rawGrandP;
+    const roundOffP = grandP - rawGrandP;
     const collectAmtEl = document.getElementById("ivCollectAmount");
     if (collectAmtEl && !document.getElementById("ivCollectNow")?.checked) {
       collectAmtEl.value = (grandP / 100).toFixed(2);
@@ -1549,6 +1622,8 @@
     document.getElementById("prevTotalsBox").innerHTML = `
       <div style="display:flex;justify-content:space-between;"><span>Taxable Value</span><span>${formatINR(taxableP)}</span></div>
       ${taxRows}
+      ${extraP > 0 ? `<div style="display:flex;justify-content:space-between;"><span>${escapeHtml(extraLbl)}</span><span>${formatINR(extraP)}</span></div>` : ""}
+      ${roundOffP !== 0 ? `<div style="display:flex;justify-content:space-between;"><span>Round Off</span><span>${roundOffP > 0 ? "+" : ""}${formatINR(roundOffP)}</span></div>` : ""}
       <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;border-top:1.5px solid #0F172A;padding-top:4px;margin-top:3px;"><span>Grand Total</span><span>${formatINR(grandP)}</span></div>
     `;
     const upi = (state.license && state.license.upi_vpa) || state.company.upiVpa || "";
@@ -1568,9 +1643,9 @@
       const rate = Number(r.gst_rate || 0);
       const key = `${hsn}|${rate}`;
       if (!hsnMap[key]) hsnMap[key] = { hsn, rate, taxableP: 0, taxP: 0 };
-      const sub = Math.round(Number(r.qty || 0) * Number(r.rate || 0) * 100);
+      const { sub, tx } = calcLineNetPaise(r);
       hsnMap[key].taxableP += sub;
-      hsnMap[key].taxP += Math.round((sub * rate) / 100);
+      hsnMap[key].taxP += tx;
     }
     const rows = Object.values(hsnMap);
     box.innerHTML = rows.length
@@ -1585,15 +1660,19 @@
   function updateItemInvoiceTotals() {
     let taxableP = 0; let taxP = 0;
     itemInvoiceDrafts.forEach((r, idx) => {
-      const sub = Math.round(Number(r.qty || 0) * Number(r.rate || 0) * 100);
-      const tx = Math.round((sub * Number(r.gst_rate || 0)) / 100);
+      const { sub, tx, total } = calcLineNetPaise(r);
       taxableP += sub; taxP += tx;
       const cell = document.getElementById(`ivRowTot_${idx}`);
-      if (cell) cell.textContent = formatINR(sub + tx);
+      if (cell) cell.textContent = formatINR(total);
     });
-    document.getElementById("ivTaxSummary").textContent = `Taxable: ${formatINR(taxableP)} · GST: ${formatINR(taxP)} · Total: ${formatINR(taxableP + taxP)}`;
+    const extraP = Math.max(0, Math.round(Number(document.getElementById("ivExtraCharges")?.value || 0) * 100));
+    const autoRound = Boolean(document.getElementById("ivAutoRoundOff")?.checked);
+    const rawGrandP = taxableP + taxP + extraP;
+    const grandP = autoRound ? Math.round(rawGrandP / 100) * 100 : rawGrandP;
+    document.getElementById("ivTaxSummary").textContent = `Taxable: ${formatINR(taxableP)} · GST: ${formatINR(taxP)}${extraP > 0 ? ` · Extra: ${formatINR(extraP)}` : ""} · Total: ${formatINR(grandP)}`;
     renderLiveInvoicePreview();
   }
+  window.updateItemInvoiceTotals = updateItemInvoiceTotals;
 
   function generateNextVoucherNumber(vtype) {
     const prefix = vtype === "SALES" ? ((state.license && state.license.invoice_prefix) || "INV/26-27/") : `${vtype.slice(0, 3)}/`;
@@ -1653,6 +1732,7 @@
     } else if (!totals.amount_in_words) {
       totals = { ...totals, amount_in_words: `INR ${Math.round(Number(totals.grand_total || 0)).toLocaleString("en-IN")} Only (Offline Print)` };
     }
+    const partyPhone = (ledMap[partyName] && ledMap[partyName].phone) || "";
     const upiVpa = state.company.upiVpa || (state.license && state.license.upi_vpa) || "";
     const bankDetails = state.company.bankDetails || (state.license && state.license.bank_details) || {};
     const upiUri = upiVpa ? `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent((state.company.name || "Merchant").slice(0, 35))}&am=${Number(totals.grand_total || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Inv ${v.voucherNo}`)}` : "";
@@ -1662,8 +1742,21 @@
       voucher_id: v.id,
       voucher_no: v.voucherNo,
       voucher_date: v.date,
-      seller: { name: state.company.name, gstin: state.company.gstin, state_code: state.company.stateCode, upi_vpa: upiVpa, bank_details: bankDetails },
-      buyer: { name: partyName, gstin: partyGstin },
+      seller: {
+        name: state.company.name,
+        gstin: state.company.gstin,
+        state_code: state.company.stateCode,
+        upi_vpa: upiVpa,
+        bank_details: bankDetails,
+        address: bankDetails.address || "",
+        phone: bankDetails.phone || "",
+        email: bankDetails.email || "",
+        terms: bankDetails.terms || "",
+        invoice_theme: bankDetails.invoice_theme || "classic",
+        logo_data_url: bankDetails.logo_data_url || "",
+        signature_data_url: bankDetails.signature_data_url || "",
+      },
+      buyer: { name: partyName, gstin: partyGstin, phone: partyPhone },
       einvoice: null,
       items,
       totals,
@@ -1688,6 +1781,9 @@
           voucher_date: invDate,
           party_gstin: document.getElementById("ivPartyGstin").value.trim().toUpperCase(),
           narration: document.getElementById("ivNarration").value.trim(),
+          extra_charges: Math.max(0, Number(document.getElementById("ivExtraCharges")?.value || 0)),
+          extra_charges_label: (document.getElementById("ivExtraLabel")?.value || "Shipping & Packing Charges").trim(),
+          auto_round_off: Boolean(document.getElementById("ivAutoRoundOff")?.checked),
           items: itemInvoiceDrafts,
         }),
       });
@@ -1723,11 +1819,12 @@
       const fb = document.getElementById("ivFeedback");
       fb.className = "notice notice-success";
       fb.classList.remove("hidden");
+      const billTotalDisplay = res.grand_total || res.total_amount;
       const statusLead = res.queued_offline
-        ? `Saved OFFLINE ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)}) — Queued for Cloud Sync`
-        : `Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(res.total_amount)})${collectNow ? ` + ${invType === "SALES" ? "Receipt" : "Payment"} posted` : ""}`;
+        ? `Saved OFFLINE ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(billTotalDisplay)}) — Queued for Cloud Sync`
+        : `Saved ${escapeHtml(res.voucher_type)} <strong>${escapeHtml(res.voucher_no)}</strong> (₹${escapeHtml(billTotalDisplay)})${collectNow ? ` + ${invType === "SALES" ? "Receipt" : "Payment"} posted` : ""}`;
       fb.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>${statusLead}</span><div style="display:flex;gap:6px;"><button type="button" onclick="openTaxInvoiceById('${escapeHtml(res.voucher_id)}')" class="btn btn-primary btn-sm">A4 Tax Invoice PDF</button><button type="button" onclick="openThermalReceiptById('${escapeHtml(res.voucher_id)}')" class="btn btn-sm">80mm Thermal POS</button></div></div>`;
-      window.BooksToast?.success(`Invoice ${res.voucher_no} saved (${formatINR(toPaise(res.total_amount))})`);
+      window.BooksToast?.success(`Invoice ${res.voucher_no} saved (${formatINR(toPaise(billTotalDisplay))})`);
       if (res.queued_offline && res.localVoucher) {
         const localDto = buildLocalPrintablePayload(res.localVoucher);
         if (localDto) window.BooksPrint.openTaxInvoiceModal(localDto);
@@ -2079,7 +2176,7 @@
     const monthRowsHtml = mKeys.map((ym) => `<tr class="clickable-row" onclick="openLedgerDrawer('${escapeHtml(ledgerName)}','${filterMonthYm === ym ? "" : ym}')"><td class="num" style="font-weight:${filterMonthYm === ym ? "700" : "500"};">${escapeHtml(ym)} (${months[ym].cnt})</td><td class="num text-right">${formatINR(months[ym].dr)}</td><td class="num text-right">${formatINR(months[ym].cr)}</td></tr>`).join("");
 
     document.getElementById("drawerHeading").textContent = led.name;
-    document.getElementById("drawerSubheading").textContent = `${led.parentGroup}${led.gstin ? ` · GSTIN ${led.gstin}` : ""}${led.msmeCategory && led.msmeCategory !== "NONE" ? ` · MSME ${led.msmeCategory}` : ""}${filterMonthYm ? ` · Filtered: ${filterMonthYm}` : ""}`;
+    document.getElementById("drawerSubheading").textContent = `${led.parentGroup}${led.gstin ? ` · GSTIN ${led.gstin}` : ""}${led.phone ? ` · Ph ${led.phone}` : ""}${led.msmeCategory && led.msmeCategory !== "NONE" ? ` · MSME ${led.msmeCategory}` : ""}${filterMonthYm ? ` · Filtered: ${filterMonthYm}` : ""}`;
     document.getElementById("drawerBody").innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;">
         <div class="kpi-grid">
@@ -2099,6 +2196,7 @@
       </div>
     `;
     document.getElementById("drawerFooter").innerHTML = `
+      <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); openMasterModal('${escapeHtml(led.name)}')" class="btn btn-sm">Edit Party Details</button>
       <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); switchView('parties'); const s=document.getElementById('stmtPartySelect'); if(s){s.value='${escapeHtml(led.name)}'; loadPartyStatementUI();}" class="btn btn-primary btn-sm">Open Full Khata</button>
       <button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('KHATA','${escapeHtml(led.name)}')" class="btn btn-success btn-sm">WhatsApp Khata</button>
     `;
@@ -2138,10 +2236,29 @@
       ` : ""}
     `;
     document.getElementById("drawerFooter").innerHTML = `
+      <button type="button" onclick="editStockItemFromDrawer('${escapeHtml(it.name)}')" class="btn btn-sm">Edit Rate / Barcode</button>
       <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); openBarcodePrintModal('${escapeHtml(it.name)}')" class="btn btn-sm">Print Barcode Labels</button>
       <button type="button" onclick="document.getElementById('detailDrawerDialog').close(); switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item'); window.__books.pickStockItem(0,'${escapeHtml(it.name)}');" class="btn btn-primary btn-sm">+ Bill This Item Now</button>
     `;
     if (!dlg.open) dlg.showModal();
+  };
+
+  window.editStockItemFromDrawer = function (itemName) {
+    const it = (state.stockItems || []).find((s) => s.name === itemName);
+    document.getElementById("detailDrawerDialog")?.close();
+    if (!it) return;
+    switchView("stock");
+    const disc = document.getElementById("stockFormDisclosure");
+    if (disc) disc.open = true;
+    document.getElementById("stName").value = it.name || "";
+    if (document.getElementById("stBarcode")) document.getElementById("stBarcode").value = it.barcode || "";
+    document.getElementById("stHsn").value = it.hsn_code || "";
+    document.getElementById("stUnit").value = it.base_unit || "Nos";
+    document.getElementById("stGst").value = String(Math.round(Number(it.gst_rate ?? 5)));
+    document.getElementById("stSellRate").value = Number(it.selling_rate || 0).toFixed(2);
+    document.getElementById("stBuyRate").value = Number(it.purchase_rate || 0).toFixed(2);
+    document.getElementById("stOpenQty").value = Number(it.opening_qty ?? 0);
+    document.getElementById("stSellRate")?.focus();
   };
 
   window.loadPartyStatementUI = async function () {
@@ -2158,15 +2275,74 @@
   window.printCurrentPartyStatement = function () { if (lastPartyStatement) window.BooksPrint.openPartyStatementModal(state.company.name, lastPartyStatement); };
 
   // Company Settings & Commercial Billing
+  let brandLogoDataUrl = "";
+  let brandSignDataUrl = "";
+
+  function refreshBrandImagePreviews() {
+    const lp = document.getElementById("cfgLogoPreview");
+    if (lp) {
+      lp.src = brandLogoDataUrl || "";
+      lp.style.display = brandLogoDataUrl ? "block" : "none";
+    }
+    const sp = document.getElementById("cfgSignPreview");
+    if (sp) {
+      sp.src = brandSignDataUrl || "";
+      sp.style.display = brandSignDataUrl ? "block" : "none";
+    }
+  }
+
+  window.handleBrandImageUpload = function (event, kind) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = kind === "logo" ? 200 : 220;
+        const maxH = kind === "logo" ? 100 : 84;
+        const scale = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
+        const w = Math.max(20, Math.round((img.width || maxW) * scale));
+        const h = Math.max(16, Math.round((img.height || maxH) * scale));
+        const cvs = document.createElement("canvas");
+        cvs.width = w; cvs.height = h;
+        const ctx = cvs.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = cvs.toDataURL("image/png");
+          if (kind === "logo") brandLogoDataUrl = dataUrl;
+          else brandSignDataUrl = dataUrl;
+          refreshBrandImagePreviews();
+          window.BooksToast?.show(`${kind === "logo" ? "Logo" : "Signature"} loaded — click Save Company Branding to apply on invoices.`, "info", { durationMs: 2600 });
+        }
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.clearBrandImage = function (kind) {
+    if (kind === "logo") brandLogoDataUrl = "";
+    else brandSignDataUrl = "";
+    refreshBrandImagePreviews();
+  };
+
   function populateSettingsForm() {
     const lic = state.license || {}; const bank = lic.bank_details || {};
     document.getElementById("cfgBizName").value = state.company.name || "";
     document.getElementById("cfgGstin").value = state.company.gstin || "";
     document.getElementById("cfgInvPrefix").value = lic.invoice_prefix || "INV/26-27/";
     document.getElementById("cfgUpiVpa").value = lic.upi_vpa || "";
+    if (document.getElementById("cfgPhone")) document.getElementById("cfgPhone").value = bank.phone || "";
+    if (document.getElementById("cfgEmail")) document.getElementById("cfgEmail").value = bank.email || "";
     document.getElementById("cfgBankName").value = bank.bank_name || "";
     document.getElementById("cfgBankAc").value = bank.account_no || "";
     document.getElementById("cfgBankIfsc").value = bank.ifsc || "";
+    if (document.getElementById("cfgInvTheme")) document.getElementById("cfgInvTheme").value = bank.invoice_theme || "classic";
+    if (document.getElementById("cfgAddress")) document.getElementById("cfgAddress").value = bank.address || "";
+    if (document.getElementById("cfgTerms")) document.getElementById("cfgTerms").value = bank.terms || "1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction.";
+    brandLogoDataUrl = bank.logo_data_url || "";
+    brandSignDataUrl = bank.signature_data_url || "";
+    refreshBrandImagePreviews();
   }
   window.saveBusinessSettingsUI = async function (event) {
     event.preventDefault();
@@ -2178,11 +2354,22 @@
           gstin: document.getElementById("cfgGstin").value.trim().toUpperCase(),
           invoice_prefix: document.getElementById("cfgInvPrefix").value.trim(),
           upi_vpa: document.getElementById("cfgUpiVpa").value.trim(),
-          bank_details: { bank_name: document.getElementById("cfgBankName").value.trim(), account_no: document.getElementById("cfgBankAc").value.trim(), ifsc: document.getElementById("cfgBankIfsc").value.trim().toUpperCase() },
+          bank_details: {
+            bank_name: document.getElementById("cfgBankName").value.trim(),
+            account_no: document.getElementById("cfgBankAc").value.trim(),
+            ifsc: document.getElementById("cfgBankIfsc").value.trim().toUpperCase(),
+            phone: (document.getElementById("cfgPhone")?.value || "").trim(),
+            email: (document.getElementById("cfgEmail")?.value || "").trim(),
+            address: (document.getElementById("cfgAddress")?.value || "").trim(),
+            terms: (document.getElementById("cfgTerms")?.value || "").trim(),
+            invoice_theme: document.getElementById("cfgInvTheme")?.value || "classic",
+            logo_data_url: brandLogoDataUrl || "",
+            signature_data_url: brandSignDataUrl || "",
+          },
         }),
       });
       await window.syncWithBackend();
-      showElMsg("settingsFeedback", "Business GSTIN, Invoice Prefix & UPI settings saved.", false);
+      showElMsg("settingsFeedback", "Business branding, address, UPI & invoice settings saved.", false);
     } catch (err) { showElMsg("settingsFeedback", String(err.message || err), true); }
   };
 
@@ -2728,25 +2915,56 @@
     const lang = document.getElementById("waLangSelect").value || "en";
     const upi = document.getElementById("waUpiInput").value.trim() || (state.license && state.license.upi_vpa) || "";
     const row = computeTrialBalance().rows.find((r) => r.ledgerName === party);
+    const led = (state.ledgers || []).find((l) => l.name === party);
     const due = row ? formatINR(Math.max(0, row.closeDr - row.closeCr)) : "₹0.00";
     const upiLine = upi ? `\nUPI ID: ${upi}` : "";
-    document.getElementById("waMessagePreview").textContent = lang === "gu"
+    const text = lang === "gu"
       ? `નમસ્તે ${party} જી,\n${state.company.name} તરફથી ખાતાની બાકી રકમ ${due} કન્ફર્મ કરી પેમેન્ટ કરવા વિનંતી છે.${upiLine}`
       : lang === "hi"
       ? `Namaste ${party} ji,\n${state.company.name} ke hisab se aapka pending balance ${due} hai. Kripya payment kar ke CONFIRM reply karein.${upiLine}`
       : `Hello ${party},\nBalance confirmation from ${state.company.name}: ${due} pending.${upiLine}`;
+    document.getElementById("waMessagePreview").textContent = text;
+    const directBtn = document.getElementById("waDirectSendLink");
+    if (directBtn) {
+      let digits = String((led && led.phone) || "").replace(/\D/g, "");
+      if (digits.length === 10) digits = "91" + digits;
+      if (digits.length >= 10) {
+        directBtn.href = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+        directBtn.classList.remove("hidden");
+      } else {
+        directBtn.classList.add("hidden");
+      }
+    }
   };
   window.copyWhatsAppMessage = function () { if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById("waMessagePreview").textContent); };
 
-  window.openMasterModal = function () {
-    document.getElementById("mName").value = "";
+  window.openMasterModal = function (editLedgerName = null) {
+    const led = editLedgerName ? (state.ledgers || []).find((l) => l.name === editLedgerName) : null;
+    document.getElementById("mName").value = led ? led.name : "";
+    if (led && document.getElementById("mGroup")) document.getElementById("mGroup").value = led.parentGroup || "Sundry Debtors";
+    document.getElementById("mGstin").value = led ? (led.gstin || "") : "";
+    if (document.getElementById("mPhone")) document.getElementById("mPhone").value = led ? (led.phone || "") : "";
+    if (document.getElementById("mUdyam")) document.getElementById("mUdyam").value = led ? (led.udyamNo || "") : "";
+    if (document.getElementById("mMsme")) document.getElementById("mMsme").value = led ? (led.msmeCategory || "NONE") : "NONE";
+    if (document.getElementById("mOpening")) document.getElementById("mOpening").value = led ? (Number(led.openingPaise || 0) / 100).toFixed(2) : "0.00";
+    if (document.getElementById("mDrCr")) document.getElementById("mDrCr").value = led ? (led.openingDrCr || "DR") : "DR";
     const dlg = document.getElementById("masterDialog"); if (!dlg.open) dlg.showModal();
   };
   window.submitMasterDialog = async function (event) {
     event.preventDefault();
     try {
       await apiFetch(`/accounting/companies/${state.company.id}/ledgers`, {
-        method: "POST", body: JSON.stringify({ name: document.getElementById("mName").value.trim(), parent_group: document.getElementById("mGroup").value, gstin: document.getElementById("mGstin").value.trim().toUpperCase(), msme_category: document.getElementById("mMsme").value, opening_balance: Number(document.getElementById("mOpening").value || 0), opening_dr_cr: document.getElementById("mDrCr").value }),
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("mName").value.trim(),
+          parent_group: document.getElementById("mGroup").value,
+          gstin: document.getElementById("mGstin").value.trim().toUpperCase(),
+          phone: (document.getElementById("mPhone")?.value || "").trim(),
+          udyam_no: (document.getElementById("mUdyam")?.value || "").trim().toUpperCase(),
+          msme_category: document.getElementById("mMsme").value,
+          opening_balance: Number(document.getElementById("mOpening").value || 0),
+          opening_dr_cr: document.getElementById("mDrCr").value,
+        }),
       });
       document.getElementById("masterDialog").close();
       await window.syncWithBackend();

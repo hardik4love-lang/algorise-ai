@@ -1205,6 +1205,7 @@ class ItemizedInvoiceLine(BaseModel):
     qty: float = Field(..., gt=0)
     unit: str = Field("Nos", max_length=24)
     rate: float = Field(..., gt=0)
+    discount_pct: float = Field(0.0, ge=0, le=100)
     gst_rate: float = Field(5.0, ge=0, le=28)
 
 
@@ -1216,6 +1217,9 @@ class ItemizedInvoiceRequest(BaseModel):
     party_gstin: str = Field("", max_length=15)
     party_state_code: Optional[str] = None
     narration: str = Field("", max_length=512)
+    extra_charges: float = Field(0.0, ge=0)
+    extra_charges_label: str = Field("Shipping & Packing Charges", max_length=64)
+    auto_round_off: bool = False
     actor: str = Field("accountant", max_length=64)
     items: List[ItemizedInvoiceLine]
 
@@ -1382,6 +1386,9 @@ async def post_itemized_gst_invoice(
             party_state_code=req.party_state_code,
             narration=req.narration,
             actor=req.actor,
+            extra_charges=req.extra_charges,
+            extra_charges_label=req.extra_charges_label,
+            auto_round_off=req.auto_round_off,
         )
     except AccountingError as exc:
         msg = str(exc)

@@ -13,7 +13,7 @@
   <link rel="icon" href="/assets/booksos.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/assets/booksos-icon-192.png" />
   <link rel="manifest" href="/algorise-accounting/manifest.webmanifest" />
-  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261213" />
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261216" />
 </head>
 <body class="theme-light stripe-view app-locked">
 
@@ -267,6 +267,18 @@
           </div>
 
           <div id="dashboardTilesPane" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="firstRunChecklistCard" class="hidden notice notice-info" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;">
+              <div>
+                <div style="font-weight:700;font-size:12.5px;margin-bottom:2px;">Complete Shop Setup (Go Live in 2 Minutes)</div>
+                <div id="firstRunChecklistText" style="font-size:11.5px;color:var(--text-secondary);">Add your shop logo, address &amp; terms, stock items, and create your first GST invoice.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" onclick="switchView('settings-billing'); switchSettingsTab('company')" class="btn btn-xs btn-primary">1. Shop Branding &amp; Logo</button>
+                <button type="button" onclick="switchView('stock'); const d=document.getElementById('stockFormDisclosure'); if(d) d.open=true;" class="btn btn-xs">2. Add Stock / SKU</button>
+                <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="btn btn-xs btn-success">3. First Bill (F8)</button>
+                <button type="button" onclick="window.dismissSetupChecklist && window.dismissSetupChecklist()" class="btn btn-xs btn-ghost" title="Hide checklist">✕</button>
+              </div>
+            </div>
             <div class="kpi-grid">
               <div class="kpi-card kpi-brand" style="cursor:pointer;" onclick="switchView('banking')">
                 <div class="kpi-label">Cash &amp; Bank Balance</div>
@@ -288,6 +300,12 @@
                 <div id="kpiMsmeRisk" class="kpi-value num">₹0.00</div>
                 <div id="kpiMsmeCount" class="kpi-meta">0 bills near 15/45-day limit</div>
               </div>
+            </div>
+            <div id="ownerPulseStrip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;background:var(--bg-surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:11.5px;">
+              <div><span style="color:var(--text-muted);">Total Sales:</span> <strong id="ownerSalesVal" class="num">₹0.00</strong></div>
+              <div><span style="color:var(--text-muted);">Total Purchases:</span> <strong id="ownerPurchVal" class="num">₹0.00</strong></div>
+              <div><span style="color:var(--text-muted);">To Pay (Creditors):</span> <strong id="ownerPayablesVal" class="num">₹0.00</strong></div>
+              <div style="cursor:pointer;" onclick="switchView('stock'); const chk=document.getElementById('stockLowOnlyChk'); if(chk){chk.checked=true; renderStockItemsTable();}"><span style="color:var(--text-muted);">Low Stock Alerts:</span> <strong id="ownerLowStockVal" class="num">0 SKUs</strong></div>
             </div>
 
             <!-- EXECUTIVE FINANCIAL VISUALIZATIONS (100% OFFLINE SVG) -->
@@ -435,13 +453,14 @@
                       <thead>
                         <tr>
                           <th>Item / Service</th>
-                          <th style="width:76px;">HSN/SAC</th>
-                          <th class="text-right" style="width:78px;">Qty</th>
-                          <th style="width:58px;">Unit</th>
-                          <th class="text-right" style="width:88px;">Rate (₹)</th>
-                          <th class="text-right" style="width:72px;">GST %</th>
-                          <th class="text-right" style="width:94px;">Total</th>
-                          <th style="width:30px;"></th>
+                          <th style="width:60px;">HSN/SAC</th>
+                          <th class="text-right" style="width:50px;">Qty</th>
+                          <th style="width:42px;">Unit</th>
+                          <th class="text-right" style="width:64px;">Rate (₹)</th>
+                          <th class="text-right" style="width:50px;">Disc %</th>
+                          <th class="text-right" style="width:46px;">GST %</th>
+                          <th class="text-right" style="width:76px;">Total</th>
+                          <th style="width:28px;"></th>
                         </tr>
                       </thead>
                       <tbody id="ivLinesBody"></tbody>
@@ -460,6 +479,18 @@
                     <summary><span>Alt+A: HSN GST Tax Analysis</span><span id="ivTaxModeBadge" style="font-size:11px;color:var(--text-muted);font-weight:500;">Intra-State CGST+SGST</span></summary>
                     <div id="ivTaxAnalysisBody" class="disclosure-body" style="padding:10px;"></div>
                   </details>
+
+                  <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                      <label for="ivExtraCharges" class="field-label" style="margin:0;font-size:11.5px;">Extra / Shipping (₹)</label>
+                      <input type="text" id="ivExtraLabel" value="Shipping &amp; Packing Charges" oninput="updateItemInvoiceTotals()" style="width:158px;padding:4px 7px;font-size:11.5px;" />
+                      <input type="number" step="0.01" min="0" id="ivExtraCharges" value="0.00" oninput="updateItemInvoiceTotals()" class="num text-right" style="width:92px;padding:4px 7px;font-size:12px;" />
+                    </div>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+                      <input type="checkbox" id="ivAutoRoundOff" checked onchange="updateItemInvoiceTotals()" style="width:auto;" />
+                      Auto Round-Off to ₹1
+                    </label>
+                  </div>
 
                   <!-- Inline Quick Settlement Split (Zoho / Vyapar style) -->
                   <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
@@ -574,7 +605,7 @@
             <!-- Tally Orders & Challans Panel (Multi-Item Capable) -->
             <div id="ordersChallansPanel" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
               <form id="orderCreateForm" onsubmit="BooksTallyPro && BooksTallyPro.submitOrder(event)" class="form-grid">
-                <div><label class="field-label">Document Type</label><select id="ordType"><option value="SALES_ORDER">Sales Order (Alt+F5)</option><option value="PURCHASE_ORDER">Purchase Order (Alt+F4)</option><option value="DELIVERY_NOTE">Delivery Note / Challan (Alt+F8)</option><option value="RECEIPT_NOTE">Receipt Note / GRN (Alt+F9)</option><option value="REJECTION_OUT">Rejection Out</option><option value="REJECTION_IN">Rejection In</option></select></div>
+                <div><label class="field-label">Document Type</label><select id="ordType"><option value="QUOTATION">Estimate / Quotation</option><option value="SALES_ORDER" selected>Sales Order (Alt+F5)</option><option value="PURCHASE_ORDER">Purchase Order (Alt+F4)</option><option value="DELIVERY_NOTE">Delivery Note / Challan (Alt+F8)</option><option value="RECEIPT_NOTE">Receipt Note / GRN (Alt+F9)</option><option value="REJECTION_OUT">Rejection Out</option><option value="REJECTION_IN">Rejection In</option></select></div>
                 <div><label class="field-label">Doc No</label><input type="text" id="ordNo" placeholder="Auto or e.g. SO-26-01" class="num" /></div>
                 <div><label class="field-label">Date</label><input type="date" id="ordDate" class="num" /></div>
                 <div><label class="field-label">Party Name *</label><input type="text" id="ordParty" required placeholder="Customer or Supplier name" /></div>
@@ -631,6 +662,13 @@
                 </div>
               </details>
               <div id="stockFormFeedback" class="hidden notice" style="margin-bottom:14px;"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <input type="search" id="stockSearchInput" oninput="renderStockItemsTable()" placeholder="Search Stock by Item Name, HSN, or Barcode/SKU..." style="max-width:340px;height:32px;font-size:12px;" />
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+                  <input type="checkbox" id="stockLowOnlyChk" onchange="renderStockItemsTable()" style="width:auto;" />
+                  Show Low Stock Only (&le; 5 qty)
+                </label>
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead><tr><th>Item Name &amp; Barcode</th><th>HSN/SAC</th><th>GST%</th><th class="text-right">Sale Price</th><th class="text-right">Opening</th><th class="text-right">Closing Stock</th><th class="text-right action-col">Labels</th></tr></thead>
@@ -990,7 +1028,10 @@
             </div>
             <div class="notice notice-success">
               <pre id="waMessagePreview" style="white-space:pre-wrap;font-family:inherit;margin:0 0 10px;"></pre>
-              <button type="button" onclick="copyWhatsAppMessage()" class="btn btn-success btn-sm">Copy Message Text</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button type="button" onclick="copyWhatsAppMessage()" class="btn btn-success btn-sm">Copy Message Text</button>
+                <a id="waDirectSendLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm hidden">Open WhatsApp Chat →</a>
+              </div>
             </div>
           </div>
         </section>
@@ -1166,15 +1207,42 @@
 
             <!-- Company & Invoice Settings Tab -->
             <div id="stab-company" class="stab-pane hidden" style="display:flex;flex-direction:column;gap:16px;">
-              <form id="settingsForm" onsubmit="saveBusinessSettingsUI(event)" class="form-grid">
-                <div><label class="field-label">Legal Business Name *</label><input type="text" id="cfgBizName" required /></div>
-                <div><label class="field-label">GSTIN (15-Character)</label><input type="text" id="cfgGstin" maxlength="15" class="num" placeholder="24AABCA1234F1Z5" /></div>
-                <div><label class="field-label">Invoice Prefix</label><input type="text" id="cfgInvPrefix" value="INV/26-27/" class="num" /></div>
-                <div><label class="field-label">Your Merchant UPI ID (for Invoice QR)</label><input type="text" id="cfgUpiVpa" class="num" placeholder="yourbusiness@okaxis" /></div>
-                <div><label class="field-label">Bank Name</label><input type="text" id="cfgBankName" placeholder="HDFC Bank" /></div>
-                <div><label class="field-label">Account Number</label><input type="text" id="cfgBankAc" class="num" placeholder="Account Number" /></div>
-                <div><label class="field-label">IFSC Code</label><input type="text" id="cfgBankIfsc" class="num" placeholder="HDFC0000123" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Company Settings</button></div>
+              <form id="settingsForm" onsubmit="saveBusinessSettingsUI(event)" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="form-grid">
+                  <div><label class="field-label">Legal Business Name *</label><input type="text" id="cfgBizName" required /></div>
+                  <div><label class="field-label">GSTIN (15-Character)</label><input type="text" id="cfgGstin" maxlength="15" class="num" placeholder="24AABCA1234F1Z5" /></div>
+                  <div><label class="field-label">Invoice Prefix</label><input type="text" id="cfgInvPrefix" value="INV/26-27/" class="num" /></div>
+                  <div><label class="field-label">Your Merchant UPI ID (for Invoice QR)</label><input type="text" id="cfgUpiVpa" class="num" placeholder="yourbusiness@okaxis" /></div>
+                  <div><label class="field-label">Business Phone / WhatsApp</label><input type="text" id="cfgPhone" class="num" placeholder="+91 98250 12345" /></div>
+                  <div><label class="field-label">Business Email</label><input type="email" id="cfgEmail" placeholder="billing@yourfirm.com" /></div>
+                  <div><label class="field-label">Bank Name</label><input type="text" id="cfgBankName" placeholder="HDFC Bank" /></div>
+                  <div><label class="field-label">Account Number</label><input type="text" id="cfgBankAc" class="num" placeholder="Account Number" /></div>
+                  <div><label class="field-label">IFSC Code</label><input type="text" id="cfgBankIfsc" class="num" placeholder="HDFC0000123" /></div>
+                  <div><label class="field-label">Invoice Print Theme</label><select id="cfgInvTheme"><option value="classic">Classic Executive Slate</option><option value="vyapar">Vyapar Retail Emerald</option><option value="royal">Royal GST Blue</option><option value="tally">Tally Crisp Monochrome</option></select></div>
+                </div>
+                <div class="form-row-2">
+                  <div><label class="field-label">Business Full Address &amp; State / PIN (Printed on GST Invoices)</label><textarea id="cfgAddress" rows="2" placeholder="Shop No 14, Ring Road Textile Market, Surat - 395002, Gujarat"></textarea></div>
+                  <div><label class="field-label">Invoice Terms &amp; Conditions</label><textarea id="cfgTerms" rows="2" placeholder="1. Goods once sold will not be taken back. 2. Subject to local jurisdiction."></textarea></div>
+                </div>
+                <div class="form-row-2" style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+                  <div>
+                    <label class="field-label">Company Logo (Printed on A4 Invoice &amp; Header)</label>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                      <img id="cfgLogoPreview" alt="" style="width:48px;height:36px;object-fit:contain;border:1px solid var(--border);background:#FFFFFF;border-radius:4px;display:none;" />
+                      <label class="btn btn-xs">Upload Logo<input type="file" id="cfgLogoInput" accept="image/*" onchange="window.handleBrandImageUpload && window.handleBrandImageUpload(event,'logo')" class="hidden" /></label>
+                      <button type="button" onclick="window.clearBrandImage && window.clearBrandImage('logo')" class="btn btn-xs btn-ghost">Remove</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="field-label">Authorised Signature / Stamp Image</label>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                      <img id="cfgSignPreview" alt="" style="width:72px;height:36px;object-fit:contain;border:1px solid var(--border);background:#FFFFFF;border-radius:4px;display:none;" />
+                      <label class="btn btn-xs">Upload Signature<input type="file" id="cfgSignInput" accept="image/*" onchange="window.handleBrandImageUpload && window.handleBrandImageUpload(event,'sign')" class="hidden" /></label>
+                      <button type="button" onclick="window.clearBrandImage && window.clearBrandImage('sign')" class="btn btn-xs btn-ghost">Remove</button>
+                    </div>
+                  </div>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Save Company Branding &amp; Invoice Settings</button></div>
               </form>
               <div id="settingsFeedback" class="hidden notice"></div>
 
@@ -1393,6 +1461,10 @@
         </select></div>
         <div><label class="field-label">GSTIN (Optional)</label><input type="text" id="mGstin" maxlength="15" class="num" placeholder="24AABCN1234F1Z2" /></div>
       </div>
+      <div class="form-row-2">
+        <div><label class="field-label">Mobile / WhatsApp (10 digits)</label><input type="text" id="mPhone" maxlength="20" class="num" placeholder="+91 98250 12345" /></div>
+        <div><label class="field-label">Udyam MSME No (Optional)</label><input type="text" id="mUdyam" maxlength="32" class="num" placeholder="UDYAM-GJ-22-0000000" /></div>
+      </div>
       <div class="form-row-3">
         <div><label class="field-label">MSME Status</label><select id="mMsme"><option value="NONE">Regular</option><option value="MICRO">Micro Enterprise</option><option value="SMALL">Small Enterprise</option></select></div>
         <div><label class="field-label">Opening Bal (₹)</label><input type="number" step="0.01" min="0" id="mOpening" value="0.00" class="num" /></div>
@@ -1410,6 +1482,7 @@
     <div class="dialog-head no-print">
       <h1 id="printDialogHeading" class="dialog-title">Print / Save as PDF Preview</h1>
       <form method="dialog" style="display:flex;gap:8px;align-items:center;margin:0;">
+        <button type="button" id="printToggleThermal58Btn" onclick="window.BooksPrint && window.BooksPrint.openThermalReceiptModal(null, 58)" class="btn btn-sm hidden">Thermal 58mm</button>
         <button type="button" id="printToggleThermalBtn" onclick="window.BooksPrint && window.BooksPrint.openThermalReceiptModal(null, 80)" class="btn btn-sm hidden">Thermal 80mm POS</button>
         <button type="button" id="printToggleA4Btn" onclick="window.BooksPrint && window.BooksPrint.openTaxInvoiceModal(window.BooksPrint.getLastInvoicePayload())" class="btn btn-sm hidden">A4 Invoice</button>
         <button type="button" onclick="window.print()" autofocus class="btn btn-success btn-sm">Print / Save PDF</button>
@@ -1541,10 +1614,10 @@
   <script src="/config.js"></script>
   <script src="/algorise-accounting/qr.js?v=20261205"></script>
   <script src="/algorise-accounting/barcode.js?v=20261216"></script>
-  <script src="/algorise-accounting/invoice-print.js?v=20261213"></script>
+  <script src="/algorise-accounting/invoice-print.js?v=20261216"></script>
   <script src="/algorise-accounting/tally-pro-print.js?v=20261205"></script>
-  <script src="/algorise-accounting/offline-sync.js?v=20261210&b=20261213"></script>
-  <script src="/algorise-accounting/app.js?v=20261210&b=20261215"></script>
-  <script src="/algorise-accounting/tally-pro.js?v=20261213"></script>
+  <script src="/algorise-accounting/offline-sync.js?v=20261210&b=20261216"></script>
+  <script src="/algorise-accounting/app.js?v=20261210&b=20261216"></script>
+  <script src="/algorise-accounting/tally-pro.js?v=20261216"></script>
 </body>
 </html>

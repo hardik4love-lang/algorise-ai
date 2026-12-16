@@ -182,10 +182,10 @@
         if (!body) return;
         body.innerHTML = ordersCache.length
           ? ordersCache.map((o) => {
-              const canChallan = o.status === "OPEN" && (o.order_type === "SALES_ORDER" || o.order_type === "PURCHASE_ORDER");
-              const nextChallan = o.order_type === "SALES_ORDER" ? "DELIVERY_NOTE" : "RECEIPT_NOTE";
-              const nextInv = (o.order_type === "SALES_ORDER" || o.order_type === "DELIVERY_NOTE") ? "SALES" : "PURCHASE";
-              const canInvoice = o.status === "OPEN" && ["SALES_ORDER", "PURCHASE_ORDER", "DELIVERY_NOTE", "RECEIPT_NOTE"].includes(o.order_type);
+              const canChallan = o.status === "OPEN" && (o.order_type === "SALES_ORDER" || o.order_type === "PURCHASE_ORDER" || o.order_type === "QUOTATION");
+              const nextChallan = o.order_type === "PURCHASE_ORDER" ? "RECEIPT_NOTE" : "DELIVERY_NOTE";
+              const nextInv = (o.order_type === "SALES_ORDER" || o.order_type === "DELIVERY_NOTE" || o.order_type === "QUOTATION") ? "SALES" : "PURCHASE";
+              const canInvoice = o.status === "OPEN" && ["QUOTATION", "SALES_ORDER", "PURCHASE_ORDER", "DELIVERY_NOTE", "RECEIPT_NOTE"].includes(o.order_type);
               return `<tr>
                 <td class="num">${esc(o.doc_date)}</td>
                 <td><span class="badge badge-info">${esc(o.order_type)}</span></td>

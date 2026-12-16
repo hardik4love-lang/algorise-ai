@@ -613,6 +613,7 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
                 assert "AlgoriseBooksOS/Setup_Wizard.ps1" in names
                 assert "AlgoriseBooksOS/Launch_BooksOS.vbs" in names
                 assert "AlgoriseBooksOS/Install_BooksOS_Other_Drive.bat" in names
+                assert "AlgoriseBooksOS/Uninstall_BooksOS.ps1" in names
                 assert "AlgoriseBooksOS/booksos_desktop.py" in names
                 assert "AlgoriseBooksOS/dist/assets/booksos.ico" in names
                 assert "AlgoriseBooksOS/dist/assets/booksos-icon-192.png" in names

@@ -182,11 +182,12 @@
       for (const it of items) {
         const qty = Number(it.qty || 0);
         const rate = Number(it.rate || 0);
+        const disc = Math.min(100, Math.max(0, Number(it.discount_pct || 0)));
         const gstRate = Number(it.gst_rate || 0);
-        const sub = qty * rate;
-        const tax = (sub * gstRate) / 100;
-        const c = isInter ? 0 : tax / 2;
-        const s = isInter ? 0 : tax - c;
+        const sub = Math.round(qty * rate * (1 - disc / 100) * 100) / 100;
+        const tax = Math.round(((sub * gstRate) / 100) * 100) / 100;
+        const c = isInter ? 0 : Math.round((tax / 2) * 100) / 100;
+        const s = isInter ? 0 : Math.round((tax - c) * 100) / 100;
         const i = isInter ? tax : 0;
         taxable += sub;
         cgst += c;
@@ -198,6 +199,7 @@
           qty: qty.toFixed(2),
           unit: it.unit || "Nos",
           rate: rate.toFixed(2),
+          discount_pct: disc.toFixed(2),
           taxable_value: sub.toFixed(2),
           gst_rate: gstRate.toFixed(2),
           cgst: c.toFixed(2),
@@ -206,7 +208,11 @@
           line_total: (sub + tax).toFixed(2),
         });
       }
-      const total = taxable + cgst + sgst + igst;
+      const extraAmt = Math.max(0, Math.round(Number(payload.extra_charges || 0) * 100) / 100);
+      const extraLabel = String(payload.extra_charges_label || "Shipping & Packing Charges").slice(0, 64);
+      const rawTotal = Math.round((taxable + cgst + sgst + igst + extraAmt) * 100) / 100;
+      const total = payload.auto_round_off ? Math.round(rawTotal) : rawTotal;
+      const roundDiff = Math.round((total - rawTotal) * 100) / 100;
       const vType = payload.voucher_type || "SALES";
       const isCreditParty = vType === "PURCHASE" || vType === "CREDIT_NOTE";
       const baseLedger = vType === "PURCHASE" || vType === "DEBIT_NOTE" ? "Purchase GST" : "Sales GST";
@@ -222,6 +228,12 @@
       } else {
         if (cgst > 0) entries.push({ ledgerName: isInputTax ? "CGST Input" : "CGST Output", drCr: baseSide, amountPaise: Math.round(cgst * 100), billRef: "" });
         if (sgst > 0) entries.push({ ledgerName: isInputTax ? "SGST Input" : "SGST Output", drCr: baseSide, amountPaise: Math.round(sgst * 100), billRef: "" });
+      }
+      if (extraAmt > 0) {
+        entries.push({ ledgerName: extraLabel, drCr: baseSide, amountPaise: Math.round(extraAmt * 100), billRef: "" });
+      }
+      if (roundDiff !== 0) {
+        entries.push({ ledgerName: "Round Off", drCr: roundDiff > 0 ? baseSide : partySide, amountPaise: Math.round(Math.abs(roundDiff) * 100), billRef: "" });
       }
       return {
         voucher_id: queueId,
@@ -250,6 +262,9 @@
             cgst: cgst.toFixed(2),
             sgst: sgst.toFixed(2),
             igst: igst.toFixed(2),
+            extra_charges: extraAmt.toFixed(2),
+            extra_charges_label: extraLabel,
+            round_off: roundDiff.toFixed(2),
             grand_total: total.toFixed(2),
           },
           entries,

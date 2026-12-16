@@ -2540,7 +2540,7 @@ def create_inventory_order(store: AccountingStore, company_id: str, payload: Dic
     """Create PO, SO, Receipt Note (GRN), Delivery Note (Challan), Rejection Out/In."""
     ensure_company_tally_defaults(store, company_id)
     otype = str(payload.get("order_type") or "SALES_ORDER").upper().strip()
-    valid_types = {"PURCHASE_ORDER", "SALES_ORDER", "RECEIPT_NOTE", "DELIVERY_NOTE", "REJECTION_OUT", "REJECTION_IN"}
+    valid_types = {"QUOTATION", "PURCHASE_ORDER", "SALES_ORDER", "RECEIPT_NOTE", "DELIVERY_NOTE", "REJECTION_OUT", "REJECTION_IN"}
     if otype not in valid_types:
         raise AccountingError(f"Unsupported order_type: {otype}")
     items = payload.get("items") or []
@@ -2722,13 +2722,14 @@ def convert_order_to_voucher(store: AccountingStore, company_id: str, order_id: 
                 {
                     "item_name": i["item_name"],
                     "qty": float(i["qty"]),
-                    "rate": round(float(_q2(i["rate"])) * (1.0 - float(_q2(i["discount_pct"])) / 100.0), 2),
+                    "rate": float(_q2(i["rate"])),
+                    "discount_pct": float(_q2(i.get("discount_pct", 0))),
                 }
                 for i in raw_items
             ],
             voucher_date=doc_dt, voucher_no=doc_no, party_gstin=pgst, narration=f"Converted from {ord_obj['order_type']} {ord_obj['doc_no']}", actor=actor,
         )
-        vid = v["voucher"]["voucher_id"]
+        vid = v["voucher_id"] if "voucher_id" in v else v["voucher"]["voucher_id"]
     else:
         v = post_voucher_pro(store, company_id, target, doc_dt, entries, voucher_no=doc_no, narration=f"Billed against {ord_obj['order_type']} {ord_obj['doc_no']}", party_gstin=pgst, actor=actor)
         vid = v["voucher_id"]

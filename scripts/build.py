@@ -258,6 +258,7 @@ def build_offline_desktop_zip() -> str:
         "Launch_BooksOS.vbs",
         "Install_BooksOS_Other_Drive.bat",
         "Create_Desktop_Shortcut.bat",
+        "Uninstall_BooksOS.ps1",
         "booksos_desktop.py",
         "requirements.txt",
         "scripts/gen_config.py",

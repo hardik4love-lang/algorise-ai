@@ -236,6 +236,9 @@ def ensure_commercial_schema(store: AccountingStore) -> None:
             conn.execute("ALTER TABLE stock_items ADD COLUMN purchase_rate TEXT DEFAULT '0.00'")
         if "barcode" not in cols:
             conn.execute("ALTER TABLE stock_items ADD COLUMN barcode TEXT DEFAULT ''")
+        inv_cols = {row["name"] for row in conn.execute("PRAGMA table_info(invoice_items)").fetchall()}
+        if "discount_pct" not in inv_cols:
+            conn.execute("ALTER TABLE invoice_items ADD COLUMN discount_pct TEXT DEFAULT '0.00'")
 
 
 def _hash_pin(pin: str) -> str:
@@ -729,6 +732,9 @@ def post_itemized_voucher(
     party_state_code: Optional[str] = None,
     narration: str = "",
     actor: str = "accountant",
+    extra_charges: Any = "0.00",
+    extra_charges_label: str = "Shipping & Packing Charges",
+    auto_round_off: bool = False,
 ) -> Dict[str, Any]:
     """Post an itemized Sales/Purchase invoice updating stock movements & double-entry ledger atomically."""
     ensure_commercial_schema(store)
@@ -761,9 +767,15 @@ def post_itemized_voucher(
             raise AccountingError("Item name missing in invoice row")
         qty = to_decimal(line.get("qty", 1))
         rate = to_decimal(line.get("rate", 0))
+        disc_pct = to_decimal(line.get("discount_pct", 0))
+        if disc_pct < ZERO or disc_pct > Decimal("100.00"):
+            raise AccountingError(f"Discount % must be between 0 and 100 for {i_name}")
         if qty <= ZERO or rate <= ZERO:
             raise AccountingError(f"Qty and Rate must be positive for item {i_name}")
-        taxable = (qty * rate).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        gross_line = (qty * rate).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        taxable = (gross_line * (Decimal("100.00") - disc_pct) / Decimal("100.00")).quantize(
+            TWOPLACES, rounding=ROUND_HALF_UP
+        )
         gst_pct = to_decimal(line.get("gst_rate", 5))
         gst = compute_gst_breakdown(
             taxable_amount=taxable,
@@ -786,6 +798,7 @@ def post_itemized_voucher(
                 "qty": str(qty),
                 "unit": str(line.get("unit") or "Nos").strip() or "Nos",
                 "rate": str(rate),
+                "discount_pct": str(disc_pct),
                 "taxable_value": str(taxable),
                 "gst_rate": str(gst_pct),
                 "cgst": str(cg),
@@ -795,7 +808,16 @@ def post_itemized_voucher(
             }
         )
 
-    gross_total = (total_taxable + total_cgst + total_sgst + total_igst).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+    extra_amt = max(ZERO, to_decimal(extra_charges or 0))
+    extra_label = (extra_charges_label or "Shipping & Packing Charges").strip()[:64] or "Shipping & Packing Charges"
+    raw_gross = (total_taxable + total_cgst + total_sgst + total_igst + extra_amt).quantize(
+        TWOPLACES, rounding=ROUND_HALF_UP
+    )
+    if auto_round_off:
+        grand_total = raw_gross.quantize(Decimal("1"), rounding=ROUND_HALF_UP).quantize(TWOPLACES)
+    else:
+        grand_total = raw_gross
+    round_diff = (grand_total - raw_gross).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
     vno_final = (voucher_no or "").strip() or f"INV-{uuid.uuid4().hex[:6].upper()}"
 
     is_sales_side = v_type in {"SALES", "CREDIT_NOTE"}
@@ -806,21 +828,49 @@ def post_itemized_voucher(
     goods_dr_cr = "CR" if party_dr_cr == "DR" else "DR"
     direction = "OUT" if v_type in {"SALES", "DEBIT_NOTE"} else "IN"
 
+    needed_ledgers: List[Tuple[str, str, str]] = [(clean_party, party_group, party_gstin)]
+    if extra_amt > ZERO:
+        needed_ledgers.append((extra_label, "Direct Incomes" if is_sales_side else "Direct Expenses", ""))
+    if round_diff != ZERO:
+        needed_ledgers.append(("Round Off", "Indirect Expenses", ""))
+
     with store._connect() as conn:
-        party_exists = conn.execute(
-            "SELECT 1 FROM ledgers WHERE company_id = ? AND name = ?",
-            (company_id, clean_party),
-        ).fetchone()
-    if not party_exists:
-        store.create_or_update_ledger(company_id, clean_party, parent_group=party_group, gstin=party_gstin)
+        for lname, _grp, _gst in needed_ledgers:
+            exists = conn.execute(
+                "SELECT 1 FROM ledgers WHERE company_id = ? AND name = ?",
+                (company_id, lname),
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    "INSERT INTO ledgers (company_id, name, parent_group, nature, gstin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        company_id,
+                        lname,
+                        _grp,
+                        "INCOME" if "Incomes" in _grp else ("EXPENSE" if "Expenses" in _grp else ("ASSET" if _grp == "Sundry Debtors" else "LIABILITY")),
+                        _gst,
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
 
     entries: List[Dict[str, str]] = [
-        {"ledger_name": clean_party, "dr_cr": party_dr_cr, "amount": str(gross_total), "bill_ref": vno_final},
-        {"ledger_name": base_ledger, "dr_cr": goods_dr_cr, "amount": str(total_taxable)},
+        {"ledger_name": clean_party, "dr_cr": party_dr_cr, "amount": str(grand_total), "bill_ref": vno_final},
     ]
+    if total_taxable > ZERO:
+        entries.append({"ledger_name": base_ledger, "dr_cr": goods_dr_cr, "amount": str(total_taxable)})
     for tax_label, tax_amt in (("IGST", total_igst), ("CGST", total_cgst), ("SGST", total_sgst)):
         if tax_amt > ZERO:
             entries.append({"ledger_name": f"{tax_label} {tax_suffix}", "dr_cr": goods_dr_cr, "amount": str(tax_amt)})
+    if extra_amt > ZERO:
+        entries.append({"ledger_name": extra_label, "dr_cr": goods_dr_cr, "amount": str(extra_amt)})
+    if round_diff != ZERO:
+        entries.append(
+            {
+                "ledger_name": "Round Off",
+                "dr_cr": goods_dr_cr if round_diff > ZERO else party_dr_cr,
+                "amount": str(abs(round_diff)),
+            }
+        )
 
     voucher = store.post_voucher(
         company_id=company_id,
@@ -839,8 +889,8 @@ def post_itemized_voucher(
             conn.execute(
                 """
                 INSERT INTO invoice_items
-                (voucher_id, company_id, item_name, hsn_code, qty, unit, rate, taxable_value, gst_rate, cgst, sgst, igst, line_total)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (voucher_id, company_id, item_name, hsn_code, qty, unit, rate, discount_pct, taxable_value, gst_rate, cgst, sgst, igst, line_total)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     voucher["voucher_id"],
@@ -850,6 +900,7 @@ def post_itemized_voucher(
                     cl["qty"],
                     cl["unit"],
                     cl["rate"],
+                    cl["discount_pct"],
                     cl["taxable_value"],
                     cl["gst_rate"],
                     cl["cgst"],
@@ -879,6 +930,9 @@ def post_itemized_voucher(
                 ),
             )
     voucher["items"] = computed_lines
+    voucher["extra_charges"] = str(extra_amt)
+    voucher["round_off"] = str(round_diff)
+    voucher["grand_total"] = str(grand_total)
     return voucher
 
 
@@ -955,6 +1009,8 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
         # Identify party ledger
         party_name = entries[0]["ledger_name"] if entries else "Customer"
         party_gstin = vch["party_gstin"] or ""
+        party_phone = ""
+        party_bill_amount = ZERO
         for e in entries:
             led = conn.execute(
                 "SELECT name, parent_group, gstin, phone FROM ledgers WHERE company_id = ? AND name = ?",
@@ -963,6 +1019,8 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
             if led and led["parent_group"] in {"Sundry Debtors", "Sundry Creditors"}:
                 party_name = led["name"]
                 party_gstin = party_gstin or led["gstin"]
+                party_phone = led["phone"] or ""
+                party_bill_amount = to_decimal(e["amount"])
                 break
 
     seller_name = acct["business_name"] if acct else comp["name"]
@@ -1014,7 +1072,20 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
     total_cgst = sum((to_decimal(x["cgst"]) for x in line_items), ZERO)
     total_sgst = sum((to_decimal(x["sgst"]) for x in line_items), ZERO)
     total_igst = sum((to_decimal(x["igst"]) for x in line_items), ZERO)
-    grand_total = to_decimal(vch["total_amount"])
+    goods_side_drcr = "CR" if vch["voucher_type"] in {"SALES", "DEBIT_NOTE"} else "DR"
+    extra_charges = ZERO
+    extra_charges_label = ""
+    round_off = ZERO
+    for e in entries:
+        lname_low = str(e["ledger_name"] or "").lower()
+        amt_d = to_decimal(e["amount"])
+        if lname_low == "round off":
+            round_off += amt_d if e["dr_cr"] == goods_side_drcr else -amt_d
+        elif "shipping" in lname_low or "packing" in lname_low or "freight" in lname_low:
+            if e["dr_cr"] == goods_side_drcr:
+                extra_charges += amt_d
+                extra_charges_label = e["ledger_name"]
+    grand_total = party_bill_amount if party_bill_amount > ZERO else to_decimal(vch["total_amount"])
 
     upi_uri = ""
     if upi_vpa:
@@ -1046,10 +1117,18 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
             "state_code": seller_state,
             "upi_vpa": upi_vpa,
             "bank_details": bank_details,
+            "address": bank_details.get("address", ""),
+            "phone": bank_details.get("phone", ""),
+            "email": bank_details.get("email", ""),
+            "terms": bank_details.get("terms", ""),
+            "invoice_theme": bank_details.get("invoice_theme", "classic"),
+            "logo_data_url": bank_details.get("logo_data_url", ""),
+            "signature_data_url": bank_details.get("signature_data_url", ""),
         },
         "buyer": {
             "name": party_name,
             "gstin": party_gstin,
+            "phone": party_phone,
         },
         "einvoice": dict(irn_row) if irn_row else None,
         "items": line_items,
@@ -1058,6 +1137,9 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
             "cgst": str(total_cgst),
             "sgst": str(total_sgst),
             "igst": str(total_igst),
+            "extra_charges": str(extra_charges),
+            "extra_charges_label": extra_charges_label or "Shipping & Packing Charges",
+            "round_off": str(round_off),
             "grand_total": str(grand_total),
             "amount_in_words": _inr_to_words(grand_total),
         },

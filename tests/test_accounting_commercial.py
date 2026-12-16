@@ -431,3 +431,96 @@ def test_credit_debit_notes_gstr_export_and_pin_security(tmp_path):
     assert len(gstr["gstr1"]["cdnr"]) == 1
     assert gstr["gstr3b"]["sup_details"]["osup_det"]["txval"] == "4000.00"
     assert gstr["gstr3b"]["itc_elg"]["itc_net"]["camt"] == "56.25"
+
+
+def test_discount_extra_charges_roundoff_branding_and_quotation(tmp_path):
+    store = AccountingStore(db_path=tmp_path / "disc_brand.sqlite")
+    reg = register_business_workspace(
+        store,
+        business_name="Radhe Silk Mills",
+        owner_name="Deepak",
+        email="deepak@radhesilk.in",
+        pin="4321",
+        gstin="24AABCR1234F1Z2",
+    )
+    cid = reg["active_company"]["company_id"]
+
+    update_business_settings(
+        store,
+        cid,
+        upi_vpa="radhe@kotak",
+        bank_details={
+            "bank_name": "HDFC",
+            "account_no": "5020001234",
+            "ifsc": "HDFC0000123",
+            "address": "Ring Road, Surat",
+            "phone": "+919876543210",
+            "email": "bills@radhesilk.in",
+            "terms": "Subject to Surat Jurisdiction.",
+            "invoice_theme": "vyapar",
+            "logo_data_url": "data:image/png;base64,iVBORw0KGgo=",
+            "signature_data_url": "data:image/png;base64,iVBORw0KGgo=",
+        },
+    )
+    store.create_or_update_ledger(
+        cid,
+        "Gopal Saree Kendra",
+        parent_group="Sundry Debtors",
+        gstin="24AABCG5555K1Z1",
+        phone="+919825011111",
+    )
+    upsert_stock_item(
+        store, cid,
+        name="60gm Zari Silk", hsn_code="5407", gst_rate="5.00",
+        base_unit="Mtr", selling_rate="333.33", purchase_rate="250.00", opening_qty="100",
+    )
+
+    vch = post_itemized_voucher(
+        store, cid, "SALES", "Gopal Saree Kendra",
+        items=[{
+            "item_name": "60gm Zari Silk",
+            "hsn_code": "5407",
+            "qty": 3,
+            "unit": "Mtr",
+            "rate": 333.33,
+            "discount_pct": 10.0,
+            "gst_rate": 5,
+        }],
+        party_gstin="24AABCG5555K1Z1",
+        voucher_no="INV/26-27/777",
+        extra_charges="42.35",
+        extra_charges_label="Shipping & Packing Charges",
+        auto_round_off=True,
+    )
+    assert vch["extra_charges"] == "42.35"
+    assert vch["round_off"] == "-0.34"
+    assert vch["grand_total"] == "987.00"
+    assert store.get_trial_balance(cid)["is_balanced"] is True
+
+    dto = get_printable_invoice_payload(store, cid, vch["voucher_id"])
+    assert dto["totals"]["taxable_value"] == "899.99"
+    assert dto["totals"]["extra_charges"] == "42.35"
+    assert dto["totals"]["round_off"] == "-0.34"
+    assert dto["totals"]["grand_total"] == "987.00"
+    assert dto["items"][0]["discount_pct"] == "10.00"
+    assert dto["seller"]["address"] == "Ring Road, Surat"
+    assert dto["seller"]["invoice_theme"] == "vyapar"
+    assert dto["seller"]["logo_data_url"].startswith("data:image/png")
+    assert dto["buyer"]["phone"] == "+919825011111"
+
+    # Estimate/Quotation creation & 1-click conversion without double-stock deduction
+    from engine.accounting_tally_pro import convert_order_to_voucher, create_inventory_order
+    q = create_inventory_order(
+        store, cid,
+        {
+            "order_type": "QUOTATION",
+            "doc_no": "QT-26-01",
+            "party_name": "Gopal Saree Kendra",
+            "items": [{"item_name": "60gm Zari Silk", "qty": 5, "rate": 333.33, "gst_rate": 5, "hsn_code": "5407"}],
+        },
+    )
+    assert list_stock_items_live(store, cid)[0]["closing_qty"] == "97.00"
+    conv = convert_order_to_voucher(store, cid, q["order_id"], {"target_type": "SALES", "doc_no": "INV/26-27/778"})
+    assert conv["converted_to"] == "SALES"
+    assert list_stock_items_live(store, cid)[0]["closing_qty"] == "92.00"
+

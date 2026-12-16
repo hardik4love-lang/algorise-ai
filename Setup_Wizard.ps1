@@ -688,15 +688,27 @@ function Run-InstallPipeline {
             if ($LASTEXITCODE -ne 0) {
                 $reqFile = Join-Path $AppRoot "requirements_desktop.txt"
                 if (-not (Test-Path $reqFile)) { $reqFile = Join-Path $AppRoot "requirements.txt" }
-                $sync.Pct = 55
-                $sync.Stage = "Installing offline accounting packages (first run only)..."
-                AppendLog "pip install -r $reqFile"
-                $pipOut = & $venvPy -m pip install --prefer-binary --no-input -r $reqFile 2>&1
-                $pipExit = $LASTEXITCODE
-                $pipOut | ForEach-Object { AppendLog "$_" }
+                $wheelsDir = Join-Path $AppRoot "wheels"
+                $pipExit = 1
+                if (Test-Path $wheelsDir) {
+                    $sync.Pct = 52
+                    $sync.Stage = "Installing pre-packaged offline wheels (zero internet)..."
+                    AppendLog "pip install --no-index --find-links $wheelsDir -r $reqFile"
+                    $pipOut = & $venvPy -m pip install --no-index --find-links "$wheelsDir" --no-input -r "$reqFile" 2>&1
+                    $pipExit = $LASTEXITCODE
+                    $pipOut | ForEach-Object { AppendLog "$_" }
+                }
+                if ($pipExit -ne 0) {
+                    $sync.Pct = 58
+                    $sync.Stage = "Installing offline accounting packages (first run only)..."
+                    AppendLog "pip install -r $reqFile"
+                    $pipOut = & $venvPy -m pip install --prefer-binary --no-input -r $reqFile 2>&1
+                    $pipExit = $LASTEXITCODE
+                    $pipOut | ForEach-Object { AppendLog "$_" }
+                }
                 if ($pipExit -ne 0) {
                     $sync.RowStates[1] = "error"
-                    $sync.ErrorText = "Package installation failed. Please verify internet access for initial setup and click Retry."
+                    $sync.ErrorText = "Package installation failed. Connect to internet once or copy offline wheels into '$wheelsDir', then click Retry."
                     $sync.Failed = $true
                     return
                 }
@@ -747,6 +759,10 @@ function Run-InstallPipeline {
                 New-Item -ItemType Directory -Force -Path $smSub | Out-Null
                 $lnkList += (Join-Path $smSub "Algorise BooksOS.lnk")
                 $lnkList += (Join-Path ([Environment]::GetFolderPath("Programs")) "Algorise BooksOS.lnk")
+                $vaultLnk = $ws.CreateShortcut((Join-Path $smSub "Open BooksOS Data & Backups Vault.lnk"))
+                $vaultLnk.TargetPath = $VaultTarget
+                $vaultLnk.Description = "Open protected Algorise BooksOS accounting vault & rolling backups"
+                $vaultLnk.Save()
             }
             foreach ($lp in $lnkList) {
                 $lnk = $ws.CreateShortcut($lp)
@@ -765,6 +781,25 @@ function Run-InstallPipeline {
                 $lnk.Save()
                 AppendLog "Created shortcut: $lp"
             }
+
+            try {
+                $uninstReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AlgoriseBooksOS"
+                New-Item -Path $uninstReg -Force | Out-Null
+                $uninstPs = Join-Path $AppRoot "Uninstall_BooksOS.ps1"
+                Set-ItemProperty -Path $uninstReg -Name "DisplayName" -Value "Algorise BooksOS (Offline Desktop Edition)"
+                Set-ItemProperty -Path $uninstReg -Name "DisplayVersion" -Value "2.0.0"
+                Set-ItemProperty -Path $uninstReg -Name "Publisher" -Value "Algorise AI"
+                Set-ItemProperty -Path $uninstReg -Name "InstallLocation" -Value $AppRoot
+                Set-ItemProperty -Path $uninstReg -Name "NoModify" -Value 1 -Type DWord
+                Set-ItemProperty -Path $uninstReg -Name "NoRepair" -Value 1 -Type DWord
+                if ($IconPath -and (Test-Path $IconPath)) {
+                    Set-ItemProperty -Path $uninstReg -Name "DisplayIcon" -Value "$IconPath,0"
+                }
+                if (Test-Path $uninstPs) {
+                    Set-ItemProperty -Path $uninstReg -Name "UninstallString" -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstPs`""
+                }
+                AppendLog "Registered Windows Apps & Features entry."
+            } catch {}
 
             try {
                 $sig = '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);'
@@ -795,9 +830,16 @@ $BtnInstallNow.Add_Click({ Run-InstallPipeline })
 $BtnInstallRetry.Add_Click({ Run-InstallPipeline })
 $BtnInstallPythonWinget.Add_Click({
     $BtnInstallPythonWinget.IsEnabled = $false
-    $BtnInstallPythonWinget.Content = "Installing Python 3.11 via Winget..."
+    $BtnInstallPythonWinget.Content = "Installing Python 3.11 Automatically..."
     try {
-        Start-Process -FilePath "winget" -ArgumentList "install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements" -Wait
+        $wg = Get-Command winget -ErrorAction SilentlyContinue
+        if ($wg) {
+            Start-Process -FilePath $wg.Source -ArgumentList "install -e --id Python.Python.3.11 --accept-package-agreements --accept-source-agreements" -Wait
+        } else {
+            $pySetup = Join-Path $env:TEMP "python-3.11.9-amd64.exe"
+            Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe" -OutFile $pySetup
+            Start-Process -FilePath $pySetup -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0" -Wait
+        }
     } catch {}
     $BtnInstallPythonWinget.IsEnabled = $true
     $BtnInstallPythonWinget.Content = "Install Python 3.11 Automatically"
