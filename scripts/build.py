@@ -52,6 +52,8 @@ SURFACES = [
     "algorise-payroll/advance-salaries.html",
     "algorise-payroll/app-settings.html",
     "algorise-payroll/assets/algorise_brand_banner.png",
+    "algorise-payroll/assets/fonts/feather.ttf",
+    "algorise-payroll/assets/fonts/feather.woff",
     "algorise-payroll/assets/logo.jpg",
     "algorise-payroll/assets/default-avatar.png",
     "algorise-payroll/assets/logo.png",
