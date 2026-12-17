@@ -4,7 +4,7 @@
   "agent": "RevenueOrchestratorAgent",
   "version": "1.0.0",
   "policy": "zero_cost_enforced",
-  "total_evaluated": 1430,
+  "total_evaluated": 1440,
   "opportunities": [
     {
       "task_id": "gh-5021",
@@ -30035,6 +30035,216 @@
       ],
       "status": "APPROVED_FOR_TRIAGE",
       "created_at": "2026-12-17T12:16:53.790544+00:00"
+    },
+    {
+      "task_id": "gh-21",
+      "title": "[BOUNTY $3000] digitopia376-sketch/bounty-board#6 \u2014 [BOUNTY $3000] zhangjiayang6835-cyber/bounty-plaza#4426 \u2014 [Bounty] [Bounty $3000",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/21",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135121+00:00"
+    },
+    {
+      "task_id": "gh-20",
+      "title": "[BOUNTY $3000] zhangjiayang6835-cyber/bounty-plaza#4435 \u2014 [Bounty] [BOUNTY $3000] zhangjiayang6835-cyber/bounty-plaza#4426 \u2014 [Bounty] [Bou",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/20",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135147+00:00"
+    },
+    {
+      "task_id": "gh-17",
+      "title": "[BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4439 \u2014 [Bounty] [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4432 \u2014 [Bounty] Bount",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/17",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135154+00:00"
+    },
+    {
+      "task_id": "gh-16",
+      "title": "[BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4438 \u2014 [Bounty] [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4431 \u2014 [Bounty] Bount",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/16",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135160+00:00"
+    },
+    {
+      "task_id": "gh-15",
+      "title": "[BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4440 \u2014 [Bounty] [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4433 \u2014 [Bounty] Bount",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/15",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135165+00:00"
+    },
+    {
+      "task_id": "gh-14",
+      "title": "[BOUNTY $925] digitopia376-sketch/bounty-board#19 \u2014 [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4440 \u2014 [Bounty] [BOUNTY $925] ",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/14",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135170+00:00"
+    },
+    {
+      "task_id": "gh-13",
+      "title": "[BOUNTY $925] digitopia376-sketch/bounty-board#20 \u2014 [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4439 \u2014 [Bounty] [BOUNTY $925] ",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/13",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135175+00:00"
+    },
+    {
+      "task_id": "gh-12",
+      "title": "[BOUNTY $925] digitopia376-sketch/bounty-board#21 \u2014 [BOUNTY $925] zhangjiayang6835-cyber/bounty-plaza#4438 \u2014 [Bounty] [BOUNTY $925] ",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/12",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135190+00:00"
+    },
+    {
+      "task_id": "gh-11",
+      "title": "[BOUNTY $3000] digitopia376-sketch/bounty-board#22 \u2014 [BOUNTY $3000] zhangjiayang6835-cyber/bounty-plaza#4436 \u2014 [Bounty] [BOUNTY $3000",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/11",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135196+00:00"
+    },
+    {
+      "task_id": "gh-10",
+      "title": "[BOUNTY $3000] digitopia376-sketch/bounty-board#23 \u2014 [BOUNTY $3000] zhangjiayang6835-cyber/bounty-plaza#4437 \u2014 [Bounty] [BOUNTY $3000",
+      "repository": "saidanihocine063-lab/floky-board",
+      "url": "https://github.com/saidanihocine063-lab/floky-board/issues/10",
+      "gross_payout_usd": 50.0,
+      "expected_net_revenue": 47.5,
+      "prioritization_score": 19.11,
+      "confidence_score": 0.95,
+      "gates_passed": [
+        "thought_validated",
+        "enr_positive",
+        "within_budget",
+        "within_quotas",
+        "risk_acceptable",
+        "tools_authorized",
+        "idempotent_safe"
+      ],
+      "status": "APPROVED_FOR_TRIAGE",
+      "created_at": "2026-12-17T21:45:01.135202+00:00"
     }
   ]
 }
