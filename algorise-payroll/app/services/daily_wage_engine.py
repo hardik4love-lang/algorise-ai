@@ -80,3 +80,43 @@ class DailyWageCalculationEngine:
             },
             "net_dihadi_payout": max(0.0, net_payable_amount)
         }
+
+    @staticmethod
+    def calculate_textile_piece_rate_payout(
+        worker_id: str,
+        worker_name: str,
+        units_completed: float,
+        rate_per_unit: float,
+        shifts_worked: float,
+        min_daily_wage: float = 475.0,
+        overtime_hours: float = 0.0,
+        kharchi_advances: float = 0.0,
+        pt_deduction: float = 0.0
+    ) -> Dict[str, Any]:
+        """
+        Computes textile folding / printing piece-rate payout with Gujarat Minimum Wage floor
+        and Section 59 Factories Act 2.0x overtime multiplier.
+        """
+        piece_earned = round(float(units_completed) * float(rate_per_unit), 2)
+        min_wage_floor = round(float(shifts_worked) * float(min_daily_wage), 2)
+        guaranteed_base = max(piece_earned, min_wage_floor)
+
+        hourly_rate = (min_daily_wage / 8.0) if min_daily_wage > 0 else 0.0
+        ot_pay = round(hourly_rate * 2.0 * float(overtime_hours), 2)
+
+        gross = round(guaranteed_base + ot_pay, 2)
+        deductions = round(float(kharchi_advances) + float(pt_deduction), 2)
+        net = round(max(0.0, gross - deductions), 2)
+
+        return {
+            "worker_id": worker_id,
+            "worker_name": worker_name,
+            "piece_earned": piece_earned,
+            "minimum_wage_floor": min_wage_floor,
+            "floor_applied": piece_earned < min_wage_floor,
+            "overtime_pay_2x": ot_pay,
+            "gross_pay": gross,
+            "kharchi_advances": kharchi_advances,
+            "pt_deduction": pt_deduction,
+            "net_payable": net
+        }

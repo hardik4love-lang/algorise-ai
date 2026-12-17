@@ -76,3 +76,32 @@ def test_tally_and_bank_exports():
     tally_xml = ComplianceExportEngine.generate_tally_payroll_xml(records)
     assert "<TALLYREQUEST>Import Data</TALLYREQUEST>" in tally_xml
     assert "-59722.15" in tally_xml
+
+
+def test_ecr_name_sanitization_esic_reason_blanking_and_textile_piece_rate():
+    """Verify EPFO ECR name sanitization, ESIC Last Working Day blanking for active code 0, and 2x Factory OT piece-rate."""
+    ecr = ComplianceExportEngine.generate_epfo_ecr_txt([
+        {"uan": "1012-3456-7890", "name": "Ramesh, Patel (Unit-2)!", "gross_wages": 18500, "epf_wages": 15000, "eps_wages": 15000, "edli_wages": 15000, "ee_pf": 1800, "er_eps": 1250, "er_pf": 550, "lop_days": 2.4}
+    ], strict_uan=True)
+    assert ecr == "101234567890#~#Ramesh Patel Unit#~#18500#~#15000#~#15000#~#15000#~#1800#~#1250#~#550#~#2#~#0"
+
+    esic_csv = ComplianceExportEngine.generate_esic_monthly_csv([
+        {"esic_number": "3712345678", "name": "Sonu Kaushal", "payable_days": 26, "gross_wages": 15800, "reason_code": "0", "last_working_day": "30/10/2026"}
+    ])
+    assert '"3712345678","Sonu Kaushal",26,15800,0,""' in esic_csv
+
+    piece = DailyWageCalculationEngine.calculate_textile_piece_rate_payout(
+        worker_id="FLD-01",
+        worker_name="Sonu Kaushal",
+        units_completed=2000,
+        rate_per_unit=3.0,
+        shifts_worked=26,
+        min_daily_wage=475.0,
+        overtime_hours=8.0,
+        kharchi_advances=1500.0,
+        pt_deduction=0.0
+    )
+    assert piece["piece_earned"] == 6000.0
+    assert piece["floor_applied"] is True
+    assert piece["overtime_pay_2x"] == 950.0  # (475/8) * 2 * 8 = 950
+    assert piece["net_payable"] == (12350.0 + 950.0 - 1500.0)

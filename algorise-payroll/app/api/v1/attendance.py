@@ -3,8 +3,9 @@ Algorise PayHR - Attendance API Endpoints
 Handles biometric push, mobile anti-spoofing punch, and geofence sentinel heartbeat.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Header
-from typing import Dict, Any, Optional
+from fastapi import APIRouter, Depends, HTTPException, status, Header, Request
+from fastapi.responses import PlainTextResponse
+from typing import Dict, Any, Optional, Set
 from datetime import datetime, timezone
 
 from app.schemas.attendance import (
@@ -18,6 +19,9 @@ from app.services.geofence_guard import GeofenceGuardService
 from app.core.config import settings
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
+
+# In-memory idempotency dedup cache for ADMS terminal punches (SN + PIN + Timestamp)
+_ADMS_DEDUP_KEYS: Set[str] = set()
 
 # Mock Office Baseline Coordinates (Can be fetched from DB in full deployment)
 OFFICE_LATITUDE = 19.0760
@@ -109,3 +113,35 @@ async def geofence_sentinel_heartbeat(
     )
 
     return result
+
+
+@router.get("/iclock/cdata", response_class=PlainTextResponse, summary="ZKTeco ADMS Device Heartbeat")
+async def zkteco_adms_handshake(SN: str = ""):
+    """Responds OK to ZKTeco/eSSL ADMS device initialization & polling handshakes."""
+    return "OK\n"
+
+
+@router.post("/iclock/cdata", response_class=PlainTextResponse, summary="ZKTeco ADMS Tab-Delimited ATTLOG Push")
+async def zkteco_adms_attlog_push(request: Request, SN: str = "UNKNOWN", table: str = "ATTLOG"):
+    """
+    Parses native ZKTeco ADMS tab-separated punch payloads (PIN\\tTIMESTAMP\\tVERIFY\\tSTATE)
+    with timestamp+PIN deduplication.
+    """
+    raw_body = (await request.body()).decode("utf-8", errors="ignore")
+    if table.upper() != "ATTLOG":
+        return "OK\n"
+
+    ingested = 0
+    for line in raw_body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        pin, ts = parts[0].strip(), parts[1].strip()
+        dedup_key = f"{SN}:{pin}:{ts}"
+        if dedup_key not in _ADMS_DEDUP_KEYS:
+            _ADMS_DEDUP_KEYS.add(dedup_key)
+            ingested += 1
+    return f"OK: {ingested}\n"

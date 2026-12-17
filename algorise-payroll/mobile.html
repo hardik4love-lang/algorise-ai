@@ -14,13 +14,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Process House HRMS — Mobile PWA &amp; Floor Operations</title>
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="manifest" href="mobile/manifest.webmanifest">
   <meta name="theme-color" content="#2563eb">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="/app.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
@@ -66,7 +66,7 @@
             <i class="fa-solid fa-user-tie"></i>
           </div>
           <div>
-            <div class="text-xs font-extrabold text-slate-900">Workspace Admin</div>
+            <div class="text-xs font-extrabold text-slate-900">Anil Thakker</div>
             <div class="text-[10px] text-blue-700 font-semibold">Factory Owner / Super Admin</div>
           </div>
         </div>
@@ -106,7 +106,7 @@
     <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
       <div>
         <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Mobile / Phone</label>
-        <input type="text" id="loginPhone" value="support@algorise-ai.com" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono font-bold" />
+        <input type="text" id="loginPhone" value="9376068009" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono font-bold" />
       </div>
       <div>
         <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Branch Code</label>
@@ -136,7 +136,7 @@
           A
         </div>
         <div>
-          <div class="text-xs font-black text-slate-900 leading-none" id="userNameLabel">Workspace Admin</div>
+          <div class="text-xs font-black text-slate-900 leading-none" id="userNameLabel">Anil Thakker</div>
           <span class="text-[10px] text-emerald-600 font-bold" id="userRoleLabel">Owner &bull; JMFU2</span>
         </div>
       </div>
@@ -378,6 +378,24 @@
     </div>
 
     <!-- ========================================== -->
+    <!-- TAB 5: PAYROLL & KHARCHI -->
+    <div id="tabPayroll" class="flex-1 overflow-y-auto p-4 space-y-3 tab-pane hidden">
+      <div class="bg-gradient-to-r from-indigo-700 to-blue-800 rounded-2xl p-4 text-white shadow-md">
+        <div class="flex justify-between items-center text-xs">
+          <span class="font-bold text-indigo-200">DEC 2026 PAYROLL &amp; KHARCHI</span>
+          <span class="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px]">PT Exempt &le;₹12k</span>
+        </div>
+        <div class="text-2xl font-black mt-1 font-mono" id="mobilePayrollNet">&#8377; 1,03,876</div>
+        <div class="text-[11px] text-indigo-100 mt-0.5">6 Verified Operator Ledgers &bull; 2x Factory OT</div>
+      </div>
+
+      <div id="mobilePayrollList" class="space-y-2"></div>
+
+      <div class="text-center pt-1">
+        <a href="payroll.html" class="text-xs font-bold text-blue-600 hover:underline">Open Full Payroll &amp; ECR 2.0 Exports &rarr;</a>
+      </div>
+    </div>
+
     <!-- BOTTOM MOBILE NAVIGATION BAR               -->
     <!-- ========================================== -->
     <div class="bg-white border-t border-slate-200 px-4 py-2 flex items-center justify-around safe-bottom shadow-lg z-30">
@@ -393,18 +411,19 @@
       <button onclick="switchTab('muster')" id="navMuster" class="flex flex-col items-center text-slate-400 hover:text-slate-800 text-[10px] cursor-pointer">
         <i class="fa-solid fa-clipboard-list text-base mb-0.5"></i> Muster
       </button>
-      <button onclick="logout()" class="flex flex-col items-center text-slate-400 hover:text-rose-600 text-[10px] cursor-pointer">
-        <i class="fa-solid fa-power-off text-base mb-0.5"></i> Exit
+      <button onclick="switchTab('payroll')" id="navPayroll" class="flex flex-col items-center text-slate-400 hover:text-slate-800 text-[10px] cursor-pointer">
+        <i class="fa-solid fa-indian-rupee-sign text-base mb-0.5"></i> Payroll
       </button>
     </div>
   </div>
 
   <script src="assets/vendor/attendance-core.js"></script>
   <script src="assets/vendor/stock-core.js"></script>
+  <script src="assets/vendor/payroll-core.js"></script>
   <script>
     let mobileStream = null;
     let currentUser = {
-      name: 'Workspace Admin',
+      name: 'Anil Thakker',
       code: 'EMP-001',
       dept: 'MANAGEMENT',
       role: 'Owner / Super Admin'
@@ -421,7 +440,7 @@
     }
 
     function switchTab(tabId) {
-      const tabs = ['home', 'camera', 'stock', 'muster'];
+      const tabs = ['home', 'camera', 'stock', 'payroll', 'muster'];
       tabs.forEach(t => {
         const el = document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1));
         const btn = document.getElementById('nav' + t.charAt(0).toUpperCase() + t.slice(1));
@@ -440,6 +459,8 @@
         startMobileCam();
       } else if (tabId === 'stock') {
         renderMobileStock();
+      } else if (tabId === 'payroll') {
+        renderMobilePayroll();
       } else if (tabId === 'muster' || tabId === 'home') {
         renderMobileMuster();
       }
@@ -447,7 +468,7 @@
 
     function quickLogin(role) {
       if (role === 'owner') {
-        currentUser = { name: 'Workspace Admin', code: 'EMP-001', dept: 'MANAGEMENT', role: 'Owner / Super Admin' };
+        currentUser = { name: 'Anil Thakker', code: 'EMP-001', dept: 'MANAGEMENT', role: 'Owner / Super Admin' };
       } else if (role === 'supervisor') {
         currentUser = { name: 'Dheeraj Kumar Singh', code: 'EMP-002', dept: 'RO PLANT', role: 'Supervisor &bull; RO Plant' };
       } else {
@@ -459,11 +480,11 @@
           authenticated: true,
           user: {
             name: currentUser.name,
-            email: (role === 'owner') ? 'workspace@algorise-ai.com' : 'supervisor@processhouse.hrms',
+            email: (role === 'owner') ? 'Anilraymanga@gmail.com' : 'supervisor@processhouse.hrms',
             role: currentUser.role,
             company: 'Process House HRMS',
             branch: 'JMFU2 (17-33-37, TANTITHAIYA)',
-            phone: 'support@algorise-ai.com'
+            phone: '9376068009'
           },
           token: 'alg_mobile_sec_' + btoa(Date.now() + ':' + role),
           expiresAt: Date.now() + (30 * 24 * 60 * 60 * 1000)
@@ -526,6 +547,34 @@
       }
     }
 
+    function renderMobilePayroll() {
+      if (typeof AlgorisePayroll === 'undefined') return;
+      const list = AlgorisePayroll.getRecords();
+      const sum = AlgorisePayroll.getSummary();
+      const netEl = document.getElementById('mobilePayrollNet');
+      if (netEl) netEl.textContent = '₹ ' + sum.net.toLocaleString('en-IN');
+      const box = document.getElementById('mobilePayrollList');
+      if (box) {
+        box.innerHTML = list.map(r => `
+          <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+            <div>
+              <div class="font-extrabold text-slate-900 text-xs">${r.name}</div>
+              <div class="text-[10px] text-slate-500 font-mono">${r.empCode} &bull; ${r.presentDays}d + ${r.otHours}h OT</div>
+              <div class="text-[9px] text-rose-600 font-mono">EPF ₹${r.epf} | PT ₹${r.pt} | Kharchi ₹${r.advance}</div>
+            </div>
+            <div class="text-end">
+              <div class="font-black text-emerald-700 font-mono text-xs">₹${r.net.toLocaleString('en-IN')}</div>
+              <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">${r.status}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('mobile/sw.js').catch(() => {});
+    }
+
     function punchFromMobile() {
       const photo = captureMobileSnapshot();
       const punch = AlgoriseAttendance.recordPunch({
@@ -553,7 +602,11 @@
         thumb.textContent = punch.employee.charAt(0);
       }
 
-      showToast(`PUNCH RECORDED: ${punch.employee} verified!`, 'success');
+      if (punch.error === 'COOLDOWN_ACTIVE') {
+        showToast(punch.message, 'info');
+        return;
+      }
+      showToast('PUNCH RECORDED: ' + punch.employee + ' (SHA: ' + (punch.sha256 || '').slice(0,8) + ')', 'success');
       playGujaratiPrompt();
       renderMobileMuster();
     }

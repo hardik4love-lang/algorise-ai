@@ -17,18 +17,21 @@ class StatutoryComplianceEngine:
     def calculate_epf(
         basic_salary: float,
         is_pf_eligible: bool = True,
-        cap_at_statutory_limit: bool = True
+        cap_at_statutory_limit: bool = True,
+        employee_age: Optional[int] = None,
+        vpf_amount: float = 0.0
     ) -> Dict[str, float]:
         """
         Computes EPF (Employee Provident Fund) contributions.
-        - Statutory wage ceiling: ₹15,000/month
-        - Employee: 12%
-        - Employer: 12% total -> EPS 8.33% (max ₹1,250), EPF 3.67%, EDLI 0.5%, Admin 0.5%
+        - Statutory wage ceiling: ₹15,000/month (configurable)
+        - Employee: 12% (+ optional VPF)
+        - Employer: 12% total -> EPS 8.33% (max ₹1,250; ₹0 if age >= 58), EPF 3.67% (or 12% if age >= 58), EDLI 0.5%, Admin 0.5%
         """
         if not is_pf_eligible or basic_salary <= 0:
             return {
                 "pf_wage_base": 0.0,
                 "employee_pf": 0.0,
+                "employee_vpf": 0.0,
                 "employer_eps": 0.0,
                 "employer_epf": 0.0,
                 "employer_edli": 0.0,
@@ -42,18 +45,21 @@ class StatutoryComplianceEngine:
         else:
             pf_wage = basic_salary
 
-        # Employee 12%
+        # Employee 12% (EPFO rounds half up to nearest rupee for ECR, keep 2 decimals or exact)
         employee_pf = round(pf_wage * settings.EPF_EMPLOYEE_RATE, 2)
+        employee_vpf = round(max(0.0, vpf_amount), 2)
 
-        # Employer EPS (Pension): 8.33% statutory rate, officially capped at ₹1,250 on ₹15,000 wage ceiling
+        # Employer EPS (Pension): 8.33% capped at ₹1,250; ends at age 58 (full 12% goes to EPF Account 1)
+        is_senior_eps_exempt = employee_age is not None and employee_age >= 58
         eps_base = min(basic_salary, settings.EPF_WAGE_CEILING)
-        if eps_base >= settings.EPF_WAGE_CEILING:
+        if is_senior_eps_exempt:
+            employer_eps = 0.0
+        elif eps_base >= settings.EPF_WAGE_CEILING:
             employer_eps = settings.EPS_MAX_CAP
         else:
             employer_eps = min(round((eps_base * 8.3333333) / 100.0, 2), settings.EPS_MAX_CAP)
 
-        # Employer EPF (Difference to make total employer contribution equal to employee PF or actual)
-        # Total standard employer contribution = 12% of pf_wage
+        # Employer EPF (Difference to make total employer contribution equal to 12% of pf_wage)
         total_employer_contrib = round(pf_wage * settings.EPF_EMPLOYER_TOTAL_RATE, 2)
         employer_epf = max(round(total_employer_contrib - employer_eps, 2), 0.0)
 
@@ -66,6 +72,7 @@ class StatutoryComplianceEngine:
         return {
             "pf_wage_base": pf_wage,
             "employee_pf": employee_pf,
+            "employee_vpf": employee_vpf,
             "employer_eps": employer_eps,
             "employer_epf": employer_epf,
             "employer_edli": employer_edli,
@@ -76,26 +83,32 @@ class StatutoryComplianceEngine:
     @staticmethod
     def calculate_esic(
         gross_salary: float,
-        is_esic_eligible: bool = True
-    ) -> Dict[str, float]:
+        is_esic_eligible: bool = True,
+        payable_days: float = 26.0
+    ) -> Dict[str, Any]:
         """
         Computes ESIC contributions if gross salary <= ₹21,000/month.
-        - Employee: 0.75%
-        - Employer: 3.25%
+        - Employee: 0.75% (Exempt if daily average wage <= ₹176)
+        - Employer: 3.25% (Still payable even when employee daily wage <= ₹176)
         """
         if not is_esic_eligible or gross_salary <= 0 or gross_salary > settings.ESIC_WAGE_CEILING:
             return {
                 "esic_applicable": False,
+                "daily_wage_exempt_employee": False,
                 "employee_esic": 0.0,
                 "employer_esic": 0.0,
                 "total_esic": 0.0
             }
 
-        employee_esic = round(gross_salary * settings.ESIC_EMPLOYEE_RATE, 2)
+        daily_avg = (gross_salary / payable_days) if payable_days > 0 else gross_salary
+        daily_exempt = daily_avg <= 176.0
+
+        employee_esic = 0.0 if daily_exempt else round(gross_salary * settings.ESIC_EMPLOYEE_RATE, 2)
         employer_esic = round(gross_salary * settings.ESIC_EMPLOYER_RATE, 2)
 
         return {
             "esic_applicable": True,
+            "daily_wage_exempt_employee": daily_exempt,
             "employee_esic": employee_esic,
             "employer_esic": employer_esic,
             "total_esic": round(employee_esic + employer_esic, 2)
@@ -156,17 +169,44 @@ class StatutoryComplianceEngine:
             return 0.0  # No Professional Tax levied
 
         elif st == "Gujarat":
-            if monthly_gross <= 5999:
-                return 0.0
-            elif monthly_gross <= 8999:
-                return 80.0
-            elif monthly_gross <= 11999:
-                return 150.0
-            else:
-                return 200.0
+            # Notification No. GHN-35-PFT-2022-S.3(2)(10)-Th (effective Apr 2022):
+            # Monthly gross <= ₹12,000 -> Exempt (₹0); above ₹12,000 -> ₹200/month.
+            return 200.0 if monthly_gross > 12000.0 else 0.0
 
         # Default fallback
         return 200.0 if monthly_gross >= 15000 else 0.0
+
+    @staticmethod
+    def calculate_lwf(
+        state: str = "Gujarat",
+        month_number: int = 12,
+        is_exempt: bool = False
+    ) -> Dict[str, Any]:
+        """
+        Computes Labour Welfare Fund (LWF) per state schedule.
+        Gujarat: ₹6 Employee / ₹12 Employer deducted half-yearly (June & December).
+        """
+        if is_exempt:
+            return {"lwf_applicable": False, "employee_lwf": 0.0, "employer_lwf": 0.0, "frequency": "exempt"}
+
+        config = {
+            "Gujarat": {"ee": 6.0, "er": 12.0, "freq": "half-yearly", "months": {6, 12}},
+            "Maharashtra": {"ee": 25.0, "er": 75.0, "freq": "half-yearly", "months": {6, 12}},
+            "Karnataka": {"ee": 50.0, "er": 100.0, "freq": "annual", "months": {12}},
+            "Tamil Nadu": {"ee": 20.0, "er": 40.0, "freq": "annual", "months": {12}},
+            "Haryana": {"ee": 34.0, "er": 68.0, "freq": "monthly", "months": set(range(1, 13))},
+        }
+        st = state.strip().title()
+        rule = config.get(st)
+        if not rule or month_number not in rule["months"]:
+            return {"lwf_applicable": False, "employee_lwf": 0.0, "employer_lwf": 0.0, "frequency": rule["freq"] if rule else "none"}
+
+        return {
+            "lwf_applicable": True,
+            "employee_lwf": rule["ee"],
+            "employer_lwf": rule["er"],
+            "frequency": rule["freq"]
+        }
 
     @staticmethod
     def calculate_annual_tds_new_regime(

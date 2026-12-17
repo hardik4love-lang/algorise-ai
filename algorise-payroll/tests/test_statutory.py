@@ -96,3 +96,34 @@ def test_tds_section_115bac():
     assert tds["annual_base_tax"] == 68750.0
     assert tds["annual_cess"] == 2750.0
     assert tds["total_annual_tds"] == 71500.0
+
+
+def test_gujarat_post_2022_pt_and_lwf():
+    """Verify Gujarat PT GHN-35-PFT-2022 slabs (<=12k zero, >12k 200) and half-yearly LWF."""
+    assert StatutoryComplianceEngine.calculate_professional_tax(11500.0, state="Gujarat") == 0.0
+    assert StatutoryComplianceEngine.calculate_professional_tax(12000.0, state="Gujarat") == 0.0
+    assert StatutoryComplianceEngine.calculate_professional_tax(12001.0, state="Gujarat") == 200.0
+
+    lwf_dec = StatutoryComplianceEngine.calculate_lwf(state="Gujarat", month_number=12)
+    assert lwf_dec["lwf_applicable"] is True
+    assert lwf_dec["employee_lwf"] == 6.0
+    assert lwf_dec["employer_lwf"] == 12.0
+
+    lwf_oct = StatutoryComplianceEngine.calculate_lwf(state="Gujarat", month_number=10)
+    assert lwf_oct["lwf_applicable"] is False
+    assert lwf_oct["employee_lwf"] == 0.0
+
+
+def test_epf_age_58_eps_cutoff_and_esic_daily_wage_exemption():
+    """Verify workers age >= 58 divert all 12% employer share to EPF (0 EPS) and ESIC <= 176/day employee exemption."""
+    epf_senior = StatutoryComplianceEngine.calculate_epf(basic_salary=15000.0, employee_age=59, vpf_amount=500.0)
+    assert epf_senior["employer_eps"] == 0.0
+    assert epf_senior["employer_epf"] == 1800.0
+    assert epf_senior["employee_vpf"] == 500.0
+
+    # 26 days * 170/day = 4420 (<= 176/day => employee ESIC 0, employer 3.25% still applies)
+    esic_low = StatutoryComplianceEngine.calculate_esic(gross_salary=4420.0, payable_days=26.0)
+    assert esic_low["esic_applicable"] is True
+    assert esic_low["daily_wage_exempt_employee"] is True
+    assert esic_low["employee_esic"] == 0.0
+    assert esic_low["employer_esic"] > 0.0

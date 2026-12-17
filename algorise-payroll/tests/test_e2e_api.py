@@ -157,3 +157,20 @@ def test_geofence_sentinel_endpoint():
     assert data2["action_taken"] == "CUTOFF_EXECUTED"
     assert data2["auto_punch_out_applied"] is True
     assert data2["alert_dispatched"]["severity"] == "HIGH"
+
+
+def test_zkteco_adms_iclock_cdata_push_and_dedup():
+    """Verify ZKTeco ADMS /iclock/cdata handshake, tab-delimited ATTLOG push, and deduplication."""
+    hs = client.get("/api/v1/attendance/iclock/cdata?SN=ZK-JMFU2-01")
+    assert hs.status_code == 200
+    assert hs.text.strip() == "OK"
+
+    payload = "1042\t2026-12-17 08:02:14\t1\t15\t0\t0\t0\n1088\t2026-12-17 08:02:31\t1\t1\t0\t0\t0\n"
+    r1 = client.post("/api/v1/attendance/iclock/cdata?SN=ZK-JMFU2-01&table=ATTLOG", content=payload)
+    assert r1.status_code == 200
+    assert r1.text.strip() == "OK: 2"
+
+    # Re-sending same batch should deduplicate to 0
+    r2 = client.post("/api/v1/attendance/iclock/cdata?SN=ZK-JMFU2-01&table=ATTLOG", content=payload)
+    assert r2.status_code == 200
+    assert r2.text.strip() == "OK: 0"

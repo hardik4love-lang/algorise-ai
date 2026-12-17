@@ -40,7 +40,7 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no">
 
-    <meta name="csrf-token" content="algorise-session-token">
+    <meta name="csrf-token" content="SiDWs5DOcg8aCoPfmfKEQeAPJFeWlBZHD1YtHHch">
 
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
 
@@ -1448,9 +1448,9 @@
 
                                     <div class="text-muted small">Support Phone</div>
 
-                                    <a href="mailto:support@algorise-ai.com" class="text-body fw-bold d-flex align-items-center mt-1">
+                                    <a href="tel:9783055170" class="text-body fw-bold d-flex align-items-center mt-1">
 
-                                        <i class="me-1" data-feather="phone" style="width: 14px; height: 14px;"></i> support@algorise-ai.com
+                                        <i class="me-1" data-feather="phone" style="width: 14px; height: 14px;"></i> 9783055170
 
                                     </a>
 
@@ -1472,9 +1472,9 @@
 
                                     <div class="text-muted small">WhatsApp Support</div>
 
-                                    <a href="mailto:support@algorise-ai.com" target="_blank" class="text-body fw-bold d-flex align-items-center mt-1">
+                                    <a href="https://wa.me/9783055170" target="_blank" class="text-body fw-bold d-flex align-items-center mt-1">
 
-                                        <i class="me-1" data-feather="message-square" style="width: 14px; height: 14px;"></i> support@algorise-ai.com
+                                        <i class="me-1" data-feather="message-square" style="width: 14px; height: 14px;"></i> 9783055170
 
                                     </a>
 
@@ -1492,7 +1492,7 @@
 
                         <img class="wd-30 ht-30 rounded-circle" style="object-fit: cover"
 
-                             src="assets/default-avatar.png Image Apr 20, 2026, 12_37_23 PM.png"     alt="profile">
+                             src="assets/default-avatar.png"     alt="profile">
 
 
 
@@ -1504,15 +1504,15 @@
 
                             <div class="mb-3">
 
-                                <img class="wd-80 ht-80 rounded-circle" style="object-fit: cover" src="assets/default-avatar.png Image Apr 20, 2026, 12_37_23 PM.png" alt="">
+                                <img class="wd-80 ht-80 rounded-circle" style="object-fit: cover" src="assets/default-avatar.png" alt="">
 
                             </div>
 
                             <div class="text-center">
 
-                                <p class="tx-16 fw-bolder">Workspace Admin</p>
+                                <p class="tx-16 fw-bolder">Anil Thakker</p>
 
-                                <p class="tx-12 text-muted">workspace@algorise-ai.com</p>
+                                <p class="tx-12 text-muted">Anilraymanga@gmail.com</p>
 
                             </div>
 
@@ -1623,6 +1623,7 @@
             </ol>
         </div>
         <div class="d-flex align-items-center gap-2">
+            <button class="btn btn-outline-secondary btn-sm" onclick="downloadStockBackup()"><i class="link-icon" data-feather="save"></i> Backup JSON</button>
             <a href="stock-inward.html" class="btn btn-outline-primary btn-sm">
                 <i class="link-icon" data-feather="download"></i> New Inward GRN
             </a>
@@ -1833,6 +1834,37 @@
         </div>
     </div>
 
+    <!-- Textile Job-Work Shrinkage & CGST Sec 143(3) Aging Ledger -->
+    <div class="row mb-4">
+        <div class="col-12 grid-margin stretch-card">
+            <div class="card border-info">
+                <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                    <h6 class="card-title mb-0">Job-Work Lot Shrinkage % Audit &amp; CGST Sec 143(3) 365-Day Watchdog</h6>
+                    <span class="badge bg-info text-dark">Standard Loss Benchmark: 3.0% - 6.5% | Gujarat Intra-State EWB Exempt (Rule 55)</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Weaver Lot</th>
+                                    <th>Principal Party &amp; Challan</th>
+                                    <th>Fabric Quality</th>
+                                    <th class="text-end">Grey Inward</th>
+                                    <th class="text-end">Finished + Fents</th>
+                                    <th class="text-center">Shrinkage %</th>
+                                    <th class="text-center">Sec 143 Aging</th>
+                                    <th class="text-center">ITC Defense</th>
+                                </tr>
+                            </thead>
+                            <tbody id="jobworkShrinkageTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Recent Movements Ledger -->
     <div class="row">
         <div class="col-12 grid-margin stretch-card">
@@ -1970,6 +2002,22 @@ function renderStockDashboard() {
         `).join('');
     }
 
+    const lotBody = document.getElementById('jobworkShrinkageTbody');
+    if (lotBody && typeof AlgoriseStock.getJobWorkLots === 'function') {
+        const lots = AlgoriseStock.getJobWorkLots().map(AlgoriseStock.evaluateLotShrinkage);
+        lotBody.innerHTML = lots.map(l => `
+            <tr>
+                <td><strong class="font-mono text-primary">${l.lotId}</strong><br><small class="text-muted">${l.stage}</small></td>
+                <td><strong>${l.weaver}</strong><br><small class="font-mono text-muted">Challan: ${l.challanNo}</small></td>
+                <td>${l.quality}</td>
+                <td class="text-end font-mono">${l.greyMeters.toLocaleString('en-IN')} m</td>
+                <td class="text-end font-mono">${(l.finishedMeters + l.fentsMeters).toLocaleString('en-IN')} m</td>
+                <td class="text-center"><span class="badge ${l.isAbnormalLoss ? 'bg-danger' : 'bg-success'} font-mono">${l.shrinkagePct}% (${l.lossMeters}m)</span></td>
+                <td class="text-center"><span class="badge ${l.isSec143Warning ? 'bg-warning text-dark' : 'bg-light text-dark border'}">${l.ageDays} / 365 Days</span></td>
+                <td class="text-center"><span class="badge bg-primary-subtle text-primary">Sec 17(5)(h) Verified</span></td>
+            </tr>
+        `).join('');
+    }
     if (window.feather) feather.replace();
 }
 </script>

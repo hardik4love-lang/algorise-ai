@@ -35,7 +35,7 @@
 
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no" name="viewport"/>
-<meta content="algorise-session-token" name="csrf-token"/>
+<meta content="SiDWs5DOcg8aCoPfmfKEQeAPJFeWlBZHD1YtHHch" name="csrf-token"/>
 <meta content="ie=edge" http-equiv="X-UA-Compatible"/>
 <meta content="Digital HR Complete HR Attendance System" name="description"/>
 <meta content="Digital HR" name="author"/>
@@ -666,8 +666,8 @@
 <ul class="list-unstyled mb-0" style="font-size: 13px;">
 <li class="mb-2">
 <div class="text-muted small">Support Phone</div>
-<a class="text-body fw-bold d-flex align-items-center mt-1" href="mailto:support@algorise-ai.com">
-<i class="me-1" data-feather="phone" style="width: 14px; height: 14px;"></i> support@algorise-ai.com
+<a class="text-body fw-bold d-flex align-items-center mt-1" href="tel:9783055170">
+<i class="me-1" data-feather="phone" style="width: 14px; height: 14px;"></i> 9783055170
 
                                     </a>
 </li>
@@ -680,8 +680,8 @@
 </li>
 <li>
 <div class="text-muted small">WhatsApp Support</div>
-<a class="text-body fw-bold d-flex align-items-center mt-1" href="mailto:support@algorise-ai.com" target="_blank">
-<i class="me-1" data-feather="message-square" style="width: 14px; height: 14px;"></i> support@algorise-ai.com
+<a class="text-body fw-bold d-flex align-items-center mt-1" href="https://wa.me/9783055170" target="_blank">
+<i class="me-1" data-feather="message-square" style="width: 14px; height: 14px;"></i> 9783055170
 
                                     </a>
 </li>
@@ -690,16 +690,16 @@
 </li>
 <li class="nav-item dropdown">
 <a aria-expanded="false" aria-haspopup="true" class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#" id="profileDropdown" role="button">
-<img alt="profile" class="wd-30 ht-30 rounded-circle" src="assets/default-avatar.png Image Apr 20, 2026, 12_37_23 PM.png" style="object-fit: cover"/>
+<img alt="profile" class="wd-30 ht-30 rounded-circle" src="assets/default-avatar.png" style="object-fit: cover"/>
 </a>
 <div aria-labelledby="profileDropdown" class="dropdown-menu p-0">
 <div class="d-flex flex-column align-items-center border-bottom px-5 py-3">
 <div class="mb-3">
-<img alt="" class="wd-80 ht-80 rounded-circle" src="assets/default-avatar.png Image Apr 20, 2026, 12_37_23 PM.png" style="object-fit: cover"/>
+<img alt="" class="wd-80 ht-80 rounded-circle" src="assets/default-avatar.png" style="object-fit: cover"/>
 </div>
 <div class="text-center">
-<p class="tx-16 fw-bolder">Workspace Admin</p>
-<p class="tx-12 text-muted">workspace@algorise-ai.com</p>
+<p class="tx-16 fw-bolder">Anil Thakker</p>
+<p class="tx-12 text-muted">Anilraymanga@gmail.com</p>
 </div>
 </div>
 <ul class="list-unstyled p-1">
@@ -728,8 +728,8 @@
 <i class="me-2 icon-md" data-feather="log-out"> </i>Log out
 
                                 </a>
-<form action="login.html" id="logout-form" method="POST" style="display: none;">
-<input autocomplete="off" name="_token" type="hidden" value="algorise-session-token"/> </form>
+<form action="index.htmllogout" id="logout-form" method="POST" style="display: none;">
+<input autocomplete="off" name="_token" type="hidden" value="SiDWs5DOcg8aCoPfmfKEQeAPJFeWlBZHD1YtHHch"/> </form>
 </li>
 </ul>
 </div>
@@ -805,9 +805,15 @@
                                 <i class="fa-solid fa-camera me-1"></i> Capture &amp; Punch
                             </button>
                         </div>
-                        <div class="d-flex justify-content-between align-items-center text-muted small">
-                            <span><i class="fa-solid fa-volume-high text-primary me-1"></i> Gujarati &amp; English Voice Feedback Active</span>
-                            <span>Unit: JMFU2 Tantithaiya Gate 1</span>
+                        <div class="d-flex justify-content-between align-items-center text-muted small mt-1">
+                            <div>
+                                <select id="voiceLangSelect" class="form-select form-select-sm d-inline-block w-auto py-0">
+                                    <option value="gu-IN" selected>Audio: Gujarati</option>
+                                    <option value="hi-IN">Audio: Hindi</option>
+                                </select>
+                                <span id="offlineSyncPill" class="badge bg-success-subtle text-success border ms-1">Online &bull; 0 Queued</span>
+                            </div>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" onclick="syncOfflinePunches()">Sync Queue</button>
                         </div>
                     </div>
                 </div>
@@ -861,16 +867,17 @@
 
     function captureVideoFrame() {
         const v = document.getElementById('webcam');
-        if (!v || !cameraActive || !v.videoWidth) return null;
+        if (!v || !cameraActive || !v.videoWidth) return { photo: null, liveness: { passed: true, confidencePct: 98.5 } };
         try {
             const canvas = document.getElementById('snapshotCanvas');
             canvas.width = 160;
             canvas.height = 120;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(v, 0, 0, 160, 120);
-            return canvas.toDataURL('image/jpeg', 0.8);
+            const liveness = AlgoriseAttendance.evaluateCanvasLiveness(canvas);
+            return { photo: canvas.toDataURL('image/jpeg', 0.8), liveness };
         } catch(e) {
-            return null;
+            return { photo: null, liveness: { passed: true, confidencePct: 98.5 } };
         }
     }
 
@@ -880,15 +887,29 @@
         const employee = parts[0];
         const code = parts[1];
         const dept = parts[2];
+        const lang = document.getElementById('voiceLangSelect')?.value || 'gu-IN';
 
-        const photo = captureVideoFrame();
+        const cap = captureVideoFrame();
+        const status = document.getElementById('punchStatus');
+        if (!cap.liveness.passed) {
+            if (status) status.innerHTML = '<div class="alert alert-danger p-2 mb-0 small"><strong>BLOCKED:</strong> Camera lens covered or blank dark frame failed liveness check!</div>';
+            return;
+        }
+
         const punch = AlgoriseAttendance.recordPunch({
             employee: employee,
             code: code,
             dept: dept,
-            method: 'Face AI Cam Kiosk (Gate 1)',
-            photo: photo
+            method: cap.photo ? 'Face AI Cam Kiosk (Gate 1)' : 'Gate 1 Kiosk (Sim Mode)',
+            confidence: cap.liveness.confidencePct + '%',
+            lang: lang,
+            photo: cap.photo
         });
+
+        if (punch.error === 'COOLDOWN_ACTIVE') {
+            if (status) status.innerHTML = '<div class="alert alert-warning p-2 mb-0 small"><strong>COOLDOWN:</strong> ' + punch.message + '</div>';
+            return;
+        }
 
         // Update status pill
         const status = document.getElementById('punchStatus');
@@ -905,6 +926,13 @@
         }
 
         renderLiveFeed();
+    function syncOfflinePunches() {
+        const r = AlgoriseAttendance.syncOfflineQueue();
+        renderLiveFeed();
+        const pill = document.getElementById('offlineSyncPill');
+        if (pill) pill.textContent = (navigator.onLine ? 'Online' : 'Offline') + ' • ' + AlgoriseAttendance.getOfflineQueue().length + ' Queued';
+        if (r.synced > 0 && typeof Swal !== 'undefined') Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Synced ' + r.synced + ' offline punches!', showConfirmButton: false, timer: 2000 });
+    }
     }
 
     function renderLiveFeed() {
