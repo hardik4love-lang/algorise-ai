@@ -83,6 +83,14 @@ VALID_PRIORITIES = ("CRITICAL", "HIGH", "NORMAL", "LOW")
 PRIORITY_SLA_HOURS = {"CRITICAL": 4, "HIGH": 12, "NORMAL": 24, "LOW": 48}
 PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
 VALID_AMC_STATUSES = ("ACTIVE_AMC", "IN_WARRANTY", "OUT_OF_WARRANTY", "EXPIRED")
+VALID_BILLING_TYPES = ("PAID_REPAIR", "ACTIVE_AMC", "IN_WARRANTY", "GOODWILL")
+VALID_PM_FREQUENCIES = ("NONE", "MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
+PM_FREQUENCY_MONTHS: Dict[str, int] = {
+    "MONTHLY": 1,
+    "QUARTERLY": 3,
+    "SEMI_ANNUAL": 6,
+    "ANNUAL": 12,
+}
 VALID_PAYMENT_STATUSES = ("UNPAID", "PARTIAL", "PAID")
 VALID_PAYMENT_MODES = ("", "UPI", "CASH", "NEFT", "CARD", "CHEQUE")
 VALID_ATTACHMENT_TAGS = ("BEFORE", "AFTER", "SERIAL_PLATE", "CHALLAN", "OTHER")
@@ -150,9 +158,186 @@ def _compute_sla_due_at(
     base_dt: datetime,
     sla_hours: Optional[int] = None,
     paused_minutes: int = 0,
+    work_start_hour: int = 9,
+    work_end_hour: int = 19,
+    work_days: str = "0,1,2,3,4,5",
+    tz_offset_min: int = 330,
 ) -> str:
+    """Calculate SLA due timestamp respecting configured workspace business hours & days."""
     hrs = sla_hours if sla_hours is not None else PRIORITY_SLA_HOURS.get(priority, 24)
-    return (base_dt + timedelta(hours=hrs, minutes=max(0, int(paused_minutes)))).isoformat()
+    total_mins = max(1, int(round(hrs * 60))) + max(0, int(paused_minutes))
+    allowed_days = {
+        int(d.strip())
+        for d in (work_days or "").split(",")
+        if d.strip().isdigit() and 0 <= int(d.strip()) <= 6
+    }
+    w_start = max(0, min(23, int(work_start_hour)))
+    w_end = max(1, min(24, int(work_end_hour)))
+    if not allowed_days or w_end <= w_start or (w_start == 0 and w_end == 24 and len(allowed_days) == 7):
+        return (base_dt + timedelta(hours=hrs, minutes=max(0, int(paused_minutes)))).isoformat()
+
+    tz = timezone(timedelta(minutes=int(tz_offset_min)))
+    cur = (base_dt if base_dt.tzinfo else base_dt.replace(tzinfo=timezone.utc)).astimezone(tz)
+    remaining = total_mins
+    for _ in range(90):
+        if cur.weekday() in allowed_days:
+            day_start = cur.replace(hour=w_start, minute=0, second=0, microsecond=0)
+            if w_end >= 24:
+                day_end = cur.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+            else:
+                day_end = cur.replace(hour=w_end, minute=0, second=0, microsecond=0)
+            if cur < day_start:
+                cur = day_start
+            if cur < day_end:
+                avail_mins = int((day_end - cur).total_seconds() // 60)
+                if avail_mins >= remaining:
+                    return (cur + timedelta(minutes=remaining)).astimezone(timezone.utc).isoformat()
+                remaining -= avail_mins
+        cur = (cur.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).replace(hour=w_start)
+    return (base_dt + timedelta(minutes=total_mins)).isoformat()
+
+
+def _get_ws_sla_params(conn: sqlite3.Connection, workspace_id: str) -> Dict[str, Any]:
+    row = conn.execute(
+        "SELECT work_start_hour, work_end_hour, work_days, tz_offset_min FROM field_workspaces WHERE workspace_id = ?",
+        (workspace_id,),
+    ).fetchone()
+    if not row:
+        return {"work_start_hour": 9, "work_end_hour": 19, "work_days": "0,1,2,3,4,5", "tz_offset_min": 330}
+    return {
+        "work_start_hour": int(row["work_start_hour"] if row["work_start_hour"] is not None else 9),
+        "work_end_hour": int(row["work_end_hour"] if row["work_end_hour"] is not None else 19),
+        "work_days": str(row["work_days"] or "0,1,2,3,4,5"),
+        "tz_offset_min": int(row["tz_offset_min"] if row["tz_offset_min"] is not None else 330),
+    }
+
+
+def _normalize_schedule_start(raw: str) -> str:
+    txt = (raw or "").strip()
+    if not txt:
+        return ""
+    cleaned = txt.replace(" ", "T")[:16]
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$", cleaned):
+        try:
+            datetime.fromisoformat(cleaned)
+            return cleaned
+        except ValueError:
+            pass
+    raise HTTPException(status_code=400, detail="scheduled_start_at must match YYYY-MM-DDTHH:MM")
+
+
+def _format_schedule_label(slot_iso: str) -> str:
+    if not slot_iso:
+        return ""
+    try:
+        dt = datetime.fromisoformat(slot_iso[:16])
+        return dt.strftime("%d %b %H:%M")
+    except Exception:
+        return slot_iso
+
+
+def _add_months_iso(date_str: str, months: int) -> str:
+    base_d = datetime.now(timezone.utc).date()
+    raw = (date_str or "").strip()[:10]
+    if raw:
+        try:
+            base_d = datetime.fromisoformat(raw).date()
+        except ValueError:
+            pass
+    m_idx = (base_d.month - 1) + months
+    yr = base_d.year + (m_idx // 12)
+    mo = (m_idx % 12) + 1
+    max_day = [31, 29 if yr % 4 == 0 and (yr % 100 != 0 or yr % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]
+    return base_d.replace(year=yr, month=mo, day=min(base_d.day, max_day)).isoformat()
+
+
+def _find_matching_asset(
+    conn: sqlite3.Connection,
+    workspace_id: str,
+    serial_no: str,
+    customer_phone: str,
+    customer_name: str,
+    product_name: str,
+) -> Optional[Dict[str, Any]]:
+    """Detect Warranty/AMC coverage by serial number or customer+product match."""
+    ser = (serial_no or "").strip().lower()
+    if len(ser) >= 3:
+        row = conn.execute(
+            "SELECT * FROM field_service_products WHERE workspace_id = ? AND LOWER(TRIM(serial_no)) = ? LIMIT 1",
+            (workspace_id, ser),
+        ).fetchone()
+        if row:
+            return dict(row)
+    ph = _normalize_phone_digits(customer_phone)
+    prod = (product_name or "").strip().lower()
+    if len(ph) >= 8:
+        rows = conn.execute(
+            "SELECT * FROM field_service_products WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchall()
+        for r in rows:
+            if _normalize_phone_digits(str(r["customer_phone"] or "")) == ph:
+                if not prod or prod in str(r["product_name"] or "").lower() or str(r["product_name"] or "").lower() in prod:
+                    return dict(r)
+    return None
+
+
+def _asset_coverage_info(asset: Optional[Dict[str, Any]], now_dt: datetime) -> Tuple[str, str]:
+    if not asset:
+        return "PAID_REPAIR", "No active AMC or factory warranty matched"
+    st = str(asset.get("amc_status") or "").upper()
+    exp_days = _asset_expiry_bucket(str(asset.get("expiry_date") or ""), now_dt)
+    is_expired = exp_days is not None and exp_days < 0
+    if is_expired or st in ("EXPIRED", "OUT_OF_WARRANTY"):
+        return "PAID_REPAIR", f"Matched asset {asset['serial_no']} ({st}, expired {asset.get('expiry_date') or 'N/A'}) — Billable"
+    if st == "ACTIVE_AMC":
+        return "ACTIVE_AMC", f"Covered by Active AMC ({asset['serial_no']}, valid till {asset.get('expiry_date') or 'Active'})"
+    if st == "IN_WARRANTY":
+        return "IN_WARRANTY", f"Under Factory Warranty ({asset['serial_no']}, valid till {asset.get('expiry_date') or 'Active'})"
+    return "PAID_REPAIR", f"Matched asset {asset['serial_no']} ({st})"
+
+
+def _find_schedule_conflicts(
+    conn: sqlite3.Connection,
+    workspace_id: str,
+    rep_code: str,
+    slot_start_iso: str,
+    duration_min: int = 60,
+    exclude_cid: str = "",
+) -> List[Dict[str, Any]]:
+    if not rep_code or not slot_start_iso:
+        return []
+    try:
+        s1 = datetime.fromisoformat(slot_start_iso[:16])
+    except ValueError:
+        return []
+    e1 = s1 + timedelta(minutes=max(15, int(duration_min or 60)))
+    rows = conn.execute(
+        """
+        SELECT complaint_id, ticket_no, customer_name, scheduled_start_at, scheduled_duration_min
+        FROM field_complaints
+        WHERE workspace_id = ? AND assigned_rep_code = ? AND COALESCE(archived_at, '') = ''
+          AND status NOT IN ('RESOLVED', 'CANCELED') AND COALESCE(scheduled_start_at, '') != ''
+        """,
+        (workspace_id, rep_code),
+    ).fetchall()
+    conflicts: List[Dict[str, Any]] = []
+    for r in rows:
+        if exclude_cid and r["complaint_id"] == exclude_cid:
+            continue
+        try:
+            s2 = datetime.fromisoformat(str(r["scheduled_start_at"])[:16])
+        except ValueError:
+            continue
+        e2 = s2 + timedelta(minutes=max(15, int(r["scheduled_duration_min"] or 60)))
+        if s1 < e2 and s2 < e1:
+            conflicts.append({
+                "complaint_id": r["complaint_id"],
+                "ticket_no": r["ticket_no"],
+                "customer_name": r["customer_name"],
+                "scheduled_start_at": r["scheduled_start_at"],
+            })
+    return conflicts
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -380,6 +565,53 @@ def _init_field_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS field_pricebook_items (
+                pricebook_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                sku TEXT NOT NULL,
+                item_name TEXT NOT NULL,
+                category TEXT DEFAULT 'Spares',
+                item_type TEXT DEFAULT 'PART',
+                unit TEXT DEFAULT 'Nos',
+                unit_rate_inr TEXT NOT NULL DEFAULT '0.00',
+                gst_pct TEXT NOT NULL DEFAULT '18.00',
+                hsn_sac TEXT DEFAULT '847330',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, sku)
+            );
+
+            CREATE TABLE IF NOT EXISTS field_customers (
+                customer_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                customer_key TEXT NOT NULL,
+                customer_name TEXT NOT NULL,
+                customer_phone TEXT DEFAULT '',
+                customer_email TEXT DEFAULT '',
+                customer_address TEXT DEFAULT '',
+                city TEXT DEFAULT '',
+                customer_gstin TEXT DEFAULT '',
+                customer_state_code TEXT DEFAULT '24',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, customer_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS field_notification_logs (
+                notif_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                complaint_id TEXT DEFAULT '',
+                recipient_phone TEXT DEFAULT '',
+                channel TEXT NOT NULL DEFAULT 'WHATSAPP_LINK',
+                template_key TEXT NOT NULL,
+                message_text TEXT NOT NULL,
+                delivery_status TEXT NOT NULL DEFAULT 'LOGGED',
+                actor_name TEXT DEFAULT 'System',
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_field_sessions_ws
                 ON field_sessions(workspace_id);
             CREATE INDEX IF NOT EXISTS idx_field_complaints_ws_status
@@ -390,6 +622,12 @@ def _init_field_db() -> None:
                 ON field_complaint_items(complaint_id);
             CREATE INDEX IF NOT EXISTS idx_field_attach_cid
                 ON field_complaint_attachments(complaint_id);
+            CREATE INDEX IF NOT EXISTS idx_field_pricebook_ws
+                ON field_pricebook_items(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_field_customers_ws
+                ON field_customers(workspace_id, customer_key);
+            CREATE INDEX IF NOT EXISTS idx_field_notif_ws
+                ON field_notification_logs(workspace_id, complaint_id);
             """
         )
 
@@ -398,6 +636,13 @@ def _init_field_db() -> None:
             "ALTER TABLE field_workspaces ADD COLUMN company_address TEXT DEFAULT ''",
             "ALTER TABLE field_workspaces ADD COLUMN company_phone TEXT DEFAULT ''",
             "ALTER TABLE field_workspaces ADD COLUMN company_upi_vpa TEXT DEFAULT ''",
+            "ALTER TABLE field_workspaces ADD COLUMN work_start_hour INTEGER NOT NULL DEFAULT 9",
+            "ALTER TABLE field_workspaces ADD COLUMN work_end_hour INTEGER NOT NULL DEFAULT 19",
+            "ALTER TABLE field_workspaces ADD COLUMN work_days TEXT DEFAULT '0,1,2,3,4,5'",
+            "ALTER TABLE field_workspaces ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 330",
+            "ALTER TABLE field_workspaces ADD COLUMN notify_telegram INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE field_workspaces ADD COLUMN invoice_prefix TEXT DEFAULT 'CRM'",
+            "ALTER TABLE field_workspaces ADD COLUMN invoice_terms TEXT DEFAULT '1. Subject to local jurisdiction. 2. Spare parts carry OEM warranty.'",
             "ALTER TABLE field_attendance_pings ADD COLUMN speed_kmh REAL NOT NULL DEFAULT 0.0",
             "ALTER TABLE field_attendance_pings ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'VERIFIED_GPS'",
             "ALTER TABLE field_reps ADD COLUMN phone TEXT DEFAULT ''",
@@ -406,6 +651,9 @@ def _init_field_db() -> None:
             "ALTER TABLE field_reps ADD COLUMN pin_hash TEXT DEFAULT ''",
             "ALTER TABLE field_service_products ADD COLUMN site_address TEXT DEFAULT ''",
             "ALTER TABLE field_service_products ADD COLUMN amc_value_inr TEXT NOT NULL DEFAULT '0.00'",
+            "ALTER TABLE field_service_products ADD COLUMN pm_frequency TEXT NOT NULL DEFAULT 'NONE'",
+            "ALTER TABLE field_service_products ADD COLUMN next_pm_date TEXT DEFAULT ''",
+            "ALTER TABLE field_service_products ADD COLUMN last_pm_date TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN archived_at TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN tracking_token TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN root_cause TEXT DEFAULT ''",
@@ -417,6 +665,8 @@ def _init_field_db() -> None:
             "ALTER TABLE field_complaints ADD COLUMN quote_approved_by TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN books_voucher_id TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN books_voucher_no TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN books_receipt_id TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN books_receipt_no TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN sla_paused_at TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN sla_paused_minutes INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE field_complaints ADD COLUMN customer_lat REAL",
@@ -433,6 +683,10 @@ def _init_field_db() -> None:
             "ALTER TABLE field_complaints ADD COLUMN paid_amount_inr TEXT DEFAULT '0.00'",
             "ALTER TABLE field_complaints ADD COLUMN payment_ref TEXT DEFAULT ''",
             "ALTER TABLE field_complaints ADD COLUMN stock_deducted INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE field_complaints ADD COLUMN billing_type TEXT NOT NULL DEFAULT 'PAID_REPAIR'",
+            "ALTER TABLE field_complaints ADD COLUMN asset_id TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN scheduled_start_at TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN scheduled_duration_min INTEGER NOT NULL DEFAULT 60",
         )
         for col_sql in alter_statements:
             try:
@@ -660,43 +914,73 @@ def _ensure_field_workspace(conn: sqlite3.Connection, workspace_id: str) -> None
         "SELECT 1 FROM field_complaints WHERE workspace_id = ? LIMIT 1",
         (workspace_id,),
     ).fetchone()
+    today_iso = (now_dt + timedelta(minutes=330)).date().isoformat()
+    tomorrow_iso = ((now_dt + timedelta(minutes=330)).date() + timedelta(days=1)).isoformat()
+
+    has_assets = conn.execute(
+        "SELECT 1 FROM field_service_products WHERE workspace_id = ? LIMIT 1",
+        (workspace_id,),
+    ).fetchone()
+    seeded_asset_ids: Dict[str, str] = {}
+    if not has_assets:
+        soon_exp = (now_dt + timedelta(days=14)).date().isoformat()
+        assets = [
+            ("Patel Diagnostics Center", "+919825011220", "HP LaserJet Pro MFP M428fdw", "HP M428fdw", "SN-HP-99421", "ACTIVE_AMC", soon_exp, "Ring Road Medical Hub", "8500.00", "Comprehensive toner & fuser AMC — renewal due soon", "QUARTERLY", today_iso),
+            ("Zenith Diagnostic Labs", "+919820411988", "Server Rack 2kVA UPS", "APC Smart-UPS 2200", "SN-AP-77210", "ACTIVE_AMC", "2027-03-31", "Andheri East MIDC", "14000.00", "Quarterly battery check contract", "QUARTERLY", tomorrow_iso),
+            ("Apollo Care Pharmacy", "+919821177882", "Biometric Face Kiosk Pro", "Algorise Sentinel K2", "SN-ZK-44102", "IN_WARRANTY", "2027-12-12", "Bandra West Link Road", "0.00", "1-year factory installation warranty", "ANNUAL", tomorrow_iso),
+        ]
+        for cname, phone, pname, model, ser, amc, exp, addr, val, notes, pm_freq, next_pm in assets:
+            aid = f"AST-{uuid.uuid4().hex[:8].upper()}"
+            seeded_asset_ids[ser] = aid
+            conn.execute(
+                """
+                INSERT INTO field_service_products
+                (asset_id, workspace_id, customer_name, customer_phone, product_name, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, pm_frequency, next_pm_date, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (aid, workspace_id, cname, phone, pname, model, ser, amc, exp, addr, val, notes, pm_freq, next_pm, now, now),
+            )
+
     if not has_complaints:
         due_24h = (now_dt + timedelta(hours=24)).isoformat()
         due_6h = (now_dt + timedelta(hours=6)).isoformat()
         due_overdue = (now_dt - timedelta(hours=2)).isoformat()
         sample_complaints = [
-            ("TKT-1001", "Patel Diagnostics Center", "+919825011220", "Ring Road Medical Hub, Wing B", "Surat", "HP LaserJet Pro MFP M428fdw", "SN-HP-99421", "Fuser assembly heating error E50.2", "IN_SERVICE", "HIGH", "REP-01", "Aarav Shah", "3450.00", "Service Bench #2", "Today 16:00", due_6h, "OEM fuser sleeve assigned", 21.1862, 72.8388),
-            ("TKT-1002", "Navrang Textiles Mill", "+919825144099", "Pandesara GIDC Plot 42", "Surat", "Zebra ZT411 Barcode Printer", "SN-ZB-77812", "Thermal printhead calibration & ribbon sensor fault", "VISIT", "CRITICAL", "REP-01", "Aarav Shah", "1800.00", "Field Van GJ-05", "Today 14:30", due_overdue, "Engineer en route to mill gate", 21.1510, 72.8280),
-            ("TKT-1003", "Mehta Eye Hospital", "+919820122334", "Nariman Point Chamber 4", "Mumbai", "Hikvision 16-Ch NVR", "SN-HK-33104", "RAID HDD degradation alarm on channel group B", "QUOTATION_GIVEN", "HIGH", "REP-02", "Neha Kulkarni", "9200.00", "4TB Surveillance Drive Quote", "Awaiting Approval", due_24h, "Shared itemized GST quote on WhatsApp", 18.9255, 72.8242),
-            ("TKT-1004", "Kothari Jewels Pvt Ltd", "+919825311900", "C.G. Road Showroom", "Ahmedabad", "Epson L3250 EcoTank", "SN-EP-55210", "Main logic board sent to Ahmedabad OEM hub", "OUTSIDE_REPAIR", "NORMAL", "REP-03", "Vikram Joshi", "4100.00", "BlueDart AWB #7784201", "ETA Tuesday", due_24h, "Dispatched to OEM authorized depot", 23.0285, 72.5594),
-            ("TKT-1005", "Desai Surgical Stores", "+919879511420", "Ghod Dod Road", "Surat", "Godex EZ120 Labeler", "SN-GD-10428", "No power after voltage surge", "PENDING", "HIGH", "REP-01", "Aarav Shah", "0.00", "", "Unscheduled", due_6h, "Pending technician slot allocation", 21.1745, 72.8012),
-            ("TKT-1006", "Surat Diamond Co-op", "+919825099812", "Mahidharpura Hira Bazar", "Surat", "Dell OptiPlex 7010 Server", "SN-DL-66201", "Awaiting SMPS 500W PSU backorder part", "PENDING", "CRITICAL", "REP-03", "Vikram Joshi", "3900.00", "OEM Part Backorder", "Tomorrow 11:00", due_overdue, "Escalated to Gujarat distributor", 21.1980, 72.8350),
-            ("TKT-1007", "Apollo Care Pharmacy", "+919821177882", "Bandra West Link Road", "Mumbai", "Biometric Face Kiosk Pro", "SN-ZK-44102", "New branch entry gate biometric deployment", "NEW_INSTALLATION", "NORMAL", "REP-02", "Neha Kulkarni", "18500.00", "Site Cable Ready", "Mon 10:00 AM", due_24h, "CAT6 PoE switch verified", 19.0607, 72.8362),
-            ("TKT-1008", "Mahalaxmi Realty Group", "+919819055610", "BKC Tower B, Floor 9", "Mumbai", "Lenovo ThinkPad X1 Carbon", "SN-LN-90231", "Cloud ERP VPN & Tally Port 9000 sync", "TROUBLESHOOT_ONLINE", "NORMAL", "REP-02", "Neha Kulkarni", "500.00", "AnyDesk ID 482-910-334", "Remote Queue", due_6h, "Scheduled remote screen share", 19.0653, 72.8682),
-            ("TKT-1009", "Saurashtra Agro Exports", "+919825488710", "C.G. Road, Block 4", "Ahmedabad", "Tally Server Workstation", "SN-AS-30911", "SSD thermal throttling during GST audit", "OFFLINE_TROUBLESHOOT", "NORMAL", "REP-03", "Vikram Joshi", "2200.00", "Workshop Bay 1", "In Diagnostics", due_24h, "Running memtest and NVMe health check", 23.0258, 72.5873),
-            ("TKT-1010", "Aurelia Boutique Studio", "+919825811230", "Piplod Main Road", "Surat", "POS Thermal Receipt Printer", "SN-TV-71204", "Ready after cutter gear lubrication & test", "DELIVERY", "NORMAL", "REP-01", "Aarav Shah", "950.00", "Local Rider: Suresh", "Today 18:30", due_6h, "QC passed 50-receipt stress test", 21.1588, 72.7712),
-            ("TKT-1011", "Vardhman Diamond Polishing", "+919879144512", "Varachha Mini Bazar", "Surat", "Industrial UPS Inverter 5kVA", "SN-LU-20411", "Defective inverter unit pickup from factory", "PICKUP", "HIGH", "REP-01", "Aarav Shah", "0.00", "Van GJ-05-CRM-11", "Tomorrow 09:30", due_24h, "Customer confirmed gate pass", 21.2130, 72.8615),
-            ("TKT-1012", "Harmony Dental Clinic", "+919820733901", "Baner High Street", "Pune", "Wi-Fi 6 Mesh Gateway", "SN-TP-88012", "DOA router swapped under advance replacement", "REPLACEMENT", "HIGH", "REP-04", "Priya Nair", "0.00", "Swap Serial SN-TP-88999", "Ready for Swap", due_24h, "OEM DOA approval attached", 18.5590, 73.7868),
-            ("TKT-1013", "Shanti Textiles & Sarees", "+919825066318", "Textile Market Wing A", "Surat", "CCTV 8-Ch Dome Kit", "SN-CP-19044", "Annual preventive health check completed", "RESOLVED", "LOW", "REP-01", "Aarav Shah", "2500.00", "Signed Job Sheet", "Completed", due_24h, "All 8 cameras cleaned, IR verified", 21.1890, 72.8421),
-            ("TKT-1014", "Global Logistics Hub", "+919898211044", "Hazira Port Road", "Surat", "Barcode Handheld Scanner", "SN-HN-55010", "Duplicate ticket raised by branch clerk", "CANCELED", "LOW", "REP-03", "Vikram Joshi", "0.00", "", "Closed", due_24h, "Merged with master AMC ticket", 21.1120, 72.6480),
-            ("TKT-1015", "Zenith Diagnostic Labs", "+919820411988", "Andheri East MIDC", "Mumbai", "Server Rack 2kVA UPS", "SN-AP-77210", "Quarterly AMC battery load test inspection", "SERVICE_PRODUCT", "NORMAL", "REP-02", "Neha Kulkarni", "0.00", "AMC #AMC-2026-09", "Scheduled", due_24h, "Annual Maintenance Contract active", 19.1136, 72.8697),
+            ("TKT-1001", "Patel Diagnostics Center", "+919825011220", "Ring Road Medical Hub, Wing B", "Surat", "HP LaserJet Pro MFP M428fdw", "SN-HP-99421", "Fuser assembly heating error E50.2", "IN_SERVICE", "HIGH", "REP-01", "Aarav Shah", "3450.00", "Service Bench #2", "Today 16:00", due_6h, "OEM fuser sleeve assigned", 21.1862, 72.8388, "ACTIVE_AMC", f"{today_iso}T16:00", 60, "PARTIAL", "UPI", "1500.00", "UTR-41982210"),
+            ("TKT-1002", "Navrang Textiles Mill", "+919825144099", "Pandesara GIDC Plot 42", "Surat", "Zebra ZT411 Barcode Printer", "SN-ZB-77812", "Thermal printhead calibration & ribbon sensor fault", "VISIT", "CRITICAL", "REP-01", "Aarav Shah", "1800.00", "Field Van GJ-05", "Today 14:00", due_overdue, "Engineer en route to mill gate", 21.1510, 72.8280, "PAID_REPAIR", f"{today_iso}T14:00", 90, "UNPAID", "", "0.00", ""),
+            ("TKT-1003", "Mehta Eye Hospital", "+919820122334", "Nariman Point Chamber 4", "Mumbai", "Hikvision 16-Ch NVR", "SN-HK-33104", "RAID HDD degradation alarm on channel group B", "QUOTATION_GIVEN", "HIGH", "REP-02", "Neha Kulkarni", "9200.00", "4TB Surveillance Drive Quote", "Awaiting Approval", due_24h, "Shared itemized GST quote on WhatsApp", 18.9255, 72.8242, "PAID_REPAIR", "", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1004", "Kothari Jewels Pvt Ltd", "+919825311900", "C.G. Road Showroom", "Ahmedabad", "Epson L3250 EcoTank", "SN-EP-55210", "Main logic board sent to Ahmedabad OEM hub", "OUTSIDE_REPAIR", "NORMAL", "REP-03", "Vikram Joshi", "4100.00", "BlueDart AWB #7784201", "Tomorrow 11:00", due_24h, "Dispatched to OEM authorized depot", 23.0285, 72.5594, "PAID_REPAIR", f"{tomorrow_iso}T11:00", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1005", "Desai Surgical Stores", "+919879511420", "Ghod Dod Road", "Surat", "Godex EZ120 Labeler", "SN-GD-10428", "No power after voltage surge", "PENDING", "HIGH", "REP-01", "Aarav Shah", "0.00", "", "Unscheduled", due_6h, "Pending technician slot allocation", 21.1745, 72.8012, "PAID_REPAIR", "", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1006", "Surat Diamond Co-op", "+919825099812", "Mahidharpura Hira Bazar", "Surat", "Dell OptiPlex 7010 Server", "SN-DL-66201", "Awaiting SMPS 500W PSU backorder part", "PENDING", "CRITICAL", "REP-03", "Vikram Joshi", "3900.00", "OEM Part Backorder", "Tomorrow 14:00", due_overdue, "Escalated to Gujarat distributor", 21.1980, 72.8350, "PAID_REPAIR", f"{tomorrow_iso}T14:00", 90, "UNPAID", "", "0.00", ""),
+            ("TKT-1007", "Apollo Care Pharmacy", "+919821177882", "Bandra West Link Road", "Mumbai", "Biometric Face Kiosk Pro", "SN-ZK-44102", "New branch entry gate biometric deployment", "NEW_INSTALLATION", "NORMAL", "REP-02", "Neha Kulkarni", "18500.00", "Site Cable Ready", "Today 11:00", due_24h, "CAT6 PoE switch verified", 19.0607, 72.8362, "IN_WARRANTY", f"{today_iso}T11:00", 120, "PARTIAL", "NEFT", "10000.00", "NEFT-882910"),
+            ("TKT-1008", "Mahalaxmi Realty Group", "+919819055610", "BKC Tower B, Floor 9", "Mumbai", "Lenovo ThinkPad X1 Carbon", "SN-LN-90231", "Cloud ERP VPN & Tally Port 9000 sync", "TROUBLESHOOT_ONLINE", "NORMAL", "REP-02", "Neha Kulkarni", "500.00", "AnyDesk ID 482-910-334", "Today 15:00", due_6h, "Scheduled remote screen share", 19.0653, 72.8682, "PAID_REPAIR", f"{today_iso}T15:00", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1009", "Saurashtra Agro Exports", "+919825488710", "C.G. Road, Block 4", "Ahmedabad", "Tally Server Workstation", "SN-AS-30911", "SSD thermal throttling during GST audit", "OFFLINE_TROUBLESHOOT", "NORMAL", "REP-03", "Vikram Joshi", "2200.00", "Workshop Bay 1", "Today 12:00", due_24h, "Running memtest and NVMe health check", 23.0258, 72.5873, "PAID_REPAIR", f"{today_iso}T12:00", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1010", "Aurelia Boutique Studio", "+919825811230", "Piplod Main Road", "Surat", "POS Thermal Receipt Printer", "SN-TV-71204", "Ready after cutter gear lubrication & test", "DELIVERY", "NORMAL", "REP-01", "Aarav Shah", "950.00", "Local Rider: Suresh", "Today 18:00", due_6h, "QC passed 50-receipt stress test", 21.1588, 72.7712, "PAID_REPAIR", f"{today_iso}T18:00", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1011", "Vardhman Diamond Polishing", "+919879144512", "Varachha Mini Bazar", "Surat", "Industrial UPS Inverter 5kVA", "SN-LU-20411", "Defective inverter unit pickup from factory", "PICKUP", "HIGH", "REP-01", "Aarav Shah", "0.00", "Van GJ-05-CRM-11", "Tomorrow 09:30", due_24h, "Customer confirmed gate pass", 21.2130, 72.8615, "PAID_REPAIR", f"{tomorrow_iso}T09:30", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1012", "Harmony Dental Clinic", "+919820733901", "Baner High Street", "Pune", "Wi-Fi 6 Mesh Gateway", "SN-TP-88012", "DOA router swapped under advance replacement", "REPLACEMENT", "HIGH", "REP-04", "Priya Nair", "0.00", "Swap Serial SN-TP-88999", "Today 13:00", due_24h, "OEM DOA approval attached", 18.5590, 73.7868, "IN_WARRANTY", f"{today_iso}T13:00", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1013", "Shanti Textiles & Sarees", "+919825066318", "Textile Market Wing A", "Surat", "CCTV 8-Ch Dome Kit", "SN-CP-19044", "Annual preventive health check completed", "RESOLVED", "LOW", "REP-01", "Aarav Shah", "2500.00", "Signed Job Sheet", "Completed", due_24h, "All 8 cameras cleaned, IR verified", 21.1890, 72.8421, "PAID_REPAIR", "", 60, "PAID", "UPI", "2500.00", "UTR-31890441"),
+            ("TKT-1014", "Global Logistics Hub", "+919898211044", "Hazira Port Road", "Surat", "Barcode Handheld Scanner", "SN-HN-55010", "Duplicate ticket raised by branch clerk", "CANCELED", "LOW", "REP-03", "Vikram Joshi", "0.00", "", "Closed", due_24h, "Merged with master AMC ticket", 21.1120, 72.6480, "PAID_REPAIR", "", 60, "UNPAID", "", "0.00", ""),
+            ("TKT-1015", "Zenith Diagnostic Labs", "+919820411988", "Andheri East MIDC", "Mumbai", "Server Rack 2kVA UPS", "SN-AP-77210", "Quarterly AMC battery load test inspection", "SERVICE_PRODUCT", "NORMAL", "REP-02", "Neha Kulkarni", "0.00", "AMC #AMC-2026-09", "Today 17:00", due_24h, "Annual Maintenance Contract active", 19.1136, 72.8697, "ACTIVE_AMC", f"{today_iso}T17:00", 60, "UNPAID", "", "0.00", ""),
         ]
         for row in sample_complaints:
-            tno, cname, phone, addr, city, prod, ser, issue, stg, prio, rc, rn, qamt, vend, sched, sla, notes, clat, clng = row
+            tno, cname, phone, addr, city, prod, ser, issue, stg, prio, rc, rn, qamt, vend, sched, sla, notes, clat, clng, btype, sstart, sdur, pst, pmode, pamt, pref = row
             cid = f"CMP-{uuid.uuid4().hex[:8].upper()}"
             tok = f"trk_{secrets.token_urlsafe(10)}"
             res_at = now if stg in TERMINAL_COMPLAINT_STATUSES else ""
             paused_at = now if stg in PAUSED_COMPLAINT_STATUSES else ""
+            linked_aid = seeded_asset_ids.get(ser, "")
             conn.execute(
                 """
                 INSERT INTO field_complaints
                 (complaint_id, workspace_id, ticket_no, customer_name, customer_phone, customer_address, city,
                  product_name, serial_no, issue_summary, status, priority, assigned_rep_code, assigned_rep_name,
                  quotation_amount_inr, vendor_or_courier, scheduled_at, sla_due_at, resolution_notes,
-                 created_at, updated_at, resolved_at, tracking_token, sla_paused_at, customer_lat, customer_lng)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 created_at, updated_at, resolved_at, tracking_token, sla_paused_at, customer_lat, customer_lng,
+                 billing_type, asset_id, scheduled_start_at, scheduled_duration_min,
+                 payment_status, payment_mode, paid_amount_inr, payment_ref)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (cid, workspace_id, tno, cname, phone, addr, city, prod, ser, issue, stg, prio, rc, rn, qamt, vend, sched, sla, notes, now, now, res_at, tok, paused_at, clat, clng),
+                (cid, workspace_id, tno, cname, phone, addr, city, prod, ser, issue, stg, prio, rc, rn, qamt, vend, sched, sla, notes, now, now, res_at, tok, paused_at, clat, clng, btype, linked_aid, sstart, sdur, pst, pmode, pamt, pref),
             )
             conn.execute(
                 """
@@ -707,26 +991,74 @@ def _ensure_field_workspace(conn: sqlite3.Connection, workspace_id: str) -> None
                 (f"HIS-{uuid.uuid4().hex[:8].upper()}", workspace_id, cid, stg, rn or "System", notes or "Initial ticket logged", now),
             )
 
-    has_assets = conn.execute(
-        "SELECT 1 FROM field_service_products WHERE workspace_id = ? LIMIT 1",
+    has_pb = conn.execute(
+        "SELECT 1 FROM field_pricebook_items WHERE workspace_id = ? LIMIT 1",
         (workspace_id,),
     ).fetchone()
-    if not has_assets:
-        soon_exp = (now_dt + timedelta(days=14)).date().isoformat()
-        assets = [
-            ("Patel Diagnostics Center", "+919825011220", "HP LaserJet Pro MFP M428fdw", "HP M428fdw", "SN-HP-99421", "ACTIVE_AMC", soon_exp, "Ring Road Medical Hub", "8500.00", "Comprehensive toner & fuser AMC — renewal due soon"),
-            ("Zenith Diagnostic Labs", "+919820411988", "Server Rack 2kVA UPS", "APC Smart-UPS 2200", "SN-AP-77210", "ACTIVE_AMC", "2027-03-31", "Andheri East MIDC", "14000.00", "Quarterly battery check contract"),
-            ("Apollo Care Pharmacy", "+919821177882", "Biometric Face Kiosk Pro", "Algorise Sentinel K2", "SN-ZK-44102", "IN_WARRANTY", "2027-12-12", "Bandra West Link Road", "0.00", "1-year factory installation warranty"),
+    if not has_pb:
+        pb_seed = [
+            ("SP-FUSER-M428", "HP M428 Fuser Assembly Kit", "Spares", "PART", "Nos", "2850.00", "18.00", "844399"),
+            ("SP-HDD-4TB", "4TB Surveillance HDD SATA", "CCTV", "PART", "Nos", "7800.00", "18.00", "847170"),
+            ("SP-PSU-500W", "500W OEM Server SMPS", "IT Spares", "PART", "Nos", "3300.00", "18.00", "850440"),
+            ("SP-BATT-12V", "12V 26Ah SMF UPS Battery", "Power", "PART", "Nos", "2400.00", "28.00", "850720"),
+            ("SVC-VISIT-STD", "On-Site Engineer Visit & Diagnostics", "Labor", "SERVICE", "Job", "500.00", "18.00", "998713"),
+            ("SVC-PM-QUART", "Preventive Maintenance & Load Check", "AMC Visit", "SERVICE", "Visit", "850.00", "18.00", "998713"),
         ]
-        for cname, phone, pname, model, ser, amc, exp, addr, val, notes in assets:
+        for sku, iname, cat, itype, unit, rate, gst, hsn in pb_seed:
             conn.execute(
                 """
-                INSERT INTO field_service_products
-                (asset_id, workspace_id, customer_name, customer_phone, product_name, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO field_pricebook_items
+                (pricebook_id, workspace_id, sku, item_name, category, item_type, unit, unit_rate_inr, gst_pct, hsn_sac, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
-                (f"AST-{uuid.uuid4().hex[:8].upper()}", workspace_id, cname, phone, pname, model, ser, amc, exp, addr, val, notes, now, now),
+                (f"PB-{uuid.uuid4().hex[:8].upper()}", workspace_id, sku, iname, cat, itype, unit, rate, gst, hsn, now, now),
             )
+
+    # Idempotent upgrade backfill for pre-existing demo databases (e.g. Render /var/data)
+    has_slotted = conn.execute(
+        "SELECT 1 FROM field_complaints WHERE workspace_id = ? AND COALESCE(scheduled_start_at, '') != '' LIMIT 1",
+        (workspace_id,),
+    ).fetchone()
+    if not has_slotted:
+        demo_slots = {
+            "TKT-1001": (f"{today_iso}T16:00", 60, "ACTIVE_AMC", "PARTIAL", "UPI", "1500.00", "UTR-41982210"),
+            "TKT-1002": (f"{today_iso}T14:00", 90, "PAID_REPAIR", None, None, None, None),
+            "TKT-1003": (f"{today_iso}T13:00", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1004": (f"{tomorrow_iso}T11:00", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1007": (f"{today_iso}T10:30", 120, "IN_WARRANTY", "PARTIAL", "NEFT", "10000.00", "NEFT-882910"),
+            "TKT-1008": (f"{today_iso}T15:00", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1009": (f"{today_iso}T12:00", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1010": (f"{today_iso}T18:00", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1011": (f"{tomorrow_iso}T09:30", 60, "PAID_REPAIR", None, None, None, None),
+            "TKT-1012": (f"{today_iso}T13:00", 60, "IN_WARRANTY", None, None, None, None),
+            "TKT-1013": ("", 60, "PAID_REPAIR", "PAID", "UPI", "2500.00", "UTR-31890441"),
+            "TKT-1015": (f"{today_iso}T17:00", 60, "ACTIVE_AMC", None, None, None, None),
+        }
+        for tno, (sstart, sdur, btype, pst, pmode, pamt, pref) in demo_slots.items():
+            if sstart:
+                conn.execute(
+                    "UPDATE field_complaints SET scheduled_start_at = ?, scheduled_duration_min = ?, billing_type = ? WHERE workspace_id = ? AND ticket_no = ? AND COALESCE(scheduled_start_at, '') = ''",
+                    (sstart, sdur, btype, workspace_id, tno),
+                )
+            else:
+                conn.execute(
+                    "UPDATE field_complaints SET billing_type = ? WHERE workspace_id = ? AND ticket_no = ?",
+                    (btype, workspace_id, tno),
+                )
+            if pst is not None:
+                conn.execute(
+                    "UPDATE field_complaints SET payment_status = ?, payment_mode = ?, paid_amount_inr = ?, payment_ref = ? WHERE workspace_id = ? AND ticket_no = ? AND COALESCE(paid_amount_inr, '0.00') IN ('', '0', '0.00')",
+                    (pst, pmode or "", pamt or "0.00", pref or "", workspace_id, tno),
+                )
+
+    conn.execute(
+        "UPDATE field_service_products SET pm_frequency = 'QUARTERLY', next_pm_date = ? WHERE workspace_id = ? AND amc_status = 'ACTIVE_AMC' AND COALESCE(pm_frequency, 'NONE') = 'NONE'",
+        (today_iso, workspace_id),
+    )
+    conn.execute(
+        "UPDATE field_service_products SET pm_frequency = 'ANNUAL', next_pm_date = ? WHERE workspace_id = ? AND amc_status = 'IN_WARRANTY' AND COALESCE(pm_frequency, 'NONE') = 'NONE'",
+        (tomorrow_iso, workspace_id),
+    )
 
     conn.commit()
 
@@ -966,6 +1298,13 @@ class FieldWorkspaceSettingsRequest(BaseModel):
     company_address: Optional[str] = Field(default=None, max_length=240)
     company_phone: Optional[str] = Field(default=None, max_length=32)
     company_upi_vpa: Optional[str] = Field(default=None, max_length=80)
+    work_start_hour: Optional[int] = Field(default=None, ge=0, le=23)
+    work_end_hour: Optional[int] = Field(default=None, ge=1, le=24)
+    work_days: Optional[str] = Field(default=None, max_length=32)
+    tz_offset_min: Optional[int] = Field(default=None, ge=-720, le=840)
+    notify_telegram: Optional[bool] = None
+    invoice_prefix: Optional[str] = Field(default=None, max_length=16)
+    invoice_terms: Optional[str] = Field(default=None, max_length=400)
 
 
 class FieldComplaintAttachmentRequest(BaseModel):
@@ -1071,6 +1410,10 @@ class FieldComplaintCreateRequest(BaseModel):
     payment_mode: str = Field("", max_length=16)
     paid_amount_inr: float = Field(0.0, ge=0.0, le=100000000.0)
     payment_ref: str = Field("", max_length=80)
+    billing_type: str = Field("", max_length=24)
+    asset_id: str = Field("", max_length=64)
+    scheduled_start_at: str = Field("", max_length=32)
+    scheduled_duration_min: int = Field(60, ge=15, le=480)
     strict_duplicate_check: bool = False
     actor_name: str = Field("Desk Operator", max_length=80)
 
@@ -1090,6 +1433,10 @@ class FieldComplaintUpdateRequest(BaseModel):
     quotation_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
     vendor_or_courier: Optional[str] = Field(default=None, max_length=160)
     scheduled_at: Optional[str] = Field(default=None, max_length=80)
+    scheduled_start_at: Optional[str] = Field(default=None, max_length=32)
+    scheduled_duration_min: Optional[int] = Field(default=None, ge=15, le=480)
+    billing_type: Optional[str] = Field(default=None, max_length=24)
+    asset_id: Optional[str] = Field(default=None, max_length=64)
     resolution_notes: Optional[str] = Field(default=None, max_length=400)
     root_cause: Optional[str] = Field(default=None, max_length=40)
     signature_data: Optional[str] = Field(default=None, max_length=250000)
@@ -1166,6 +1513,8 @@ class FieldServiceProductCreateRequest(BaseModel):
     expiry_date: str = Field("", max_length=32)
     site_address: str = Field("", max_length=240)
     amc_value_inr: float = Field(0.0, ge=0.0, le=100000000.0)
+    pm_frequency: str = Field("NONE", max_length=24)
+    next_pm_date: str = Field("", max_length=32)
     notes: str = Field("", max_length=300)
 
 
@@ -1180,7 +1529,61 @@ class FieldServiceProductUpdateRequest(BaseModel):
     expiry_date: Optional[str] = Field(default=None, max_length=32)
     site_address: Optional[str] = Field(default=None, max_length=240)
     amc_value_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
+    pm_frequency: Optional[str] = Field(default=None, max_length=24)
+    next_pm_date: Optional[str] = Field(default=None, max_length=32)
+    last_pm_date: Optional[str] = Field(default=None, max_length=32)
     notes: Optional[str] = Field(default=None, max_length=300)
+
+
+class FieldPricebookItemRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    sku: str = Field(..., min_length=2, max_length=40)
+    item_name: str = Field(..., min_length=2, max_length=160)
+    category: str = Field("Spares", max_length=64)
+    item_type: str = Field("PART", max_length=16)  # PART | SERVICE
+    unit: str = Field("Nos", max_length=20)
+    unit_rate_inr: float = Field(0.0, ge=0.0, le=10000000.0)
+    gst_pct: float = Field(18.0, ge=0.0, le=28.0)
+    hsn_sac: str = Field("847330", max_length=16)
+
+
+class FieldCustomerUpsertRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    customer_key: str = Field("", max_length=120)
+    customer_name: str = Field(..., min_length=2, max_length=140)
+    customer_phone: str = Field("", max_length=32)
+    customer_email: str = Field("", max_length=120)
+    customer_address: str = Field("", max_length=240)
+    city: str = Field("Surat", max_length=80)
+    customer_gstin: str = Field("", max_length=20)
+    customer_state_code: str = Field("24", max_length=4)
+    notes: str = Field("", max_length=400)
+
+
+class FieldComplaintBulkActionRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    complaint_ids: List[str] = Field(..., min_length=1, max_length=100)
+    assigned_rep_code: Optional[str] = Field(default=None, max_length=24)
+    status: Optional[str] = Field(default=None, max_length=32)
+    priority: Optional[str] = Field(default=None, max_length=16)
+    scheduled_start_at: Optional[str] = Field(default=None, max_length=32)
+    actor_name: str = Field("Desk Operator", max_length=80)
+
+
+class FieldNotificationSendRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    template_key: str = Field("TICKET_LOGGED", max_length=32)
+    channel: str = Field("WHATSAPP_LINK", max_length=24)
+    recipient_phone: str = Field("", max_length=32)
+    custom_note: str = Field("", max_length=500)
+    public_base_url: str = Field("https://algorise-ai.com/crm.html", max_length=200)
+    actor_name: str = Field("Desk Operator", max_length=80)
+
+
+class FieldGeneratePmRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    assigned_rep_code: str = Field("", max_length=24)
+    actor_name: str = Field("AMC Scheduler", max_length=80)
 
 
 class FieldComplaintBulkRow(BaseModel):
@@ -1448,10 +1851,16 @@ async def update_workspace_settings(
         row = conn.execute("SELECT * FROM field_workspaces WHERE workspace_id = ?", (ws,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Workspace not found")
+        w_start = int(req.work_start_hour) if req.work_start_hour is not None else int(row["work_start_hour"] if row["work_start_hour"] is not None else 9)
+        w_end = int(req.work_end_hour) if req.work_end_hour is not None else int(row["work_end_hour"] if row["work_end_hour"] is not None else 19)
+        if w_end <= w_start:
+            raise HTTPException(status_code=400, detail="work_end_hour must be greater than work_start_hour")
         conn.execute(
             """
             UPDATE field_workspaces
-            SET company_name=?, company_gstin=?, company_address=?, company_phone=?, company_upi_vpa=?, updated_at=?
+            SET company_name=?, company_gstin=?, company_address=?, company_phone=?, company_upi_vpa=?,
+                work_start_hour=?, work_end_hour=?, work_days=?, tz_offset_min=?, notify_telegram=?,
+                invoice_prefix=?, invoice_terms=?, updated_at=?
             WHERE workspace_id=?
             """,
             (
@@ -1460,13 +1869,24 @@ async def update_workspace_settings(
                 req.company_address.strip() if req.company_address is not None else (row["company_address"] or ""),
                 req.company_phone.strip() if req.company_phone is not None else (row["company_phone"] or ""),
                 req.company_upi_vpa.strip() if req.company_upi_vpa is not None else (row["company_upi_vpa"] or ""),
+                w_start,
+                w_end,
+                req.work_days.strip() if req.work_days is not None else (row["work_days"] or "0,1,2,3,4,5"),
+                int(req.tz_offset_min) if req.tz_offset_min is not None else int(row["tz_offset_min"] if row["tz_offset_min"] is not None else 330),
+                (1 if req.notify_telegram else 0) if req.notify_telegram is not None else int(row["notify_telegram"] or 0),
+                (req.invoice_prefix.strip().upper() or "CRM") if req.invoice_prefix is not None else (row["invoice_prefix"] or "CRM"),
+                req.invoice_terms.strip() if req.invoice_terms is not None else (row["invoice_terms"] or ""),
                 now,
                 ws,
             ),
         )
         conn.commit()
         updated = conn.execute(
-            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
+            """
+            SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa,
+                   work_start_hour, work_end_hour, work_days, tz_offset_min, notify_telegram, invoice_prefix, invoice_terms
+            FROM field_workspaces WHERE workspace_id = ?
+            """,
             (ws,),
         ).fetchone()
     return {"updated": True, "workspace": dict(updated)}
@@ -1482,7 +1902,11 @@ async def export_workspace_backup(
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         ws_row = conn.execute(
-            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa, created_at, updated_at FROM field_workspaces WHERE workspace_id = ?",
+            """
+            SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa,
+                   work_start_hour, work_end_hour, work_days, tz_offset_min, invoice_prefix, invoice_terms, created_at, updated_at
+            FROM field_workspaces WHERE workspace_id = ?
+            """,
             (ws,),
         ).fetchone()
         reps = [
@@ -1510,6 +1934,15 @@ async def export_workspace_backup(
         pings = [
             dict(r) for r in conn.execute("SELECT * FROM field_attendance_pings WHERE workspace_id = ?", (ws,)).fetchall()
         ]
+        pricebook = [
+            dict(r) for r in conn.execute("SELECT * FROM field_pricebook_items WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
+        customers = [
+            dict(r) for r in conn.execute("SELECT * FROM field_customers WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
+        notifications = [
+            dict(r) for r in conn.execute("SELECT * FROM field_notification_logs WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
     return {
         "schema_version": "field_crm_backup_v3",
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -1523,6 +1956,9 @@ async def export_workspace_backup(
         "service_products": products,
         "leads": leads,
         "attendance_pings": pings,
+        "pricebook_items": pricebook,
+        "customers": customers,
+        "notification_logs": notifications,
     }
 
 
@@ -1540,7 +1976,11 @@ async def get_field_overview(
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         ws_row = conn.execute(
-            "SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
+            """
+            SELECT workspace_id, company_name, operator_name, company_gstin, company_address, company_phone, company_upi_vpa,
+                   work_start_hour, work_end_hour, work_days, tz_offset_min, notify_telegram, invoice_prefix, invoice_terms
+            FROM field_workspaces WHERE workspace_id = ?
+            """,
             (ws,),
         ).fetchone()
         reps = [
@@ -1607,12 +2047,20 @@ async def get_field_overview(
 
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat()
+    today_local = (now_dt + timedelta(minutes=int((ws_row["tz_offset_min"] if ws_row else 330) or 330))).date().isoformat()
     expiring_assets: List[Dict[str, Any]] = []
+    pm_due_count = 0
+    active_amc_count = 0
     for sp in service_products:
         days_left = _asset_expiry_bucket(str(sp.get("expiry_date") or ""), now_dt)
         sp["days_to_expiry"] = days_left
         if days_left is not None and days_left <= 30:
             expiring_assets.append(sp)
+        if str(sp.get("amc_status") or "").upper() in ("ACTIVE_AMC", "IN_WARRANTY"):
+            active_amc_count += 1
+        npm = str(sp.get("next_pm_date") or "").strip()[:10]
+        if str(sp.get("amc_status") or "").upper() == "ACTIVE_AMC" and str(sp.get("pm_frequency") or "NONE").upper() != "NONE" and npm and npm <= today_local:
+            pm_due_count += 1
 
     on_duty = sum(1 for r in reps if r["duty_status"] == "ON_DUTY")
     pipeline_val = sum((Decimal(l["estimated_value_inr"]) for l in leads if l["stage"] not in ("LOST",)), Decimal("0.00"))
@@ -1628,6 +2076,7 @@ async def get_field_overview(
     ta_da_inr = (Decimal(str(verified_km)) * TA_DA_RATE_INR_PER_KM).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
     open_complaints = sum(1 for c in complaints if c["status"] not in TERMINAL_COMPLAINT_STATUSES)
+    unassigned_open = sum(1 for c in complaints if c["status"] not in TERMINAL_COMPLAINT_STATUSES and not str(c.get("assigned_rep_code") or "").strip())
     sla_at_risk = sum(
         1
         for c in complaints
@@ -1640,6 +2089,15 @@ async def get_field_overview(
         (Decimal(str(c.get("quotation_amount_inr") or "0")) for c in complaints if c["status"] not in TERMINAL_COMPLAINT_STATUSES),
         Decimal("0.00"),
     )
+    billed_total = sum(
+        (_dec2(c.get("quotation_amount_inr")) for c in complaints if c["status"] != "CANCELED"),
+        Decimal("0.00"),
+    )
+    collected_total = sum(
+        (_dec2(c.get("paid_amount_inr")) for c in complaints if c["status"] != "CANCELED"),
+        Decimal("0.00"),
+    )
+    receivables_due = max(Decimal("0.00"), billed_total - collected_total).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
     csat_scores = [int(c["csat_score"]) for c in complaints if int(c.get("csat_score") or 0) > 0]
     csat_avg = round(sum(csat_scores) / len(csat_scores), 2) if csat_scores else 0.0
 
@@ -1650,6 +2108,12 @@ async def get_field_overview(
             "workspace_id": ws,
             "company_name": "Algorise FieldCRM Demo" if ws.startswith("demo_") else ws,
             "operator_name": "Ritesh Desai" if ws.startswith("demo_") else "Operator",
+            "work_start_hour": 9,
+            "work_end_hour": 19,
+            "work_days": "0,1,2,3,4,5",
+            "tz_offset_min": 330,
+            "invoice_prefix": "CRM",
+            "invoice_terms": "1. Subject to local jurisdiction. 2. Spare parts carry OEM warranty.",
         }
     )
     ws_meta["is_demo"] = ws.startswith("demo_")
@@ -1671,10 +2135,16 @@ async def get_field_overview(
             "won_value_inr": str(won_val.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
             "total_complaints": complaint_counts["ALL_COMPLAINS"],
             "open_complaints": open_complaints,
+            "unassigned_open_count": unassigned_open,
             "resolved_complaints": complaint_counts["RESOLVED"],
             "sla_at_risk_count": sla_at_risk,
             "quotation_pipeline_inr": str(quotation_pipeline.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+            "billed_total_inr": str(billed_total.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+            "collected_total_inr": str(collected_total.quantize(TWOPLACES, rounding=ROUND_HALF_UP)),
+            "receivables_due_inr": str(receivables_due),
             "expiring_amc_count": len(expiring_assets),
+            "active_amc_count": active_amc_count,
+            "pm_due_count": pm_due_count,
             "csat_avg": csat_avg,
         },
         "complaint_counts": complaint_counts,
@@ -1692,9 +2162,34 @@ async def list_parts_catalog(
     workspace_id: str = Query("demo_field_team", max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    """Fetch spare parts from PeopleOS godown stock when present alongside FieldCRM defaults."""
+    """Fetch combined Workspace Pricebook + PeopleOS godown spare parts for quick invoice/quote entry."""
     ws = await _authorize_workspace(workspace_id, x_algorise_key)
     parts: List[Dict[str, Any]] = []
+    seen_skus = set()
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        pb_rows = conn.execute(
+            "SELECT * FROM field_pricebook_items WHERE workspace_id = ? AND is_active = 1 ORDER BY item_type DESC, item_name ASC",
+            (ws,),
+        ).fetchall()
+        for r in pb_rows:
+            sku = str(r["sku"] or "").strip().upper()
+            seen_skus.add(sku)
+            parts.append(
+                {
+                    "pricebook_id": r["pricebook_id"],
+                    "sku": sku,
+                    "item_name": r["item_name"],
+                    "category": r["category"],
+                    "item_type": r["item_type"],
+                    "unit": r["unit"],
+                    "available_qty": "999" if r["item_type"] == "SERVICE" else "In Catalog",
+                    "unit_rate_inr": r["unit_rate_inr"],
+                    "gst_pct": r["gst_pct"],
+                    "hsn_sac": r["hsn_sac"],
+                    "source": "Workspace Pricebook",
+                }
+            )
     try:
         import engine.hrms_routes as hr
 
@@ -1712,15 +2207,25 @@ async def list_parts_catalog(
                         "SELECT sku, item_name, category, unit, current_qty, unit_cost_inr, godown FROM hrms_stock_items ORDER BY item_name ASC LIMIT 25"
                     ).fetchall()
                 for r in rows:
+                    sku = str(r["sku"] or "").strip().upper()
+                    if sku in seen_skus:
+                        for existing in parts:
+                            if existing["sku"] == sku:
+                                existing["available_qty"] = r["current_qty"]
+                                existing["source"] = "Pricebook + PeopleOS"
+                        continue
+                    seen_skus.add(sku)
                     parts.append(
                         {
-                            "sku": r["sku"],
+                            "sku": sku,
                             "item_name": r["item_name"],
                             "category": r["category"],
+                            "item_type": "PART",
                             "unit": r["unit"],
                             "available_qty": r["current_qty"],
                             "unit_rate_inr": r["unit_cost_inr"],
                             "gst_pct": "18.00",
+                            "hsn_sac": "847330",
                             "source": "PeopleOS Godown",
                         }
                     )
@@ -1729,12 +2234,95 @@ async def list_parts_catalog(
 
     if not parts:
         parts = [
-            {"sku": "SP-FUSER-M428", "item_name": "HP M428 Fuser Assembly Kit", "category": "Spares", "unit": "Nos", "available_qty": "6.00", "unit_rate_inr": "2850.00", "gst_pct": "18.00", "source": "Service Bench"},
-            {"sku": "SP-HDD-4TB", "item_name": "4TB Surveillance HDD SATA", "category": "CCTV", "unit": "Nos", "available_qty": "4.00", "unit_rate_inr": "7800.00", "gst_pct": "18.00", "source": "Service Bench"},
-            {"sku": "SP-PSU-500W", "item_name": "500W OEM Server SMPS", "category": "IT Spares", "unit": "Nos", "available_qty": "5.00", "unit_rate_inr": "3300.00", "gst_pct": "18.00", "source": "Service Bench"},
-            {"sku": "SVC-VISIT-STD", "item_name": "On-Site Engineer Visit & Diagnostics", "category": "Labor", "unit": "Job", "available_qty": "999", "unit_rate_inr": "500.00", "gst_pct": "18.00", "source": "Service Tariff"},
+            {"sku": "SP-FUSER-M428", "item_name": "HP M428 Fuser Assembly Kit", "category": "Spares", "item_type": "PART", "unit": "Nos", "available_qty": "6.00", "unit_rate_inr": "2850.00", "gst_pct": "18.00", "hsn_sac": "844399", "source": "Service Bench"},
+            {"sku": "SP-HDD-4TB", "item_name": "4TB Surveillance HDD SATA", "category": "CCTV", "item_type": "PART", "unit": "Nos", "available_qty": "4.00", "unit_rate_inr": "7800.00", "gst_pct": "18.00", "hsn_sac": "847170", "source": "Service Bench"},
+            {"sku": "SP-PSU-500W", "item_name": "500W OEM Server SMPS", "category": "IT Spares", "item_type": "PART", "unit": "Nos", "available_qty": "5.00", "unit_rate_inr": "3300.00", "gst_pct": "18.00", "hsn_sac": "850440", "source": "Service Bench"},
+            {"sku": "SVC-VISIT-STD", "item_name": "On-Site Engineer Visit & Diagnostics", "category": "Labor", "item_type": "SERVICE", "unit": "Job", "available_qty": "999", "unit_rate_inr": "500.00", "gst_pct": "18.00", "hsn_sac": "998713", "source": "Service Tariff"},
         ]
     return {"workspace_id": ws, "parts": parts}
+
+
+@router.get("/pricebook")
+async def list_pricebook_items(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM field_pricebook_items WHERE workspace_id = ? AND is_active = 1 ORDER BY item_type DESC, item_name ASC",
+                (ws,),
+            ).fetchall()
+        ]
+    return {"workspace_id": ws, "items": rows}
+
+
+@router.post("/pricebook")
+async def upsert_pricebook_item(
+    req: FieldPricebookItemRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "manage service pricebook catalog")
+    sku = req.sku.strip().upper()
+    itype = req.item_type.strip().upper()
+    if itype not in ("PART", "SERVICE"):
+        raise HTTPException(status_code=400, detail="item_type must be PART or SERVICE")
+    now = datetime.now(timezone.utc).isoformat()
+    rate_str = str(_dec2(req.unit_rate_inr))
+    gst_str = str(_dec2(req.gst_pct))
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        existing = conn.execute(
+            "SELECT pricebook_id FROM field_pricebook_items WHERE workspace_id = ? AND sku = ?",
+            (ws, sku),
+        ).fetchone()
+        if existing:
+            pid = existing["pricebook_id"]
+            conn.execute(
+                """
+                UPDATE field_pricebook_items
+                SET item_name=?, category=?, item_type=?, unit=?, unit_rate_inr=?, gst_pct=?, hsn_sac=?, is_active=1, updated_at=?
+                WHERE pricebook_id=?
+                """,
+                (req.item_name.strip(), req.category.strip(), itype, req.unit.strip() or "Nos", rate_str, gst_str, req.hsn_sac.strip(), now, pid),
+            )
+        else:
+            pid = f"PB-{uuid.uuid4().hex[:8].upper()}"
+            conn.execute(
+                """
+                INSERT INTO field_pricebook_items
+                (pricebook_id, workspace_id, sku, item_name, category, item_type, unit, unit_rate_inr, gst_pct, hsn_sac, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                (pid, ws, sku, req.item_name.strip(), req.category.strip(), itype, req.unit.strip() or "Nos", rate_str, gst_str, req.hsn_sac.strip(), now, now),
+            )
+        conn.commit()
+        row = dict(conn.execute("SELECT * FROM field_pricebook_items WHERE pricebook_id = ?", (pid,)).fetchone())
+    return {"saved": True, "item": row}
+
+
+@router.delete("/pricebook/{pricebook_id}")
+async def delete_pricebook_item(
+    pricebook_id: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "delete pricebook catalog items")
+    pid = pricebook_id.strip().upper()
+    with _connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM field_pricebook_items WHERE pricebook_id = ? AND workspace_id = ?",
+            (pid, ws),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Pricebook item not found")
+        conn.commit()
+    return {"deleted": True, "pricebook_id": pid}
 
 
 @router.get("/customers")
@@ -1743,10 +2331,14 @@ async def list_unified_customers(
     q: str = Query("", max_length=100),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    """Unified Customer 360 directory aggregating complaints, assets, billed/paid totals, and GSTIN."""
+    """Unified Customer 360 directory aggregating complaints, assets, billed/paid totals, and master profile."""
     ws = await _authorize_workspace(workspace_id, x_algorise_key)
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
+        masters = conn.execute(
+            "SELECT * FROM field_customers WHERE workspace_id = ?",
+            (ws,),
+        ).fetchall()
         cmps = conn.execute(
             "SELECT * FROM field_complaints WHERE workspace_id = ? AND COALESCE(archived_at, '') = '' ORDER BY updated_at DESC",
             (ws,),
@@ -1757,6 +2349,27 @@ async def list_unified_customers(
         ).fetchall()
 
     directory: Dict[str, Dict[str, Any]] = {}
+    for m in masters:
+        key = m["customer_key"]
+        directory[key] = {
+            "customer_key": key,
+            "customer_name": m["customer_name"],
+            "customer_phone": m["customer_phone"] or "",
+            "customer_email": m["customer_email"] or "",
+            "customer_address": m["customer_address"] or "",
+            "city": m["city"] or "",
+            "customer_gstin": m["customer_gstin"] or "",
+            "customer_state_code": m["customer_state_code"] or "24",
+            "notes": m["notes"] or "",
+            "total_tickets": 0,
+            "open_tickets": 0,
+            "assets_count": 0,
+            "billed_inr": Decimal("0.00"),
+            "paid_inr": Decimal("0.00"),
+            "latest_ticket_no": "",
+            "latest_updated_at": m["updated_at"],
+        }
+
     for c in cmps:
         phone_key = _normalize_phone_digits(str(c["customer_phone"] or ""))
         name_key = str(c["customer_name"] or "").strip().lower()
@@ -1767,9 +2380,12 @@ async def list_unified_customers(
                 "customer_key": key,
                 "customer_name": c["customer_name"],
                 "customer_phone": c["customer_phone"] or "",
+                "customer_email": "",
                 "customer_address": c["customer_address"] or "",
                 "city": c["city"] or "",
                 "customer_gstin": c["customer_gstin"] or "",
+                "customer_state_code": c["customer_state_code"] or "24",
+                "notes": "",
                 "total_tickets": 0,
                 "open_tickets": 0,
                 "assets_count": 0,
@@ -1779,13 +2395,16 @@ async def list_unified_customers(
                 "latest_updated_at": c["updated_at"],
             },
         )
+        if not entry.get("latest_ticket_no"):
+            entry["latest_ticket_no"] = c["ticket_no"]
         entry["total_tickets"] += 1
         if c["status"] not in TERMINAL_COMPLAINT_STATUSES:
             entry["open_tickets"] += 1
         if not entry["customer_gstin"] and c["customer_gstin"]:
             entry["customer_gstin"] = c["customer_gstin"]
-        entry["billed_inr"] += _dec2(c["quotation_amount_inr"])
-        entry["paid_inr"] += _dec2(c["paid_amount_inr"])
+        if str(c["status"] or "") != "CANCELED":
+            entry["billed_inr"] += _dec2(c["quotation_amount_inr"])
+            entry["paid_inr"] += _dec2(c["paid_amount_inr"])
 
     for a in assets:
         phone_key = _normalize_phone_digits(str(a["customer_phone"] or ""))
@@ -1802,9 +2421,12 @@ async def list_unified_customers(
                 "customer_key": key,
                 "customer_name": a["customer_name"],
                 "customer_phone": a["customer_phone"] or "",
+                "customer_email": "",
                 "customer_address": a["site_address"] or "",
                 "city": "",
                 "customer_gstin": "",
+                "customer_state_code": "24",
+                "notes": "",
                 "total_tickets": 0,
                 "open_tickets": 0,
                 "assets_count": 0,
@@ -1836,6 +2458,192 @@ async def list_unified_customers(
         )
     out.sort(key=lambda x: str(x.get("latest_updated_at") or ""), reverse=True)
     return {"workspace_id": ws, "customers": out}
+
+
+@router.get("/customers/{customer_key}")
+async def get_customer_360_detail(
+    customer_key: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Deep Customer 360 timeline: profile, all complaints, owned AMC/warranty assets & financials."""
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    all_res = await list_unified_customers(workspace_id=ws, q="", x_algorise_key=x_algorise_key)
+    target = next((c for c in all_res["customers"] if c["customer_key"] == customer_key), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    phone_digits = _normalize_phone_digits(target["customer_phone"])
+    name_low = target["customer_name"].strip().lower()
+    with _connect() as conn:
+        cmps = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM field_complaints WHERE workspace_id = ? AND COALESCE(archived_at, '') = '' ORDER BY updated_at DESC",
+                (ws,),
+            ).fetchall()
+            if (len(phone_digits) >= 8 and _normalize_phone_digits(str(r["customer_phone"] or "")) == phone_digits)
+            or (str(r["customer_name"] or "").strip().lower() == name_low)
+        ]
+        assets = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM field_service_products WHERE workspace_id = ? ORDER BY updated_at DESC",
+                (ws,),
+            ).fetchall()
+            if (len(phone_digits) >= 8 and _normalize_phone_digits(str(r["customer_phone"] or "")) == phone_digits)
+            or (str(r["customer_name"] or "").strip().lower() == name_low)
+        ]
+    return {"workspace_id": ws, "customer": target, "complaints": cmps, "assets": assets}
+
+
+@router.post("/customers")
+async def upsert_customer_master(
+    req: FieldCustomerUpsertRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "create or update customer master profiles")
+    ph_norm = _normalize_phone_digits(req.customer_phone)
+    key = req.customer_key.strip() or (f"ph:{ph_norm}" if len(ph_norm) >= 8 else f"nm:{req.customer_name.strip().lower()}")
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        existing = conn.execute(
+            "SELECT customer_id FROM field_customers WHERE workspace_id = ? AND customer_key = ?",
+            (ws, key),
+        ).fetchone()
+        if existing:
+            cust_id = existing["customer_id"]
+            conn.execute(
+                """
+                UPDATE field_customers
+                SET customer_name=?, customer_phone=?, customer_email=?, customer_address=?,
+                    city=?, customer_gstin=?, customer_state_code=?, notes=?, updated_at=?
+                WHERE customer_id=?
+                """,
+                (
+                    req.customer_name.strip(),
+                    req.customer_phone.strip(),
+                    req.customer_email.strip(),
+                    req.customer_address.strip(),
+                    req.city.strip(),
+                    req.customer_gstin.strip().upper(),
+                    req.customer_state_code.strip() or "24",
+                    req.notes.strip(),
+                    now,
+                    cust_id,
+                ),
+            )
+        else:
+            cust_id = f"CUS-{uuid.uuid4().hex[:8].upper()}"
+            conn.execute(
+                """
+                INSERT INTO field_customers
+                (customer_id, workspace_id, customer_key, customer_name, customer_phone, customer_email,
+                 customer_address, city, customer_gstin, customer_state_code, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cust_id, ws, key, req.customer_name.strip(), req.customer_phone.strip(),
+                    req.customer_email.strip(), req.customer_address.strip(), req.city.strip(),
+                    req.customer_gstin.strip().upper(), req.customer_state_code.strip() or "24",
+                    req.notes.strip(), now, now,
+                ),
+            )
+        conn.commit()
+        row = dict(conn.execute("SELECT * FROM field_customers WHERE customer_id = ?", (cust_id,)).fetchone())
+    return {"saved": True, "customer": row}
+
+
+@router.get("/dispatch-board")
+async def get_dispatch_board(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    date_str: str = Query("", max_length=16),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Technician x Day Time-Slot Dispatch Schedule Board & unassigned backlog."""
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        sla_cfg = _get_ws_sla_params(conn, ws)
+        target_date = (date_str or "").strip()[:10]
+        if not target_date:
+            target_date = (datetime.now(timezone.utc) + timedelta(minutes=sla_cfg["tz_offset_min"])).date().isoformat()
+        reps = [
+            {k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")}
+            for r in conn.execute(
+                "SELECT * FROM field_reps WHERE workspace_id = ? AND is_active = 1 ORDER BY rep_code ASC",
+                (ws,),
+            ).fetchall()
+        ]
+        cmps = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM field_complaints WHERE workspace_id = ? AND COALESCE(archived_at, '') = '' AND status NOT IN ('RESOLVED', 'CANCELED') ORDER BY priority ASC, created_at ASC",
+                (ws,),
+            ).fetchall()
+        ]
+
+    start_hr = sla_cfg["work_start_hour"]
+    end_hr = max(start_hr + 1, sla_cfg["work_end_hour"])
+    slots = [f"{h:02d}:00" for h in range(start_hr, end_hr)]
+    engineers: List[Dict[str, Any]] = []
+    scheduled_ids = set()
+    total_conflicts = 0
+
+    for rep in reps:
+        rc = rep["rep_code"]
+        rep_jobs = [
+            c for c in cmps
+            if str(c.get("assigned_rep_code") or "").upper() == rc
+            and str(c.get("scheduled_start_at") or "").startswith(target_date)
+        ]
+        rep_jobs.sort(key=lambda c: str(c.get("scheduled_start_at") or ""))
+        for j in rep_jobs:
+            scheduled_ids.add(j["complaint_id"])
+        load_mins = sum(int(j.get("scheduled_duration_min") or 60) for j in rep_jobs)
+        # Overlap check within this engineer's day
+        for idx in range(len(rep_jobs) - 1):
+            try:
+                s1 = datetime.fromisoformat(str(rep_jobs[idx]["scheduled_start_at"])[:16])
+                e1 = s1 + timedelta(minutes=int(rep_jobs[idx].get("scheduled_duration_min") or 60))
+                s2 = datetime.fromisoformat(str(rep_jobs[idx + 1]["scheduled_start_at"])[:16])
+                if s2 < e1:
+                    rep_jobs[idx]["slot_conflict"] = True
+                    rep_jobs[idx + 1]["slot_conflict"] = True
+                    total_conflicts += 1
+            except ValueError:
+                pass
+        day_cap = max(60, (end_hr - start_hr) * 60)
+        engineers.append(
+            {
+                "rep_code": rc,
+                "full_name": rep["full_name"],
+                "role_title": rep["role_title"],
+                "territory": rep["territory"],
+                "duty_status": rep["duty_status"],
+                "jobs": rep_jobs,
+                "load_minutes": load_mins,
+                "utilization_pct": min(100, round(load_mins * 100 / day_cap)),
+            }
+        )
+
+    unassigned_jobs = [c for c in cmps if not str(c.get("assigned_rep_code") or "").strip()]
+    unscheduled_jobs = [c for c in cmps if str(c.get("assigned_rep_code") or "").strip() and c["complaint_id"] not in scheduled_ids and not str(c.get("scheduled_start_at") or "").strip()]
+    other_day_jobs = [c for c in cmps if str(c.get("scheduled_start_at") or "").strip() and not str(c.get("scheduled_start_at") or "").startswith(target_date)]
+    return {
+        "workspace_id": ws,
+        "date": target_date,
+        "work_start_hour": start_hr,
+        "work_end_hour": end_hr,
+        "slots": slots,
+        "engineers": engineers,
+        "unassigned_jobs": unassigned_jobs,
+        "unscheduled_jobs": unscheduled_jobs,
+        "other_day_jobs": other_day_jobs,
+        "conflicts_count": total_conflicts,
+    }
 
 
 @router.get("/reps/ta-da-summary")
@@ -1942,6 +2750,110 @@ async def list_field_complaints(
             )
         )
     return {"workspace_id": ws, "complaint_counts": counts, "complaints": rows}
+
+
+@router.get("/complaints/check-coverage")
+async def check_complaint_asset_coverage(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    serial_no: str = Query("", max_length=80),
+    customer_phone: str = Query("", max_length=32),
+    customer_name: str = Query("", max_length=140),
+    product_name: str = Query("", max_length=140),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Check if customer device serial/phone matches an Active AMC or Factory Warranty record."""
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    now_dt = datetime.now(timezone.utc)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        matched = _find_matching_asset(conn, ws, serial_no, customer_phone, customer_name, product_name)
+    b_type, summary = _asset_coverage_info(matched, now_dt)
+    return {
+        "workspace_id": ws,
+        "matched": bool(matched),
+        "billing_type": b_type,
+        "coverage_summary": summary,
+        "asset": matched,
+    }
+
+
+@router.post("/complaints/bulk-action")
+async def bulk_action_complaints(
+    req: FieldComplaintBulkActionRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "execute bulk dispatch updates")
+    actor = _safe_actor(req.actor_name, auth)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+
+    new_st: Optional[str] = _normalize_complaint_status(req.status) if req.status else None
+    new_prio: Optional[str] = None
+    if req.priority:
+        cand_pr = req.priority.strip().upper()
+        if cand_pr not in VALID_PRIORITIES:
+            raise HTTPException(status_code=400, detail=f"priority must be one of {VALID_PRIORITIES}")
+        new_prio = cand_pr
+    norm_slot = _normalize_schedule_start(req.scheduled_start_at) if req.scheduled_start_at is not None else None
+
+    updated_ids: List[str] = []
+    with _connect() as conn:
+        sla_cfg = _get_ws_sla_params(conn, ws)
+        rep_code_set: Optional[str] = None
+        rep_name_set = ""
+        if req.assigned_rep_code is not None:
+            rep_code_set = req.assigned_rep_code.strip().upper()
+            if rep_code_set:
+                rep = conn.execute(
+                    "SELECT full_name FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                    (ws, rep_code_set),
+                ).fetchone()
+                rep_name_set = rep["full_name"] if rep else rep_code_set
+
+        for raw_cid in req.complaint_ids:
+            cid = str(raw_cid or "").strip().upper()
+            if not cid:
+                continue
+            cur = conn.execute(
+                "SELECT * FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+                (cid, ws),
+            ).fetchone()
+            if not cur:
+                continue
+            old_st = str(cur["status"] or "")
+            eff_st = new_st or old_st
+            eff_pr = new_prio or str(cur["priority"] or "NORMAL")
+            eff_rc = rep_code_set if rep_code_set is not None else str(cur["assigned_rep_code"] or "")
+            eff_rn = rep_name_set if rep_code_set is not None else str(cur["assigned_rep_name"] or "")
+            eff_slot = norm_slot if norm_slot is not None else str(cur["scheduled_start_at"] or "")
+            eff_sched_lbl = _format_schedule_label(eff_slot) if norm_slot else str(cur["scheduled_at"] or "")
+            res_at = (cur["resolved_at"] or now) if eff_st in TERMINAL_COMPLAINT_STATUSES else ""
+            sla_due = cur["sla_due_at"]
+            if new_prio and new_prio != cur["priority"] and eff_st not in TERMINAL_COMPLAINT_STATUSES:
+                created_dt = _parse_iso(str(cur["created_at"] or "")) or now_dt
+                sla_due = _compute_sla_due_at(new_prio, created_dt, paused_minutes=int(cur["sla_paused_minutes"] or 0), **sla_cfg)
+            conn.execute(
+                """
+                UPDATE field_complaints
+                SET status=?, priority=?, assigned_rep_code=?, assigned_rep_name=?,
+                    scheduled_start_at=?, scheduled_at=?, sla_due_at=?, resolved_at=?, updated_at=?
+                WHERE complaint_id=?
+                """,
+                (eff_st, eff_pr, eff_rc, eff_rn, eff_slot, eff_sched_lbl, sla_due, res_at, now, cid),
+            )
+            conn.execute(
+                """
+                INSERT INTO field_complaint_history
+                (event_id, workspace_id, complaint_id, from_status, to_status, actor_name, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, old_st, eff_st, actor, f"Bulk update ({eff_st}, {eff_rc or 'Unassigned'})", now),
+            )
+            updated_ids.append(cid)
+        conn.commit()
+        counts = _compute_complaint_counts(conn, ws)
+    return {"updated_count": len(updated_ids), "updated_ids": updated_ids, "complaint_counts": counts}
 
 
 @router.get("/complaints/duplicates")
@@ -2092,10 +3004,11 @@ async def create_field_complaint(
 
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
-    sla_due = _compute_sla_due_at(prio, now_dt, req.sla_hours)
     cid = f"CMP-{uuid.uuid4().hex[:8].upper()}"
     tok = f"trk_{secrets.token_urlsafe(10)}"
     rc = req.assigned_rep_code.strip().upper()
+    norm_start = _normalize_schedule_start(req.scheduled_start_at)
+    sched_text = req.scheduled_at.strip() or (_format_schedule_label(norm_start) if norm_start else "")
     q_amt = str(Decimal(str(req.quotation_amount_inr)).quantize(TWOPLACES, rounding=ROUND_HALF_UP))
     pay_st = req.payment_status.strip().upper()
     if pay_st not in VALID_PAYMENT_STATUSES:
@@ -2109,6 +3022,8 @@ async def create_field_complaint(
 
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
+        sla_cfg = _get_ws_sla_params(conn, ws)
+        sla_due = _compute_sla_due_at(prio, now_dt, req.sla_hours, **sla_cfg)
         dupes = _find_duplicate_complaints(
             conn, ws, req.customer_phone, req.serial_no, req.product_name
         )
@@ -2117,6 +3032,29 @@ async def create_field_complaint(
                 status_code=409,
                 detail=f"Open duplicate ticket {dupes[0]['ticket_no']} already exists for this customer/device",
             )
+
+        linked_asset_id = req.asset_id.strip().upper()
+        matched_asset = None
+        if linked_asset_id:
+            arow = conn.execute(
+                "SELECT * FROM field_service_products WHERE asset_id = ? AND workspace_id = ?",
+                (linked_asset_id, ws),
+            ).fetchone()
+            matched_asset = dict(arow) if arow else None
+        if not matched_asset:
+            matched_asset = _find_matching_asset(conn, ws, req.serial_no, req.customer_phone, req.customer_name, req.product_name)
+            if matched_asset:
+                linked_asset_id = str(matched_asset["asset_id"])
+
+        req_btype = (req.billing_type or "").strip().upper()
+        if req_btype:
+            if req_btype not in VALID_BILLING_TYPES:
+                raise HTTPException(status_code=400, detail=f"billing_type must be one of {VALID_BILLING_TYPES}")
+            b_type = req_btype
+        else:
+            b_type, _ = _asset_coverage_info(matched_asset, now_dt)
+
+        schedule_conflicts = _find_schedule_conflicts(conn, ws, rc, norm_start, req.scheduled_duration_min)
 
         rep_name = ""
         if rc:
@@ -2137,18 +3075,20 @@ async def create_field_complaint(
                      product_name, serial_no, issue_summary, status, priority, assigned_rep_code, assigned_rep_name,
                      quotation_amount_inr, vendor_or_courier, scheduled_at, sla_due_at, resolution_notes,
                      created_at, updated_at, resolved_at, tracking_token, root_cause, sla_paused_at, customer_lat, customer_lng,
-                     customer_gstin, customer_state_code, payment_status, payment_mode, paid_amount_inr, payment_ref)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     customer_gstin, customer_state_code, payment_status, payment_mode, paid_amount_inr, payment_ref,
+                     billing_type, asset_id, scheduled_start_at, scheduled_duration_min)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cid, ws, tno, req.customer_name.strip(), req.customer_phone.strip(),
                         req.customer_address.strip(), req.city.strip(), req.product_name.strip(),
                         req.serial_no.strip(), req.issue_summary.strip(), st, prio, rc, rep_name,
-                        q_amt, req.vendor_or_courier.strip(), req.scheduled_at.strip(), sla_due,
+                        q_amt, req.vendor_or_courier.strip(), sched_text, sla_due,
                         req.resolution_notes.strip(), now, now, res_at, tok, rc_cause, paused_at,
                         req.customer_lat, req.customer_lng,
                         req.customer_gstin.strip().upper(), req.customer_state_code.strip() or "24",
                         pay_st, pay_mode, paid_amt, req.payment_ref.strip(),
+                        b_type, linked_asset_id, norm_start, int(req.scheduled_duration_min or 60),
                     ),
                 )
                 if req.items:
@@ -2158,6 +3098,7 @@ async def create_field_complaint(
                             "UPDATE field_complaints SET quotation_amount_inr = ? WHERE complaint_id = ?",
                             (str(items_total), cid),
                         )
+                cov_suffix = f" [{b_type}]" if b_type != "PAID_REPAIR" else ""
                 conn.execute(
                     """
                     INSERT INTO field_complaint_history
@@ -2170,7 +3111,7 @@ async def create_field_complaint(
                         cid,
                         st,
                         actor,
-                        req.resolution_notes.strip() or f"Complaint logged under {st}",
+                        (req.resolution_notes.strip() or f"Complaint logged under {st}") + cov_suffix,
                         now,
                     ),
                 )
@@ -2188,6 +3129,7 @@ async def create_field_complaint(
         "complaint": dict(row),
         "complaint_counts": counts,
         "possible_duplicates": dupes,
+        "schedule_conflicts": schedule_conflicts,
     }
 
 
@@ -2270,7 +3212,35 @@ async def update_field_complaint(
 
         if req.priority is not None and new_prio != cur["priority"] and new_status not in TERMINAL_COMPLAINT_STATUSES:
             created_dt = _parse_iso(str(cur["created_at"] or "")) or now_dt
-            sla_due_at = _compute_sla_due_at(new_prio, created_dt, paused_minutes=paused_minutes)
+            sla_cfg = _get_ws_sla_params(conn, ws)
+            sla_due_at = _compute_sla_due_at(new_prio, created_dt, paused_minutes=paused_minutes, **sla_cfg)
+
+        norm_start = (
+            _normalize_schedule_start(req.scheduled_start_at)
+            if req.scheduled_start_at is not None
+            else str(cur["scheduled_start_at"] or "")
+        )
+        sched_dur = (
+            int(req.scheduled_duration_min)
+            if req.scheduled_duration_min is not None
+            else int(cur["scheduled_duration_min"] or 60)
+        )
+        sched_txt = (
+            req.scheduled_at.strip()
+            if req.scheduled_at is not None
+            else (
+                _format_schedule_label(norm_start)
+                if (req.scheduled_start_at is not None and norm_start)
+                else cur["scheduled_at"]
+            )
+        )
+        b_type = str(cur["billing_type"] or "PAID_REPAIR")
+        if req.billing_type is not None:
+            cand_bt = req.billing_type.strip().upper()
+            if cand_bt not in VALID_BILLING_TYPES:
+                raise HTTPException(status_code=400, detail=f"billing_type must be one of {VALID_BILLING_TYPES}")
+            b_type = cand_bt
+        a_id = req.asset_id.strip().upper() if req.asset_id is not None else str(cur["asset_id"] or "")
 
         upd = {
             "customer_name": req.customer_name.strip() if req.customer_name is not None else cur["customer_name"],
@@ -2281,7 +3251,7 @@ async def update_field_complaint(
             "serial_no": req.serial_no.strip() if req.serial_no is not None else cur["serial_no"],
             "issue_summary": req.issue_summary.strip() if req.issue_summary is not None else cur["issue_summary"],
             "vendor_or_courier": req.vendor_or_courier.strip() if req.vendor_or_courier is not None else cur["vendor_or_courier"],
-            "scheduled_at": req.scheduled_at.strip() if req.scheduled_at is not None else cur["scheduled_at"],
+            "scheduled_at": sched_txt,
             "resolution_notes": req.resolution_notes.strip() if req.resolution_notes is not None else cur["resolution_notes"],
             "signature_data": req.signature_data if req.signature_data is not None else cur["signature_data"],
             "customer_lat": req.customer_lat if req.customer_lat is not None else cur["customer_lat"],
@@ -2304,6 +3274,8 @@ async def update_field_complaint(
             pay_mode = cand_pm
         paid_amt = str(_dec2(req.paid_amount_inr)) if req.paid_amount_inr is not None else (cur["paid_amount_inr"] or "0.00")
 
+        schedule_conflicts = _find_schedule_conflicts(conn, ws, rep_code, norm_start, sched_dur, exclude_cid=cid)
+
         conn.execute(
             """
             UPDATE field_complaints
@@ -2314,6 +3286,7 @@ async def update_field_complaint(
                 sla_paused_minutes=?, resolution_notes=?, root_cause=?, signature_data=?,
                 customer_lat=?, customer_lng=?, customer_gstin=?, customer_state_code=?,
                 payment_status=?, payment_mode=?, paid_amount_inr=?, payment_ref=?,
+                billing_type=?, asset_id=?, scheduled_start_at=?, scheduled_duration_min=?,
                 updated_at=?, resolved_at=?
             WHERE complaint_id=?
             """,
@@ -2346,6 +3319,10 @@ async def update_field_complaint(
                 pay_mode,
                 paid_amt,
                 upd["payment_ref"],
+                b_type,
+                a_id,
+                norm_start,
+                sched_dur,
                 now,
                 res_at,
                 cid,
@@ -2382,7 +3359,7 @@ async def update_field_complaint(
         conn.commit()
         row = conn.execute("SELECT * FROM field_complaints WHERE complaint_id = ?", (cid,)).fetchone()
         counts = _compute_complaint_counts(conn, ws)
-    return {"updated": True, "complaint": dict(row), "complaint_counts": counts}
+    return {"updated": True, "complaint": dict(row), "complaint_counts": counts, "schedule_conflicts": schedule_conflicts}
 
 
 @router.delete("/complaints/{complaint_id}")
@@ -2966,10 +3943,36 @@ async def push_complaint_to_books_invoice(
     v_obj = res.get("voucher") or res
     v_id = str(v_obj.get("voucher_id") or "")
     v_num = str(v_obj.get("voucher_no") or v_no)
+
+    receipt_id = ""
+    receipt_no = ""
+    paid_val = _dec2(cur["paid_amount_inr"] or "0.00")
+    pay_st = str(cur["payment_status"] or "UNPAID").upper()
+    if pay_st in ("PAID", "PARTIAL") and paid_val > Decimal("0.00"):
+        dep_ledger = "Cash" if str(cur["payment_mode"] or "").upper() == "CASH" else "HDFC Bank Current A/c"
+        try:
+            rcp_res = accounting_store.post_voucher(
+                company_id=target_books_cid,
+                voucher_type="RECEIPT",
+                voucher_date=None,
+                entries=[
+                    {"ledger_name": dep_ledger, "dr_cr": "DR", "amount": str(paid_val)},
+                    {"ledger_name": cur["customer_name"].strip(), "dr_cr": "CR", "amount": str(paid_val), "bill_ref": v_num, "bill_type": "Agst Ref"},
+                ],
+                voucher_no=f"RCP-{cur['ticket_no']}",
+                narration=f"FieldCRM Collection ({cur['payment_mode'] or 'UPI'}) Ref {cur['payment_ref'] or cur['ticket_no']}",
+                actor=actor,
+            )
+            receipt_id = str(rcp_res.get("voucher_id") or "")
+            receipt_no = str(rcp_res.get("voucher_no") or f"RCP-{cur['ticket_no']}")
+        except AccountingError as exc:
+            logger.warning("field_books_receipt_skipped", error=str(exc), ticket_no=cur["ticket_no"])
+
+    hist_msg = f"Posted BooksOS GST Sales Invoice {v_num}" + (f" + Payment Receipt {receipt_no}" if receipt_no else "")
     with _connect() as conn:
         conn.execute(
-            "UPDATE field_complaints SET books_voucher_id = ?, books_voucher_no = ?, updated_at = ? WHERE complaint_id = ?",
-            (v_id, v_num, now, cid),
+            "UPDATE field_complaints SET books_voucher_id = ?, books_voucher_no = ?, books_receipt_id = ?, books_receipt_no = ?, updated_at = ? WHERE complaint_id = ?",
+            (v_id, v_num, receipt_id, receipt_no, now, cid),
         )
         conn.execute(
             """
@@ -2984,7 +3987,7 @@ async def push_complaint_to_books_invoice(
                 cur["status"],
                 cur["status"],
                 actor,
-                f"Posted BooksOS GST Sales Invoice {v_num}",
+                hist_msg,
                 now,
             ),
         )
@@ -2994,7 +3997,131 @@ async def push_complaint_to_books_invoice(
         "books_company_id": target_books_cid,
         "voucher_id": v_id,
         "voucher_no": v_num,
+        "receipt_id": receipt_id,
+        "receipt_no": receipt_no,
         "gross_total": str(res.get("gross_total") or v_obj.get("total_amount") or ""),
+    }
+
+
+@router.get("/notifications")
+async def list_notification_logs(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    complaint_id: str = Query("", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    cid = complaint_id.strip().upper()
+    with _connect() as conn:
+        if cid:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM field_notification_logs WHERE workspace_id = ? AND complaint_id = ? ORDER BY created_at DESC LIMIT 50",
+                    (ws, cid),
+                ).fetchall()
+            ]
+        else:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM field_notification_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 100",
+                    (ws,),
+                ).fetchall()
+            ]
+    return {"workspace_id": ws, "notifications": rows}
+
+
+@router.post("/complaints/{complaint_id}/notify")
+async def send_or_log_complaint_notification(
+    complaint_id: str,
+    req: FieldNotificationSendRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Build templated customer/engineer alert message, log audit entry, and optionally ping Telegram."""
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    actor = _safe_actor(req.actor_name, auth)
+    cid = complaint_id.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    tkey = req.template_key.strip().upper()
+
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+            (cid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        ws_row = conn.execute(
+            "SELECT company_name, company_phone, company_upi_vpa, notify_telegram FROM field_workspaces WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+        comp_name = (ws_row["company_name"] if ws_row else "Algorise FieldCRM") or "Algorise FieldCRM"
+        track_url = f"{req.public_base_url.rstrip('/')}?track={cur['tracking_token']}"
+        rep_txt = cur["assigned_rep_name"] or "Assigned Service Engineer"
+        amt_txt = cur["quotation_amount_inr"] or "0.00"
+        otp_txt = cur["closure_otp"] or "(Pending OTP)"
+        phone = req.recipient_phone.strip() or str(cur["customer_phone"] or "")
+
+        templates = {
+            "TICKET_LOGGED": f"[{comp_name}] Ticket {cur['ticket_no']} logged for {cur['product_name']}. Status: {cur['status']}. Track live updates: {track_url}",
+            "TECH_ASSIGNED": f"[{comp_name}] {rep_txt} assigned to {cur['ticket_no']} ({cur['scheduled_at'] or 'Soon'}). Live track: {track_url}",
+            "QUOTE_READY": f"[{comp_name}] Estimate ₹{amt_txt} ready for {cur['ticket_no']} ({cur['product_name']}). Review & approve online: {track_url}",
+            "CLOSURE_OTP": f"[{comp_name}] Service completion OTP for {cur['ticket_no']} is {otp_txt}. Share ONLY after testing the repair.",
+            "PAYMENT_RECEIPT": f"[{comp_name}] Payment ₹{cur['paid_amount_inr'] or amt_txt} received ({cur['payment_mode'] or 'UPI'}) for {cur['ticket_no']}. Thank you!",
+            "CUSTOM": req.custom_note.strip() or f"[{comp_name}] Update on {cur['ticket_no']}: {cur['status']} — {track_url}",
+        }
+        msg = templates.get(tkey, templates["CUSTOM"])
+        if req.custom_note.strip() and tkey != "CUSTOM":
+            msg = f"{msg} Note: {req.custom_note.strip()}"
+
+        delivery_status = "LOGGED"
+        if ws_row and int(ws_row["notify_telegram"] or 0) == 1:
+            tg_tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+            tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+            if tg_tok and tg_chat:
+                try:
+                    import urllib.request
+                    import json as _json
+
+                    tg_payload = _json.dumps({"chat_id": tg_chat, "text": msg}).encode("utf-8")
+                    tg_req = urllib.request.Request(
+                        f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                        data=tg_payload,
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(tg_req, timeout=3.0):
+                        delivery_status = "SENT_TELEGRAM"
+                except Exception:
+                    delivery_status = "TELEGRAM_RETRY"
+
+        nid = f"NTF-{uuid.uuid4().hex[:8].upper()}"
+        conn.execute(
+            """
+            INSERT INTO field_notification_logs
+            (notif_id, workspace_id, complaint_id, recipient_phone, channel, template_key, message_text, delivery_status, actor_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (nid, ws, cid, phone, req.channel.strip().upper(), tkey, msg, delivery_status, actor, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO field_complaint_history
+            (event_id, workspace_id, complaint_id, from_status, to_status, actor_name, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, cur["status"], cur["status"], actor, f"Alert {tkey} ({delivery_status})", now),
+        )
+        conn.commit()
+        n_row = dict(conn.execute("SELECT * FROM field_notification_logs WHERE notif_id = ?", (nid,)).fetchone())
+    from urllib.parse import quote as _url_quote
+
+    digits = re.sub(r"\D+", "", phone)
+    return {
+        "logged": True,
+        "notification": n_row,
+        "message_text": msg,
+        "whatsapp_ready_url": f"https://wa.me/{digits}?text={_url_quote(msg)}" if len(digits) >= 10 else "",
     }
 
 
@@ -3041,7 +4168,7 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
         if not row:
             raise HTTPException(status_code=404, detail="Tracking link not found or archived")
         ws_row = conn.execute(
-            "SELECT company_name, company_gstin, company_address, company_phone, company_upi_vpa FROM field_workspaces WHERE workspace_id = ?",
+            "SELECT company_name, company_gstin, company_address, company_phone, company_upi_vpa, invoice_terms FROM field_workspaces WHERE workspace_id = ?",
             (row["workspace_id"],),
         ).fetchone()
         items = [
@@ -3086,14 +4213,18 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
     return {
         "ticket_no": row["ticket_no"],
         "company_name": ws_row["company_name"] if ws_row else "Algorise FieldCRM Service Desk",
+        "company_gstin": (ws_row["company_gstin"] or "") if ws_row else "",
+        "company_address": (ws_row["company_address"] or "") if ws_row else "",
         "company_phone": (ws_row["company_phone"] or "") if ws_row else "",
         "company_upi_vpa": (ws_row["company_upi_vpa"] or "") if ws_row else "",
+        "invoice_terms": (ws_row["invoice_terms"] or "") if ws_row else "",
         "customer_name": row["customer_name"],
         "customer_phone_masked": ph_masked,
         "requires_phone_verification": bool(len(ph_norm) >= 4),
         "city": row["city"],
         "product_name": row["product_name"],
         "serial_no": row["serial_no"],
+        "billing_type": row["billing_type"] or "PAID_REPAIR",
         "issue_summary": row["issue_summary"],
         "status": row["status"],
         "priority": row["priority"],
@@ -3259,6 +4390,111 @@ async def list_expiring_service_products(
     return {"workspace_id": ws, "days_window": days, "expiring_assets": expiring}
 
 
+@router.post("/service-products/generate-due-pm")
+async def generate_due_pm_visits(
+    req: FieldGeneratePmRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Generate Preventive Maintenance SERVICE_PRODUCT tickets for due Active AMC assets."""
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "generate preventive maintenance jobs")
+    actor = _safe_actor(req.actor_name, auth)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+
+    created_tickets: List[Dict[str, Any]] = []
+    skipped_assets: List[str] = []
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        sla_cfg = _get_ws_sla_params(conn, ws)
+        today_local = (now_dt + timedelta(minutes=sla_cfg["tz_offset_min"])).date().isoformat()
+        due_assets = conn.execute(
+            """
+            SELECT * FROM field_service_products
+            WHERE workspace_id = ? AND amc_status = 'ACTIVE_AMC'
+              AND UPPER(COALESCE(pm_frequency, 'NONE')) != 'NONE'
+              AND COALESCE(next_pm_date, '') != '' AND substr(next_pm_date, 1, 10) <= ?
+            """,
+            (ws, today_local),
+        ).fetchall()
+
+        rep_code = req.assigned_rep_code.strip().upper()
+        rep_name = ""
+        if rep_code:
+            rep_row = conn.execute(
+                "SELECT full_name FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                (ws, rep_code),
+            ).fetchone()
+            rep_name = rep_row["full_name"] if rep_row else rep_code
+        else:
+            first_rep = conn.execute(
+                "SELECT rep_code, full_name FROM field_reps WHERE workspace_id = ? AND is_active = 1 ORDER BY rep_code ASC LIMIT 1",
+                (ws,),
+            ).fetchone()
+            if first_rep:
+                rep_code = first_rep["rep_code"]
+                rep_name = first_rep["full_name"]
+
+        for a in due_assets:
+            existing_open = conn.execute(
+                """
+                SELECT ticket_no FROM field_complaints
+                WHERE workspace_id = ? AND asset_id = ? AND status = 'SERVICE_PRODUCT'
+                  AND COALESCE(archived_at, '') = ''
+                LIMIT 1
+                """,
+                (ws, a["asset_id"]),
+            ).fetchone()
+            if existing_open:
+                skipped_assets.append(f"{a['serial_no']} (open {existing_open['ticket_no']})")
+                continue
+
+            cid = f"CMP-{uuid.uuid4().hex[:8].upper()}"
+            tno = _next_ticket_no(conn, ws)
+            tok = f"trk_{secrets.token_urlsafe(10)}"
+            sla_due = _compute_sla_due_at("NORMAL", now_dt, **sla_cfg)
+            pm_freq = str(a["pm_frequency"] or "QUARTERLY").upper()
+            slot_start = f"{today_local}T10:00"
+            conn.execute(
+                """
+                INSERT INTO field_complaints
+                (complaint_id, workspace_id, ticket_no, customer_name, customer_phone, customer_address, city,
+                 product_name, serial_no, issue_summary, status, priority, assigned_rep_code, assigned_rep_name,
+                 quotation_amount_inr, vendor_or_courier, scheduled_at, sla_due_at, resolution_notes,
+                 created_at, updated_at, resolved_at, tracking_token, root_cause, billing_type, asset_id, scheduled_start_at, scheduled_duration_min)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, 'SERVICE_PRODUCT', 'NORMAL', ?, ?, '0.00', 'Scheduled AMC PM', ?, ?, ?, ?, ?, '', ?, 'PREVENTIVE_PM', 'ACTIVE_AMC', ?, ?, 60)
+                """,
+                (
+                    cid, ws, tno, a["customer_name"], a["customer_phone"], a["site_address"],
+                    a["product_name"], a["serial_no"], f"{pm_freq.title()} Preventive Maintenance Inspection",
+                    rep_code, rep_name, _format_schedule_label(slot_start), sla_due,
+                    f"Auto-scheduled {pm_freq} PM visit for asset {a['serial_no']}",
+                    now, now, tok, a["asset_id"], slot_start,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO field_complaint_history
+                (event_id, workspace_id, complaint_id, from_status, to_status, actor_name, note, created_at)
+                VALUES (?, ?, ?, '', 'SERVICE_PRODUCT', ?, ?, ?)
+                """,
+                (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, actor, f"Auto-generated {pm_freq} AMC PM visit", now),
+            )
+            months = PM_FREQUENCY_MONTHS.get(pm_freq, 3)
+            next_pm = _add_months_iso(today_local, months)
+            conn.execute(
+                "UPDATE field_service_products SET last_pm_date = ?, next_pm_date = ?, updated_at = ? WHERE asset_id = ?",
+                (today_local, next_pm, now, a["asset_id"]),
+            )
+            created_tickets.append({"complaint_id": cid, "ticket_no": tno, "serial_no": a["serial_no"], "next_pm_date": next_pm})
+        conn.commit()
+    return {
+        "generated_count": len(created_tickets),
+        "created_tickets": created_tickets,
+        "skipped_assets": skipped_assets,
+    }
+
+
 @router.post("/service-products")
 async def create_service_product(
     req: FieldServiceProductCreateRequest,
@@ -3268,16 +4504,22 @@ async def create_service_product(
     amc = req.amc_status.strip().upper()
     if amc not in VALID_AMC_STATUSES:
         raise HTTPException(status_code=400, detail=f"amc_status must be one of {VALID_AMC_STATUSES}")
+    pm_freq = (req.pm_frequency or "NONE").strip().upper()
+    if pm_freq not in VALID_PM_FREQUENCIES:
+        raise HTTPException(status_code=400, detail=f"pm_frequency must be one of {VALID_PM_FREQUENCIES}")
     now = datetime.now(timezone.utc).isoformat()
     aid = f"AST-{uuid.uuid4().hex[:8].upper()}"
     val_str = str(_dec2(req.amc_value_inr))
+    next_pm = req.next_pm_date.strip()
+    if not next_pm and pm_freq != "NONE":
+        next_pm = _add_months_iso(datetime.now(timezone.utc).date().isoformat(), PM_FREQUENCY_MONTHS.get(pm_freq, 3))
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         conn.execute(
             """
             INSERT INTO field_service_products
-            (asset_id, workspace_id, customer_name, customer_phone, product_name, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (asset_id, workspace_id, customer_name, customer_phone, product_name, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, pm_frequency, next_pm_date, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 aid,
@@ -3292,6 +4534,8 @@ async def create_service_product(
                 req.site_address.strip(),
                 val_str,
                 req.notes.strip(),
+                pm_freq,
+                next_pm,
                 now,
                 now,
             ),
@@ -3322,12 +4566,18 @@ async def update_service_product(
             amc = req.amc_status.strip().upper()
             if amc not in VALID_AMC_STATUSES:
                 raise HTTPException(status_code=400, detail=f"amc_status must be one of {VALID_AMC_STATUSES}")
+        pm_freq = str(cur["pm_frequency"] or "NONE")
+        if req.pm_frequency is not None:
+            pm_freq = req.pm_frequency.strip().upper()
+            if pm_freq not in VALID_PM_FREQUENCIES:
+                raise HTTPException(status_code=400, detail=f"pm_frequency must be one of {VALID_PM_FREQUENCIES}")
         val_str = str(_dec2(req.amc_value_inr)) if req.amc_value_inr is not None else cur["amc_value_inr"]
         conn.execute(
             """
             UPDATE field_service_products
             SET customer_name=?, customer_phone=?, product_name=?, brand_model=?, serial_no=?,
-                amc_status=?, expiry_date=?, site_address=?, amc_value_inr=?, notes=?, updated_at=?
+                amc_status=?, expiry_date=?, site_address=?, amc_value_inr=?, notes=?,
+                pm_frequency=?, next_pm_date=?, last_pm_date=?, updated_at=?
             WHERE asset_id=?
             """,
             (
@@ -3341,6 +4591,9 @@ async def update_service_product(
                 req.site_address.strip() if req.site_address is not None else cur["site_address"],
                 val_str,
                 req.notes.strip() if req.notes is not None else cur["notes"],
+                pm_freq,
+                req.next_pm_date.strip() if req.next_pm_date is not None else (cur["next_pm_date"] or ""),
+                req.last_pm_date.strip() if req.last_pm_date is not None else (cur["last_pm_date"] or ""),
                 now,
                 aid,
             ),

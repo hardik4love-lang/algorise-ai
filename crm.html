@@ -37,7 +37,7 @@
       overflow-wrap: break-word;
     }
     .num { font-variant-numeric: tabular-nums; font-family: 'JetBrains Mono', monospace; }
-    [hidden] { display: none !important; }
+    [hidden]:not([hidden="until-found"]) { display: none !important; }
     img, video, svg { max-inline-size: 100%; }
     :where(a, code) { overflow-wrap: anywhere; }
 
@@ -271,9 +271,9 @@
     /* Native Dialogs */
     dialog.exec-dialog {
       margin: auto;
-      max-width: min(600px, calc(100dvw - 24px));
+      max-width: min(620px, calc(100dvw - 24px));
       width: 100%;
-      max-block-size: calc(100dvh - 32px);
+      max-block-size: calc(100dvh - 28px);
       border-radius: 0.9rem;
       border: 1px solid #CBD5E1;
       background: #FFFFFF;
@@ -282,10 +282,57 @@
       box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
       overscroll-behavior: contain;
     }
+    dialog.exec-dialog-wide {
+      max-width: min(880px, calc(100dvw - 20px));
+    }
     dialog.exec-dialog::backdrop {
       background: rgba(15, 23, 42, 0.6);
       backdrop-filter: blur(4px);
       overscroll-behavior: contain;
+    }
+
+    /* Accessible In-Modal Tabs (modern-web-guidance: single-row scroller + border-block-end indicator) */
+    .cmp-tablist {
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+      border-bottom: 1px solid #E2E8F0;
+      background: #F8FAFC;
+      padding-inline: 0.75rem;
+      gap: 0.25rem;
+    }
+    .cmp-tablist::-webkit-scrollbar { display: none; }
+    .cmp-tablist [role="tab"] {
+      position: relative;
+      flex: none;
+      padding: 0.65rem 0.9rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #475569;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .cmp-tablist [role="tab"][aria-selected="true"] {
+      color: #0B5ED7;
+    }
+    .cmp-tablist [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0.35rem 0;
+      border-block-end: 3px solid #0B5ED7;
+    }
+    .cmp-tabpanel {
+      padding: 0;
+      margin: 0;
+      border: 0;
+    }
+    @supports not (content-visibility: hidden) {
+      .cmp-tabpanel[hidden] { display: none !important; }
+    }
+    .cmp-tab-body {
+      padding: 1rem 1.25rem;
     }
 
     /* Slide-out Quick Category Drawer */
@@ -437,31 +484,38 @@
     <!-- Primary Sub-Navigation Tabs -->
     <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 border-t border-slate-100 bg-slate-50/70">
       <nav aria-label="CRM Sections" class="flex flex-wrap items-center justify-between gap-2 py-2">
-        <div role="tablist" aria-label="CRM Views" class="flex flex-wrap items-center gap-1.5">
+        <div role="tablist" aria-label="CRM Views" class="flex overflow-x-auto items-center gap-1.5 pb-0.5">
           <button type="button" role="tab" aria-selected="true" id="crmTab-home" onclick="switchCrmView('home')"
-                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap">
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap shrink-0">
             Home
           </button>
           <button type="button" role="tab" aria-selected="false" id="crmTab-complaints" onclick="switchCrmView('complaints')"
-                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0">
             Complaints &amp; Jobs <span id="tabCountAll" class="num ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[10px]">0</span>
           </button>
+          <button type="button" role="tab" aria-selected="false" id="crmTab-dispatch" onclick="switchCrmView('dispatch')"
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0">
+            Dispatch Board
+          </button>
           <button type="button" role="tab" aria-selected="false" id="crmTab-gps" onclick="switchCrmView('gps')"
-                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0">
             Field GPS
           </button>
           <button type="button" role="tab" aria-selected="false" id="crmTab-customers" onclick="switchCrmView('customers')"
-                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
-            Customers
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0">
+            Customers 360&deg;
           </button>
           <button type="button" role="tab" aria-selected="false" id="crmTab-pipeline" onclick="switchCrmView('pipeline')"
-                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap">
+                  class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0">
             Pipeline
           </button>
         </div>
         <div class="hidden md:flex items-center gap-2 shrink-0">
           <button type="button" onclick="syncFieldWorkspace(true)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Refresh
+          </button>
+          <button type="button" onclick="openPricebookModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+            Pricebook
           </button>
           <button type="button" onclick="openCsvImportModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Import CSV
@@ -483,7 +537,10 @@
       </div>
       <div id="drawerCategoryList" class="space-y-1.5"></div>
       <div class="pt-3 border-t border-slate-200 space-y-2">
+        <button type="button" onclick="toggleQuickDrawer(false); switchCrmView('dispatch')" class="w-full py-2 px-3 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">Open Dispatch Schedule Board</button>
         <button type="button" onclick="toggleQuickDrawer(false); openProductModal()" class="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold">+ Register Service Product</button>
+        <button type="button" onclick="toggleQuickDrawer(false); openPricebookModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Manage Parts &amp; Tariff Pricebook</button>
+        <button type="button" onclick="toggleQuickDrawer(false); switchCrmView('customers')" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Customer 360&deg; Directory</button>
         <button type="button" onclick="toggleQuickDrawer(false); openWorkspaceModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Switch / Go Live Workspace</button>
         <a href="/aria.html" class="block w-full text-center py-2 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Open Aria AI Copilot &rarr;</a>
       </div>
@@ -528,6 +585,42 @@
           <button type="button" onclick="openWorkspaceModal(this)" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-semibold">Company Branding</button>
           <button type="button" onclick="switchCrmView('gps'); openRepModal(this)" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">+ Add Technician</button>
           <button type="button" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Import CSV Tickets</button>
+        </div>
+      </section>
+
+      <!-- HOME GLOBAL SEARCH & EXECUTIVE MONEY PULSE -->
+      <section class="card-panel p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex-1 min-w-[220px]">
+            <label for="homeGlobalSearch" class="visually-hidden">Quick Search Ticket, Customer, Phone, or Serial Number</label>
+            <input id="homeGlobalSearch" type="search" oninput="onHomeSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault(); jumpToSearchResults();}" placeholder="Instant Search: TKT-1001, Customer, Phone, Serial No..." class="w-full rounded-lg border border-slate-300 bg-slate-50 focus:bg-white px-3.5 py-2 text-xs font-medium" />
+          </div>
+          <button type="button" onclick="jumpToSearchResults()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Find</button>
+          <button type="button" onclick="switchCrmView('dispatch')" class="px-3.5 py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Dispatch Calendar</button>
+          <button type="button" onclick="switchCrmView('customers')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">Customers 360&deg;</button>
+        </div>
+        <div id="homeSearchQuickHits" hidden class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100"></div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
+          <div class="rounded-lg bg-rose-50/70 border border-rose-200 px-3 py-2">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-rose-800">Receivables Due</div>
+            <div id="homePulseDue" class="text-sm font-extrabold text-rose-900 num mt-0.5">—</div>
+          </div>
+          <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">Collected Revenue</div>
+            <div id="homePulsePaid" class="text-sm font-extrabold text-emerald-900 num mt-0.5">—</div>
+          </div>
+          <div class="rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-amber-900">Unassigned Open</div>
+            <div id="homePulseUnassigned" class="text-sm font-extrabold text-amber-950 num mt-0.5">—</div>
+          </div>
+          <div class="rounded-lg bg-blue-50/70 border border-blue-200 px-3 py-2">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-blue-800">PM Visits Due</div>
+            <div id="homePulsePmDue" class="text-sm font-extrabold text-blue-950 num mt-0.5">—</div>
+          </div>
+          <div class="rounded-lg bg-slate-100/80 border border-slate-200 px-3 py-2 col-span-2 sm:col-span-1">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-600">CSAT Rating</div>
+            <div id="homePulseCsat" class="text-sm font-extrabold text-slate-900 num mt-0.5">—</div>
+          </div>
         </div>
       </section>
 
@@ -595,17 +688,30 @@
           </div>
         </div>
 
+        <!-- Sticky Bulk Selection Action Bar -->
+        <div id="cmpBulkBar" hidden class="rounded-xl bg-slate-900 text-white p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="text-xs font-bold"><span id="cmpBulkCount" class="num">0</span> tickets selected</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="bulkRepSel" aria-label="Bulk assign engineer" class="rounded-lg border border-slate-600 bg-slate-800 text-white px-2.5 py-1.5 text-xs"></select>
+            <select id="bulkStatusSel" aria-label="Bulk update status" class="rounded-lg border border-slate-600 bg-slate-800 text-white px-2.5 py-1.5 text-xs"></select>
+            <input id="bulkSlotStart" type="datetime-local" aria-label="Bulk slot date/time" class="rounded-lg border border-slate-600 bg-slate-800 text-white px-2 py-1 text-xs num" />
+            <button type="button" onclick="applyBulkTicketAction()" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold">Apply Bulk Update</button>
+            <button type="button" onclick="clearBulkSelection()" class="px-2.5 py-1.5 rounded-lg border border-slate-600 text-slate-200 text-xs">Clear</button>
+          </div>
+        </div>
+
         <!-- Responsive Complaints Table -->
         <div tabindex="0" role="region" aria-labelledby="complaintsTableHeading" class="table-wrap crm-responsive-table">
           <table class="crm-table">
             <caption class="visually-hidden">Service complaints and job tickets</caption>
             <thead>
               <tr>
-                <th scope="col">Ticket / SLA</th>
+                <th scope="col" class="w-8"><input type="checkbox" id="cmpSelectAllCb" aria-label="Select all visible complaints" onchange="toggleAllVisibleComplaints(this.checked)" /></th>
+                <th scope="col">Ticket / SLA / Coverage</th>
                 <th scope="col">Customer &amp; Contact</th>
                 <th scope="col">Product &amp; Issue</th>
                 <th scope="col">Status</th>
-                <th scope="col">Assigned / Quote</th>
+                <th scope="col">Assigned / Slot / Quote</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
@@ -618,10 +724,13 @@
       <div id="serviceProductsCard" class="card-panel p-4 sm:p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <h3 id="serviceProductsHeading" class="text-base font-bold text-slate-900">Service Products &amp; AMC Warranty Registry</h3>
-            <p class="text-xs text-slate-500">Installed customer equipment, serial numbers, warranty validity, and AMC expiry dates.</p>
+            <h3 id="serviceProductsHeading" class="text-base font-bold text-slate-900">Service Products, Warranty &amp; AMC Preventive Registry</h3>
+            <p class="text-xs text-slate-500">Installed customer equipment, serial numbers, warranty validity, and recurring PM schedules.</p>
           </div>
-          <button type="button" onclick="openProductModal()" class="px-3.5 py-1.5 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">+ Add Service Product</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btnGenerateDuePm" onclick="generateDuePmVisits()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Generate Due PM Visits</button>
+            <button type="button" onclick="openProductModal()" class="px-3.5 py-1.5 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">+ Add Service Product</button>
+          </div>
         </div>
         <div tabindex="0" role="region" aria-labelledby="serviceProductsHeading" class="table-wrap crm-responsive-table">
           <table class="crm-table">
@@ -631,13 +740,44 @@
                 <th scope="col">Product &amp; Model</th>
                 <th scope="col">Serial No</th>
                 <th scope="col">Customer</th>
-                <th scope="col">Coverage</th>
-                <th scope="col">Expiry</th>
+                <th scope="col">Coverage &amp; PM</th>
+                <th scope="col">Expiry / Next PM</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody id="serviceProductsBody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2B: TECHNICIAN DISPATCH SCHEDULE BOARD ==================== -->
+    <section id="viewPanel-dispatch" hidden class="space-y-5">
+      <div class="card-panel p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Dispatch &amp; Technician Schedule Board</h2>
+            <p class="text-xs text-slate-500">Hourly technician capacity matrix, double-booking guard, and 1-click unassigned backlog dispatch.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="shiftDispatchDate(-1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold">&larr; Prev</button>
+            <input id="dispatchDateIn" type="date" aria-label="Dispatch schedule date" onchange="loadDispatchBoard()" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold num" />
+            <button type="button" onclick="shiftDispatchDate(1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold">Next &rarr;</button>
+            <button type="button" onclick="openComplaintModal()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">+ Log &amp; Book Job</button>
+          </div>
+        </div>
+
+        <div id="dispatchSummaryBar" class="flex flex-wrap items-center gap-2 text-xs"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-8 space-y-3" id="dispatchEngineerRows"></div>
+          <div class="lg:col-span-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3 h-fit">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900">Unassigned / Unscheduled Queue</h3>
+              <span id="dispatchBacklogCount" class="num px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">0</span>
+            </div>
+            <div id="dispatchUnassignedList" class="space-y-2.5 max-h-[540px] overflow-y-auto"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -778,8 +918,9 @@
             <h2 class="text-lg font-bold text-slate-900">Customer 360° Directory &amp; Balance Ledger</h2>
             <p class="text-xs text-slate-500">Consolidated complaints, installed AMC assets, GSTIN, billed totals, and unpaid site balances per customer.</p>
           </div>
-          <div class="flex items-center gap-2">
-            <input id="custSearchInput" type="search" oninput="loadUnifiedCustomers()" placeholder="Search customer, phone, city, GSTIN..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white w-64 max-w-full" />
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="custSearchInput" type="search" oninput="loadUnifiedCustomers()" placeholder="Search customer, phone, city, GSTIN..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white w-60 max-w-full" />
+            <button type="button" onclick="openCustomer360Modal(null, this)" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">+ New Customer</button>
             <button type="button" onclick="loadUnifiedCustomers()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Refresh</button>
           </div>
         </div>
@@ -856,17 +997,17 @@
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
       <span>Home</span>
     </button>
-    <button type="button" onclick="openStatusTile('VISIT')" id="mobNavVisits" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
-      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.6-6-10a6 6 0 1 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
-      <span>Visits</span>
+    <button type="button" onclick="switchCrmView('dispatch')" id="mobNavDispatch" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+      <span>Dispatch</span>
     </button>
     <button type="button" onclick="openComplaintModal()" class="py-1.5 px-1 rounded-xl flex flex-col items-center justify-center text-[11px] font-bold bg-emerald-600 text-white shadow">
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
       <span>Add</span>
     </button>
-    <button type="button" onclick="openStatusTile('PENDING')" id="mobNavPending" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
-      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-      <span>Pending</span>
+    <button type="button" onclick="switchCrmView('complaints')" id="mobNavPending" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span>Jobs</span>
     </button>
     <button type="button" onclick="switchCrmView('gps')" id="mobNavGps" class="py-1.5 px-1 rounded-lg flex flex-col items-center justify-center text-[11px] font-semibold text-slate-700">
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
@@ -881,276 +1022,392 @@
   <div id="printJobSheetArea"></div>
 
   <!-- ==================== MODALS (NATIVE <dialog>) ==================== -->
-  <!-- MODAL: CREATE / EDIT COMPLAINT & JOB SHEET -->
-  <dialog id="complaintModal" closedby="any" class="exec-dialog" aria-labelledby="cmpModalTitle">
-    <div class="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
-          <h3 id="cmpModalTitle" class="text-base font-bold text-slate-900">Log New Service Complaint</h3>
-          <p id="cmpModalSub" class="text-xs text-slate-500">Tracked across all 14 operational statuses with SLA &amp; audit trail.</p>
+  <!-- MODAL: CREATE / EDIT COMPLAINT & JOB SHEET (4-TAB WORKSPACE) -->
+  <dialog id="complaintModal" closedby="any" class="exec-dialog exec-dialog-wide" aria-labelledby="cmpModalTitle">
+    <div class="flex flex-col max-h-[90dvh]">
+      <!-- Sticky Top Summary Header -->
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="cmpModalTitle" class="text-base font-bold text-slate-900">Log New Service Complaint</h3>
+            <span id="cmpCoverageHeaderBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">Paid Repair</span>
+            <span id="cmpSlaHeaderBadge" class="text-[11px]"></span>
+          </div>
+          <p id="cmpModalSub" class="text-xs text-slate-500">Tracked across all 14 operational statuses with business-hours SLA &amp; audit trail.</p>
         </div>
-        <button type="button" onclick="closeDialog('complaintModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+        <button type="button" onclick="closeDialog('complaintModal')" class="text-xs px-2.5 py-1 rounded border border-slate-300 text-slate-700 font-semibold">Close</button>
       </div>
 
-      <form id="complaintForm" onsubmit="submitComplaintForm(event)" class="space-y-3">
-        <input type="hidden" id="cmpEditId" value="" />
-        <input type="hidden" id="cmpForceDup" value="0" />
+      <!-- Accessible Single-Row In-Modal Tab Bar -->
+      <div id="cmpModalTablist" role="tablist" aria-label="Ticket Sections" class="cmp-tablist shrink-0" onkeydown="handleCmpTabKeydown(event)">
+        <button type="button" role="tab" id="cmpTabBtn-details" aria-selected="true" tabindex="0" onclick="switchCmpModalTab('details')">Details &amp; Dispatch</button>
+        <button type="button" role="tab" id="cmpTabBtn-billing" aria-selected="false" tabindex="-1" onclick="switchCmpModalTab('billing')">Parts, GST &amp; Collection</button>
+        <button type="button" role="tab" id="cmpTabBtn-proof" aria-selected="false" tabindex="-1" onclick="switchCmpModalTab('proof')">Photos &amp; Sign-Off</button>
+        <button type="button" role="tab" id="cmpTabBtn-comms" aria-selected="false" tabindex="-1" onclick="switchCmpModalTab('comms')">Timeline &amp; Alerts</button>
+      </div>
 
-        <div id="cmpDuplicateBanner" hidden class="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-950 space-y-1.5">
-          <div class="font-bold">Possible open duplicate ticket detected:</div>
-          <div id="cmpDuplicateList" class="space-y-1"></div>
-        </div>
+      <!-- Scrollable Tab Body -->
+      <div class="overflow-y-auto flex-1">
+        <form id="complaintForm" onsubmit="submitComplaintForm(event)">
+          <input type="hidden" id="cmpEditId" value="" />
+          <input type="hidden" id="cmpForceDup" value="0" />
+          <input type="hidden" id="cmpLinkedAssetId" value="" />
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label for="cmpCustName" class="block text-xs font-medium text-slate-700 mb-1">Customer / Business Name *</label>
-            <input id="cmpCustName" type="text" required autocomplete="organization" placeholder="Patel Diagnostics Center" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-          <div>
-            <label for="cmpCustPhone" class="block text-xs font-medium text-slate-700 mb-1">Customer Phone / WhatsApp</label>
-            <input id="cmpCustPhone" type="tel" oninput="checkLiveDuplicate()" autocomplete="tel" placeholder="+91 98250 11220" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
-          </div>
-        </div>
+          <!-- TAB 1: DETAILS & DISPATCH -->
+          <div id="cmpPanel-details" role="tabpanel" aria-labelledby="cmpTabBtn-details" class="cmp-tabpanel">
+            <div class="cmp-tab-body space-y-3">
+              <div id="cmpDuplicateBanner" hidden class="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-950 space-y-1.5">
+                <div class="font-bold">Possible open duplicate ticket detected:</div>
+                <div id="cmpDuplicateList" class="space-y-1"></div>
+              </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="sm:col-span-2">
-            <label for="cmpCustAddr" class="block text-xs font-medium text-slate-700 mb-1">Site Address</label>
-            <input id="cmpCustAddr" type="text" autocomplete="street-address" placeholder="402 Medical Plaza, Ring Road" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-          <div>
-            <label for="cmpCustCity" class="block text-xs font-medium text-slate-700 mb-1">City / Zone</label>
-            <input id="cmpCustCity" type="text" autocomplete="address-level2" value="Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-        </div>
+              <div id="cmpCoverageBanner" hidden class="rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-2 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                <span id="cmpCoverageText" class="font-semibold"></span>
+                <button type="button" id="cmpApplyCovBtn" onclick="applyDetectedCoverage()" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white hover:bg-emerald-100 border border-emerald-300">Auto-Linked</button>
+              </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label for="cmpProdName" class="block text-xs font-medium text-slate-700 mb-1">Product / Equipment *</label>
-            <input id="cmpProdName" type="text" oninput="checkLiveDuplicate()" required placeholder="HP LaserJet Pro MFP M428fdw" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-          <div>
-            <label for="cmpSerialNo" class="block text-xs font-medium text-slate-700 mb-1">Serial / Asset Tag</label>
-            <input id="cmpSerialNo" type="text" oninput="checkLiveDuplicate()" placeholder="SN-HP-99421" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
-          </div>
-          <div>
-            <label for="cmpRootCause" class="block text-xs font-medium text-slate-700 mb-1">Root Cause Code</label>
-            <select id="cmpRootCause" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
-              <option value="">Not Classified Yet</option>
-              <option value="HARDWARE_FAULT">Hardware Fault</option>
-              <option value="SOFTWARE_CONFIG">Software / Firmware Config</option>
-              <option value="POWER_SUPPLY">Power Supply / UPS Surge</option>
-              <option value="NETWORK_CONNECTIVITY">Network / VPN Issue</option>
-              <option value="WEAR_AND_TEAR">Consumable Wear &amp; Tear</option>
-              <option value="WARRANTY_DEFECT">OEM Warranty Defect</option>
-              <option value="USER_TRAINING">User Handling / Training</option>
-              <option value="PREVENTIVE_PM">Preventive Maintenance</option>
-              <option value="OTHER">Other</option>
-            </select>
-          </div>
-        </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="cmpCustName" class="block text-xs font-medium text-slate-700 mb-1">Customer / Business Name *</label>
+                  <input id="cmpCustName" type="text" required autocomplete="organization" placeholder="Patel Diagnostics Center" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label for="cmpCustPhone" class="block text-xs font-medium text-slate-700 mb-1">Customer Phone / WhatsApp</label>
+                  <input id="cmpCustPhone" type="tel" oninput="checkLiveDuplicate(); scheduleCoverageLookup()" autocomplete="tel" placeholder="+91 98250 11220" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+                </div>
+              </div>
 
-        <div>
-          <label for="cmpIssue" class="block text-xs font-medium text-slate-700 mb-1">Complaint / Work Description *</label>
-          <textarea id="cmpIssue" rows="2" required placeholder="Describe fault, error code, or installation requirement..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"></textarea>
-        </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                  <label for="cmpCustAddr" class="block text-xs font-medium text-slate-700 mb-1">Site Address</label>
+                  <input id="cmpCustAddr" type="text" autocomplete="street-address" placeholder="402 Medical Plaza, Ring Road" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label for="cmpCustCity" class="block text-xs font-medium text-slate-700 mb-1">City / Zone</label>
+                  <input id="cmpCustCity" type="text" autocomplete="address-level2" value="Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+              </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <div>
-            <label for="cmpStatus" class="block text-xs font-medium text-slate-700 mb-1">Status *</label>
-            <select id="cmpStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
-          </div>
-          <div>
-            <label for="cmpPrio" class="block text-xs font-medium text-slate-700 mb-1">Priority</label>
-            <select id="cmpPrio" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
-              <option value="NORMAL">NORMAL (24h SLA)</option>
-              <option value="HIGH">HIGH (12h SLA)</option>
-              <option value="CRITICAL">CRITICAL (4h SLA)</option>
-              <option value="LOW">LOW (48h SLA)</option>
-            </select>
-          </div>
-          <div class="col-span-2 sm:col-span-1">
-            <label for="cmpRep" class="block text-xs font-medium text-slate-700 mb-1">Assign Engineer</label>
-            <select id="cmpRep" onchange="checkRepScheduleConflict()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
-          </div>
-        </div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label for="cmpProdName" class="block text-xs font-medium text-slate-700 mb-1">Product / Equipment *</label>
+                  <input id="cmpProdName" type="text" oninput="checkLiveDuplicate(); scheduleCoverageLookup()" required placeholder="HP LaserJet Pro MFP M428fdw" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label for="cmpSerialNo" class="block text-xs font-medium text-slate-700 mb-1">Serial / Asset Tag</label>
+                  <input id="cmpSerialNo" type="text" oninput="checkLiveDuplicate(); scheduleCoverageLookup()" placeholder="SN-HP-99421" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+                </div>
+                <div>
+                  <label for="cmpBillingType" class="block text-xs font-medium text-slate-700 mb-1">Coverage / Billing</label>
+                  <select id="cmpBillingType" onchange="updateCoverageHeaderPill()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white font-semibold">
+                    <option value="PAID_REPAIR">Paid Repair</option>
+                    <option value="ACTIVE_AMC">Active AMC (Covered)</option>
+                    <option value="IN_WARRANTY">In Warranty (Free)</option>
+                    <option value="GOODWILL">Goodwill / Complimentary</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="cmpRootCause" class="block text-xs font-medium text-slate-700 mb-1">Root Cause Code</label>
+                  <select id="cmpRootCause" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
+                    <option value="">Not Classified Yet</option>
+                    <option value="HARDWARE_FAULT">Hardware Fault</option>
+                    <option value="SOFTWARE_CONFIG">Software / Firmware Config</option>
+                    <option value="POWER_SUPPLY">Power Supply / UPS Surge</option>
+                    <option value="NETWORK_CONNECTIVITY">Network / VPN Issue</option>
+                    <option value="WEAR_AND_TEAR">Consumable Wear &amp; Tear</option>
+                    <option value="WARRANTY_DEFECT">OEM Warranty Defect</option>
+                    <option value="USER_TRAINING">User Handling / Training</option>
+                    <option value="PREVENTIVE_PM">Preventive Maintenance</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+              </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label for="cmpQuoteAmt" class="block text-xs font-medium text-slate-700 mb-1">Quotation / Bill (₹)</label>
-            <input id="cmpQuoteAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
-          </div>
-          <div>
-            <label for="cmpVendor" class="block text-xs font-medium text-slate-700 mb-1">Vendor / Courier / Ref</label>
-            <input id="cmpVendor" type="text" placeholder="OEM Hub / AnyDesk / Challan" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-          <div>
-            <label for="cmpSched" class="block text-xs font-medium text-slate-700 mb-1">Schedule / ETA</label>
-            <input id="cmpSched" type="text" oninput="checkRepScheduleConflict()" placeholder="2026-12-14 14:30 or Mon AM" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </div>
-        </div>
-        <div id="cmpScheduleClashWarn" hidden class="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-[11px] font-semibold text-amber-900"></div>
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label for="cmpIssue" class="text-xs font-medium text-slate-700">Complaint / Work Description *</label>
+                  <div class="flex flex-wrap gap-1">
+                    <button type="button" onclick="appendFaultPreset('Device not powering on / voltage trip')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">+ No Power</button>
+                    <button type="button" onclick="appendFaultPreset('Error code / fuser / sensor fault')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">+ Error Code</button>
+                    <button type="button" onclick="appendFaultPreset('Quarterly AMC preventive inspection')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">+ AMC PM</button>
+                    <button type="button" onclick="appendFaultPreset('New site installation & calibration')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">+ Install</button>
+                  </div>
+                </div>
+                <textarea id="cmpIssue" rows="2" required placeholder="Describe fault, error code, or installation requirement..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"></textarea>
+              </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div>
-            <label for="cmpCustGstin" class="block text-xs font-medium text-slate-700 mb-1">Customer GSTIN</label>
-            <input id="cmpCustGstin" type="text" maxlength="15" placeholder="24AABCU9603R1ZM" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num uppercase" />
-          </div>
-          <div>
-            <label for="cmpCustState" class="block text-xs font-medium text-slate-700 mb-1">State Code</label>
-            <input id="cmpCustState" type="text" maxlength="2" value="24" placeholder="24" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num" />
-          </div>
-          <div>
-            <label for="cmpPayStatus" class="block text-xs font-medium text-slate-700 mb-1">Payment Status</label>
-            <select id="cmpPayStatus" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
-              <option value="UNPAID">UNPAID</option>
-              <option value="PARTIAL">PARTIAL</option>
-              <option value="PAID">PAID</option>
-            </select>
-          </div>
-          <div>
-            <label for="cmpPayMode" class="block text-xs font-medium text-slate-700 mb-1">Mode / Ref</label>
-            <select id="cmpPayMode" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white">
-              <option value="">None</option>
-              <option value="UPI">UPI</option>
-              <option value="CASH">CASH</option>
-              <option value="NEFT">NEFT</option>
-              <option value="CARD">CARD</option>
-              <option value="CHEQUE">CHEQUE</option>
-            </select>
-          </div>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label for="cmpPaidAmt" class="block text-xs font-medium text-slate-700 mb-1">Collected Amount (₹)</label>
-            <input id="cmpPaidAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
-          </div>
-          <div>
-            <label for="cmpPayRef" class="block text-xs font-medium text-slate-700 mb-1">UTR / Receipt Ref</label>
-            <input id="cmpPayRef" type="text" placeholder="UPI Ref / Cash Receipt #" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
-          </div>
-        </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label for="cmpStatus" class="block text-xs font-medium text-slate-700 mb-1">Status *</label>
+                  <select id="cmpStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+                </div>
+                <div>
+                  <label for="cmpPrio" class="block text-xs font-medium text-slate-700 mb-1">Priority (Business-Hours SLA)</label>
+                  <select id="cmpPrio" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+                    <option value="NORMAL">NORMAL (24h Bus. SLA)</option>
+                    <option value="HIGH">HIGH (12h Bus. SLA)</option>
+                    <option value="CRITICAL">CRITICAL (4h Bus. SLA)</option>
+                    <option value="LOW">LOW (48h Bus. SLA)</option>
+                  </select>
+                </div>
+                <div class="col-span-2 sm:col-span-1">
+                  <label for="cmpRep" class="block text-xs font-medium text-slate-700 mb-1">Assign Engineer</label>
+                  <select id="cmpRep" onchange="checkRepScheduleConflict()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"></select>
+                </div>
+              </div>
 
-        <div>
-          <label for="cmpNotes" class="block text-xs font-medium text-slate-700 mb-1">Technician / Resolution Notes</label>
-          <input id="cmpNotes" type="text" placeholder="Parts needed, quotation status, or closure remarks" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-        </div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
+                <div class="sm:col-span-2">
+                  <label for="cmpSchedStart" class="block text-xs font-medium text-slate-700 mb-1">Dispatch Calendar Slot (Date &amp; Time)</label>
+                  <input id="cmpSchedStart" type="datetime-local" onchange="syncSchedHumanFromSlot(); checkRepScheduleConflict()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+                </div>
+                <div>
+                  <label for="cmpSchedDur" class="block text-xs font-medium text-slate-700 mb-1">Duration</label>
+                  <select id="cmpSchedDur" onchange="checkRepScheduleConflict()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+                    <option value="30">30 mins</option>
+                    <option value="60" selected>60 mins</option>
+                    <option value="90">90 mins</option>
+                    <option value="120">2 hours</option>
+                    <option value="180">3 hours</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="cmpSched" class="block text-xs font-medium text-slate-700 mb-1">ETA Label</label>
+                  <input id="cmpSched" type="text" oninput="checkRepScheduleConflict()" placeholder="Today 14:30" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+              <div id="cmpScheduleClashWarn" hidden class="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-[11px] font-semibold text-amber-900"></div>
 
-        <div id="cmpFormError" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" id="cmpPrintBtn" hidden onclick="printCurrentJobSheet()" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">
-              Print Job Slip
-            </button>
-            <a id="cmpNavLink" hidden target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps" class="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold">
-              Navigate Map
-            </a>
-            <button type="button" id="cmpArchiveBtn" hidden onclick="archiveCurrentComplaint()" class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold">
-              Archive
-            </button>
-          </div>
-          <button type="submit" id="cmpSaveBtn" class="ml-auto px-5 py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">
-            Save Complaint
-          </button>
-        </div>
-      </form>
-
-      <!-- Technician Field Execution, Parts Quote, Digital Signature & Portal Sharing -->
-      <div id="cmpEditToolsWrap" hidden class="space-y-4 border-t border-slate-200 pt-3">
-        <!-- Quick Field Dispatch & BooksOS Actions -->
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-bold text-slate-900">Technician Visit, Customer Link &amp; Billing</span>
-            <span id="cmpOtpBadge" class="num text-[11px] font-semibold text-slate-600"></span>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="triggerTicketVisitEvent('CHECK_IN')" class="px-2.5 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-[11px] font-semibold">GPS Check-In</button>
-            <button type="button" onclick="generateTicketOtp()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Generate Closure OTP</button>
-            <button type="button" onclick="triggerTicketVisitEvent('COMPLETE')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Complete &amp; Resolve</button>
-            <button type="button" onclick="copyCustomerTrackLink()" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50 text-blue-800 text-[11px] font-semibold">Copy Customer Track Link</button>
-            <button type="button" id="cmpRotateTokBtn" onclick="rotateCustomerTrackLink()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold">Rotate Link</button>
-            <button type="button" id="cmpStockBtn" onclick="deductTicketStock()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-semibold">Deduct Godown Stock</button>
-            <button type="button" id="cmpBooksBtn" onclick="pushTicketToBooks()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold">Push GST Invoice to BooksOS</button>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 pt-1">
-            <label for="cmpClosureOtpInput" class="text-[11px] font-medium text-slate-600">Verify Customer OTP (if set):</label>
-            <input id="cmpClosureOtpInput" type="text" maxlength="6" placeholder="4-digit OTP" class="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] num" />
-            <span id="cmpStockBadge" class="text-[11px] font-semibold text-amber-800"></span>
-            <span id="cmpBooksBadge" class="text-[11px] font-semibold text-emerald-700"></span>
-          </div>
-        </div>
-
-        <!-- Itemized Spare Parts & Labor Estimate -->
-        <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-bold text-slate-900">Itemized Parts &amp; Service Estimate</span>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="shareWhatsAppQuote()" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold">Send Quote on WA</button>
-              <button type="button" onclick="saveComplaintItems()" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">Save Line Items</button>
-            </div>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <select id="cmpPartCatalogSel" onchange="prefillPartRow(this.value)" class="flex-1 min-w-[160px] rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
-              <option value="">Quick-pick from PeopleOS Godown / Catalog...</option>
-            </select>
-            <input id="cmpPartName" type="text" placeholder="Item / Labor description" class="flex-1 min-w-[140px] rounded border border-slate-300 px-2 py-1 text-[11px]" />
-            <input id="cmpPartQty" type="number" step="0.1" min="0.1" value="1" class="w-16 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
-            <input id="cmpPartRate" type="number" step="1" min="0" value="500" class="w-24 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
-            <input id="cmpPartGst" type="number" step="1" min="0" max="28" value="18" class="w-16 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
-            <button type="button" onclick="addComplaintPartRow()" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">+ Add</button>
-          </div>
-          <div id="cmpItemsBody" class="space-y-1 text-xs"></div>
-        </div>
-
-        <!-- Site Photo Evidence (Before / After / Serial Plate) -->
-        <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-bold text-slate-900">Site Photos &amp; Repair Proof</span>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <select id="cmpPhotoTag" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
-                <option value="BEFORE">Before Work</option>
-                <option value="AFTER">After Repair</option>
-                <option value="SERIAL_PLATE">Serial Plate</option>
-                <option value="CHALLAN">Courier / Challan</option>
-                <option value="OTHER">Other</option>
-              </select>
-              <label class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold cursor-pointer">
-                + Upload / Camera
-                <input id="cmpPhotoInput" type="file" accept="image/*" capture="environment" onchange="uploadTicketPhoto(event)" class="visually-hidden" />
-              </label>
-            </div>
-          </div>
-          <div id="cmpAttachmentsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
-        </div>
-
-        <!-- Digital Signature Canvas + Merge Duplicate -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="rounded-xl border border-slate-200 p-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-slate-900">Customer Sign-Off Pad</span>
-              <button type="button" onclick="clearSignaturePad()" class="text-[11px] px-2 py-0.5 rounded border border-slate-300 text-slate-700">Clear</button>
-            </div>
-            <canvas id="cmpSigCanvas" width="320" height="112" class="sig-pad-canvas"></canvas>
-            <div id="cmpSigSavedNote" class="text-[10px] text-slate-500">Sign directly with mouse or finger before Save / Complete.</div>
-          </div>
-          <div class="rounded-xl border border-slate-200 p-3 space-y-2 flex flex-col justify-between">
-            <div class="space-y-1.5">
-              <div class="text-xs font-bold text-slate-900">Merge Duplicate Ticket</div>
-              <p class="text-[11px] text-slate-500">Close this ticket as CANCELED and link it into an existing master ticket number.</p>
-              <div class="flex gap-1.5">
-                <input id="cmpMergeTargetId" type="text" placeholder="Target TKT-1001" class="flex-1 rounded border border-slate-300 px-2 py-1 text-xs num" />
-                <button type="button" onclick="mergeCurrentComplaint()" class="px-2.5 py-1 rounded bg-slate-800 text-white text-xs font-semibold">Merge</button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="cmpVendor" class="block text-xs font-medium text-slate-700 mb-1">Vendor / Courier / Ref</label>
+                  <input id="cmpVendor" type="text" placeholder="OEM Hub / AnyDesk / Challan" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label for="cmpNotes" class="block text-xs font-medium text-slate-700 mb-1">Technician / Resolution Notes</label>
+                  <input id="cmpNotes" type="text" placeholder="Parts needed, quotation status, or closure remarks" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+                </div>
               </div>
             </div>
-            <div id="cmpCsatPreview" class="text-[11px] text-slate-600 pt-1 border-t border-slate-100"></div>
           </div>
-        </div>
+
+          <!-- TAB 2: PARTS, GST & COLLECTION -->
+          <div id="cmpPanel-billing" role="tabpanel" aria-labelledby="cmpTabBtn-billing" hidden="until-found" class="cmp-tabpanel">
+            <div class="cmp-tab-body space-y-4">
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label for="cmpQuoteAmt" class="block text-xs font-medium text-slate-700 mb-1">Quotation / Bill (₹)</label>
+                  <input id="cmpQuoteAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num font-bold" />
+                </div>
+                <div>
+                  <label for="cmpCustGstin" class="block text-xs font-medium text-slate-700 mb-1">Customer GSTIN</label>
+                  <input id="cmpCustGstin" type="text" maxlength="15" placeholder="24AABCU9603R1ZM" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num uppercase" />
+                </div>
+                <div>
+                  <label for="cmpCustState" class="block text-xs font-medium text-slate-700 mb-1">Place of Supply State</label>
+                  <input id="cmpCustState" type="text" maxlength="2" value="24" placeholder="24" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs num" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 p-3">
+                <div>
+                  <label for="cmpPayStatus" class="block text-xs font-medium text-slate-700 mb-1">Payment Status</label>
+                  <select id="cmpPayStatus" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-semibold">
+                    <option value="UNPAID">UNPAID</option>
+                    <option value="PARTIAL">PARTIAL</option>
+                    <option value="PAID">PAID</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="cmpPayMode" class="block text-xs font-medium text-slate-700 mb-1">Collection Mode</label>
+                  <select id="cmpPayMode" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                    <option value="">None</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">CASH</option>
+                    <option value="NEFT">NEFT</option>
+                    <option value="CARD">CARD</option>
+                    <option value="CHEQUE">CHEQUE</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="cmpPaidAmt" class="block text-xs font-medium text-slate-700 mb-1">Collected (₹)</label>
+                  <input id="cmpPaidAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+                </div>
+                <div>
+                  <label for="cmpPayRef" class="block text-xs font-medium text-slate-700 mb-1">UTR / Receipt Ref</label>
+                  <input id="cmpPayRef" type="text" placeholder="UTR / Cash #" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+                </div>
+              </div>
+
+              <div id="cmpEditBillingBox" hidden class="space-y-4">
+                <!-- Itemized Spare Parts & Labor Estimate -->
+                <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-900">Itemized Parts &amp; Service Estimate</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <button type="button" onclick="openPricebookModal(this)" class="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold">Manage Pricebook</button>
+                      <button type="button" onclick="shareWhatsAppQuote()" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold">Send Quote on WA</button>
+                      <button type="button" onclick="saveComplaintItems()" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">Save Line Items</button>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <select id="cmpPartCatalogSel" onchange="prefillPartRow(this.value)" class="flex-1 min-w-[160px] rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
+                      <option value="">Quick-pick from Pricebook / PeopleOS Godown...</option>
+                    </select>
+                    <input id="cmpPartName" type="text" placeholder="Item / Labor description" class="flex-1 min-w-[140px] rounded border border-slate-300 px-2 py-1 text-[11px]" />
+                    <input id="cmpPartQty" type="number" step="0.1" min="0.1" value="1" class="w-16 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
+                    <input id="cmpPartRate" type="number" step="1" min="0" value="500" class="w-24 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
+                    <input id="cmpPartGst" type="number" step="1" min="0" max="28" value="18" class="w-16 rounded border border-slate-300 px-2 py-1 text-[11px] num" />
+                    <button type="button" onclick="addComplaintPartRow()" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">+ Add</button>
+                  </div>
+                  <div id="cmpItemsBody" class="space-y-1 text-xs"></div>
+                </div>
+
+                <!-- Godown Stock & BooksOS GST Invoice + Receipt -->
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div class="space-y-0.5 text-xs">
+                    <div class="font-bold text-slate-900">Inventory &amp; Algorise BooksOS Ledger Sync</div>
+                    <div class="flex flex-wrap gap-2 text-[11px]">
+                      <span id="cmpStockBadge" class="font-semibold text-amber-800"></span>
+                      <span id="cmpBooksBadge" class="font-semibold text-emerald-700"></span>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" id="cmpStockBtn" onclick="deductTicketStock()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-semibold">Deduct Godown Stock</button>
+                    <button type="button" id="cmpBooksBtn" onclick="pushTicketToBooks()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold">Post Invoice (+ Auto Receipt) to BooksOS</button>
+                  </div>
+                </div>
+              </div>
+              <div id="cmpNewBillingHint" class="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-900">
+                Save the ticket first to attach itemized Pricebook spare parts, deduct Godown stock, or push GST invoice to BooksOS.
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: PHOTOS, FIELD CHECK-IN & SIGN-OFF -->
+          <div id="cmpPanel-proof" role="tabpanel" aria-labelledby="cmpTabBtn-proof" hidden="until-found" class="cmp-tabpanel">
+            <div class="cmp-tab-body space-y-4">
+              <div id="cmpEditProofBox" hidden class="space-y-4">
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-900">Technician GPS Execution &amp; Closure OTP</span>
+                    <span id="cmpOtpBadge" class="num text-[11px] font-semibold text-slate-700"></span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="triggerTicketVisitEvent('CHECK_IN')" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-[11px] font-semibold">GPS Check-In</button>
+                    <button type="button" onclick="generateTicketOtp()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Generate Closure OTP</button>
+                    <label for="cmpClosureOtpInput" class="text-[11px] font-medium text-slate-600 ml-auto">OTP:</label>
+                    <input id="cmpClosureOtpInput" type="text" maxlength="6" placeholder="4-digit" class="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] num" />
+                    <button type="button" onclick="triggerTicketVisitEvent('COMPLETE')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Complete &amp; Resolve</button>
+                  </div>
+                </div>
+
+                <!-- Site Photo Evidence (Before / After / Serial Plate) -->
+                <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-900">Site Photos &amp; Repair Proof</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <select id="cmpPhotoTag" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
+                        <option value="BEFORE">Before Work</option>
+                        <option value="AFTER">After Repair</option>
+                        <option value="SERIAL_PLATE">Serial Plate</option>
+                        <option value="CHALLAN">Courier / Challan</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                      <label class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold cursor-pointer">
+                        + Upload / Camera
+                        <input id="cmpPhotoInput" type="file" accept="image/*" capture="environment" onchange="uploadTicketPhoto(event)" class="visually-hidden" />
+                      </label>
+                    </div>
+                  </div>
+                  <div id="cmpAttachmentsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+                </div>
+              </div>
+
+              <!-- Digital Signature Canvas -->
+              <div class="rounded-xl border border-slate-200 p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-slate-900">Customer Sign-Off Pad</span>
+                  <button type="button" onclick="clearSignaturePad()" class="text-[11px] px-2 py-0.5 rounded border border-slate-300 text-slate-700">Clear</button>
+                </div>
+                <canvas id="cmpSigCanvas" width="320" height="112" class="sig-pad-canvas"></canvas>
+                <div id="cmpSigSavedNote" class="text-[10px] text-slate-500">Sign directly with mouse or finger before Save / Complete.</div>
+                <div id="cmpCsatPreview" class="text-[11px] text-slate-600 pt-1 border-t border-slate-100"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: TIMELINE, NOTIFICATION TEMPLATES & MERGE -->
+          <div id="cmpPanel-comms" role="tabpanel" aria-labelledby="cmpTabBtn-comms" hidden="until-found" class="cmp-tabpanel">
+            <div class="cmp-tab-body space-y-4">
+              <div id="cmpEditCommsBox" hidden class="space-y-4">
+                <div class="rounded-xl bg-blue-50/60 border border-blue-200 p-3 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-900">Customer Tracking Portal &amp; Alert Templates</span>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button type="button" onclick="copyCustomerTrackLink()" class="px-2.5 py-1 rounded border border-blue-300 bg-white text-blue-800 text-[11px] font-semibold">Copy Track Link</button>
+                      <button type="button" id="cmpRotateTokBtn" onclick="rotateCustomerTrackLink()" class="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold">Rotate Token</button>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <select id="cmpNotifTemplateSel" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+                      <option value="TICKET_LOGGED">Ticket Logged + Track Link</option>
+                      <option value="TECH_ASSIGNED">Engineer Assigned + ETA</option>
+                      <option value="QUOTE_READY">Quote Ready for Approval</option>
+                      <option value="CLOSURE_OTP">Share Closure OTP</option>
+                      <option value="PAYMENT_RECEIPT">Payment Receipt Confirmation</option>
+                    </select>
+                    <input id="cmpNotifCustomNote" type="text" placeholder="Optional custom remark..." class="flex-1 min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                    <button type="button" onclick="dispatchTicketAlert(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Send Alert / WA</button>
+                    <button type="button" onclick="dispatchTicketAlert(false)" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Log Alert</button>
+                  </div>
+                  <div id="cmpNotifLogList" class="space-y-1 text-[11px] text-slate-700 max-h-28 overflow-y-auto"></div>
+                </div>
+
+                <div class="rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-slate-900">Merge Duplicate Ticket</div>
+                    <div class="text-[11px] text-slate-500">Close as CANCELED and link to master ticket #.</div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <input id="cmpMergeTargetId" type="text" placeholder="Target TKT-1001" class="w-36 rounded border border-slate-300 px-2 py-1 text-xs num" />
+                    <button type="button" onclick="mergeCurrentComplaint()" class="px-2.5 py-1 rounded bg-slate-800 text-white text-xs font-semibold">Merge</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- History Timeline -->
+              <div id="cmpHistoryWrap" hidden class="space-y-2">
+                <div class="text-xs font-bold text-slate-800">Complete Audit &amp; Status History</div>
+                <div id="cmpHistoryList" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="cmpEditToolsWrap" hidden></div>
+          <div id="cmpFormError" hidden class="mx-5 mb-2 rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
+        </form>
       </div>
 
-      <!-- History Timeline (shown when editing) -->
-      <div id="cmpHistoryWrap" hidden class="border-t border-slate-200 pt-3 space-y-2">
-        <div class="text-xs font-bold text-slate-800">Audit &amp; Status History</div>
-        <div id="cmpHistoryList" class="space-y-1.5 max-h-40 overflow-y-auto text-xs"></div>
+      <!-- Sticky Bottom Action Bar -->
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="cmpPrintBtn" hidden onclick="printCurrentJobSheet('SLIP')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold">
+            Print Job Slip
+          </button>
+          <button type="button" id="cmpPrintInvBtn" hidden onclick="printCurrentJobSheet('TAX_INVOICE')" class="px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold">
+            GST Tax Invoice
+          </button>
+          <a id="cmpNavLink" hidden target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps" class="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold">
+            Navigate Map
+          </a>
+          <button type="button" id="cmpArchiveBtn" hidden onclick="archiveCurrentComplaint()" class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold">
+            Archive
+          </button>
+        </div>
+        <button type="submit" form="complaintForm" id="cmpSaveBtn" class="ml-auto px-5 py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">
+          Save Complaint
+        </button>
       </div>
     </div>
   </dialog>
@@ -1211,6 +1468,22 @@
           <div>
             <label for="prodValIn" class="block text-xs font-medium text-slate-700 mb-1">AMC Contract Value (₹)</label>
             <input id="prodValIn" type="number" min="0" step="100" value="0" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prodPmFreqIn" class="block text-xs font-medium text-slate-700 mb-1">Preventive Maintenance Cycle</label>
+            <select id="prodPmFreqIn" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="NONE">On-Demand Only (No Auto-PM)</option>
+              <option value="MONTHLY">Monthly PM</option>
+              <option value="QUARTERLY">Quarterly PM (3 Months)</option>
+              <option value="SEMI_ANNUAL">Half-Yearly PM (6 Months)</option>
+              <option value="ANNUAL">Annual PM (12 Months)</option>
+            </select>
+          </div>
+          <div>
+            <label for="prodNextPmIn" class="block text-xs font-medium text-slate-700 mb-1">Next PM Due Date</label>
+            <input id="prodNextPmIn" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
         </div>
         <div>
@@ -1317,7 +1590,29 @@
             <label for="wsSetAddr" class="block text-[11px] font-medium text-slate-600 mb-1">Office Address</label>
             <input id="wsSetAddr" type="text" placeholder="Ring Road Textile Market, Surat" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
           </div>
-          <button type="submit" class="w-full py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Save Company Branding</button>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label for="wsSetStartHr" class="block text-[11px] font-medium text-slate-600 mb-1">SLA Start (Hr)</label>
+              <input id="wsSetStartHr" type="number" min="0" max="23" value="9" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="wsSetEndHr" class="block text-[11px] font-medium text-slate-600 mb-1">SLA End (Hr)</label>
+              <input id="wsSetEndHr" type="number" min="1" max="24" value="19" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="wsSetInvPrefix" class="block text-[11px] font-medium text-slate-600 mb-1">Invoice Prefix</label>
+              <input id="wsSetInvPrefix" type="text" maxlength="10" value="CRM" class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs num uppercase" />
+            </div>
+            <label class="flex items-end gap-1.5 text-[11px] text-slate-700 pb-1.5">
+              <input id="wsSetNotifyTg" type="checkbox" class="rounded border-slate-300" />
+              <span>Telegram Bot Alert</span>
+            </label>
+          </div>
+          <div>
+            <label for="wsSetInvTerms" class="block text-[11px] font-medium text-slate-600 mb-1">GST Tax Invoice Footer Terms</label>
+            <input id="wsSetInvTerms" type="text" placeholder="1. Subject to local jurisdiction. 2. Spare parts carry OEM warranty." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+          </div>
+          <button type="submit" class="w-full py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Save Company Branding &amp; SLA Settings</button>
         </form>
       </div>
 
@@ -1480,6 +1775,119 @@
         <div id="csvImportErr" hidden class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 font-medium"></div>
         <button type="submit" id="csvImportBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Import Complaints Now</button>
       </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: CUSTOMER 360 MASTER PROFILE & TIMELINE -->
+  <dialog id="customerModal" closedby="any" class="exec-dialog exec-dialog-wide" aria-labelledby="custModalTitle">
+    <div class="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="custModalTitle" class="text-base font-bold text-slate-900">Customer 360&deg; Account Profile</h3>
+          <p id="custModalSub" class="text-xs text-slate-500">Edit master billing/GST details, inspect owned AMCs, and track full ticket ledger.</p>
+        </div>
+        <button type="button" onclick="closeDialog('customerModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+
+      <div id="cust360Kpis" hidden class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5"><div class="text-[10px] text-slate-500 font-semibold">TOTAL BILLED</div><div id="cust360Billed" class="text-sm font-bold text-slate-900 num">—</div></div>
+        <div class="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5"><div class="text-[10px] text-emerald-700 font-semibold">PAID</div><div id="cust360Paid" class="text-sm font-bold text-emerald-800 num">—</div></div>
+        <div class="rounded-lg bg-rose-50 border border-rose-200 p-2.5"><div class="text-[10px] text-rose-700 font-semibold">UNPAID BALANCE</div><div id="cust360Due" class="text-sm font-bold text-rose-800 num">—</div></div>
+        <div class="rounded-lg bg-blue-50 border border-blue-200 p-2.5"><div class="text-[10px] text-blue-700 font-semibold">ASSETS / TICKETS</div><div id="cust360Count" class="text-sm font-bold text-blue-900 num">—</div></div>
+      </div>
+
+      <form id="customerMasterForm" onsubmit="submitCustomerMaster(event)" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+        <input type="hidden" id="custMasterKey" value="" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label for="custMasterName" class="block text-[11px] font-medium text-slate-700 mb-1">Business / Customer Name *</label>
+            <input id="custMasterName" type="text" required class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label for="custMasterPhone" class="block text-[11px] font-medium text-slate-700 mb-1">Phone / WhatsApp</label>
+            <input id="custMasterPhone" type="tel" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+          </div>
+          <div>
+            <label for="custMasterEmail" class="block text-[11px] font-medium text-slate-700 mb-1">Email</label>
+            <input id="custMasterEmail" type="email" placeholder="accounts@client.in" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div class="sm:col-span-2">
+            <label for="custMasterAddr" class="block text-[11px] font-medium text-slate-700 mb-1">Site Address</label>
+            <input id="custMasterAddr" type="text" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label for="custMasterCity" class="block text-[11px] font-medium text-slate-700 mb-1">City</label>
+            <input id="custMasterCity" type="text" value="Surat" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <div class="col-span-2">
+              <label for="custMasterGstin" class="block text-[11px] font-medium text-slate-700 mb-1">GSTIN</label>
+              <input id="custMasterGstin" type="text" maxlength="15" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs num uppercase" />
+            </div>
+            <div>
+              <label for="custMasterState" class="block text-[11px] font-medium text-slate-700 mb-1">State</label>
+              <input id="custMasterState" type="text" maxlength="2" value="24" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs num" />
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="custMasterNotes" type="text" placeholder="Contract notes, credit limit, or site access instructions..." class="flex-1 min-w-[200px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-xs font-bold">Save Customer Profile</button>
+          <button type="button" id="cust360LogTktBtn" hidden onclick="logTicketFromCustomer360()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">+ Log Ticket</button>
+        </div>
+      </form>
+
+      <div id="cust360Lists" hidden class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-slate-900">Owned AMC &amp; Warranty Equipment</h4>
+          <div id="cust360AssetsBody" class="space-y-1.5 text-xs max-h-48 overflow-y-auto"></div>
+        </div>
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-slate-900">Ticket &amp; Service Timeline</h4>
+          <div id="cust360TicketsBody" class="space-y-1.5 text-xs max-h-48 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: SERVICE PRICEBOOK & TARIFF CATALOG -->
+  <dialog id="pricebookModal" closedby="any" class="exec-dialog exec-dialog-wide" aria-labelledby="pbModalTitle">
+    <div class="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="pbModalTitle" class="text-base font-bold text-slate-900">Service Pricebook &amp; Spare Parts Tariff</h3>
+          <p class="text-xs text-slate-500">Standardized spares, labor charges, HSN/SAC codes, and GST% available directly inside every ticket quote.</p>
+        </div>
+        <button type="button" onclick="closeDialog('pricebookModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+      <form onsubmit="submitPricebookItem(event)" class="grid grid-cols-2 sm:grid-cols-7 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <input id="pbSkuIn" type="text" required placeholder="SKU *" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num uppercase" />
+        <input id="pbNameIn" type="text" required placeholder="Part / Service Name *" class="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+        <select id="pbTypeIn" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs">
+          <option value="PART">Spare Part</option>
+          <option value="SERVICE">Service Tariff</option>
+        </select>
+        <input id="pbRateIn" type="number" min="0" step="1" required placeholder="Rate ₹ *" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs num" />
+        <input id="pbGstIn" type="number" min="0" max="28" value="18" placeholder="GST%" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs num" />
+        <button type="submit" class="rounded-lg bg-[#0B5ED7] text-white text-xs font-bold px-3 py-1.5">+ Save</button>
+      </form>
+      <div class="table-wrap max-h-72">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th scope="col">SKU &amp; Type</th>
+              <th scope="col">Description</th>
+              <th scope="col">HSN/SAC</th>
+              <th scope="col" class="text-right">Rate (₹)</th>
+              <th scope="col" class="text-right">GST%</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody id="pricebookTableBody"></tbody>
+        </table>
+      </div>
     </div>
   </dialog>
 
@@ -1742,9 +2150,13 @@
       }
     }
 
+    let _selectedComplaints = new Set();
+    let _coverageTimer = null;
+    let _dispatchBoardData = null;
+
     function switchCrmView(view) {
       _activeView = view;
-      ["home", "complaints", "customers", "gps", "pipeline"].forEach((v) => {
+      ["home", "complaints", "dispatch", "customers", "gps", "pipeline"].forEach((v) => {
         const panel = document.getElementById(`viewPanel-${v}`);
         const tab = document.getElementById(`crmTab-${v}`);
         const active = v === view;
@@ -1752,8 +2164,8 @@
         if (tab) {
           tab.setAttribute("aria-selected", String(active));
           tab.className = active
-            ? "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap"
-            : "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap";
+            ? "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white whitespace-nowrap shrink-0"
+            : "px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0";
         }
       });
       if (view === "gps") {
@@ -1762,6 +2174,9 @@
           loadRepTaDaSummary();
           if (_map) _map.invalidateSize();
         }, 100);
+      }
+      if (view === "dispatch") {
+        loadDispatchBoard();
       }
       if (view === "customers") {
         loadUnifiedCustomers();
@@ -1830,8 +2245,28 @@
       const isTech = isTechnicianSession();
       const pipeTab = document.getElementById("crmTab-pipeline");
       const custTab = document.getElementById("crmTab-customers");
+      const dispTab = document.getElementById("crmTab-dispatch");
       if (pipeTab) pipeTab.hidden = isTech;
       if (custTab) custTab.hidden = isTech;
+      if (dispTab) dispTab.hidden = false;
+
+      const k = _overview.kpis || {};
+      const dueEl = document.getElementById("homePulseDue");
+      if (dueEl) dueEl.textContent = AlgoriseShell.fmtINR(k.receivables_due_inr || 0);
+      const paidEl = document.getElementById("homePulsePaid");
+      if (paidEl) paidEl.textContent = AlgoriseShell.fmtINR(k.collected_total_inr || 0);
+      const unEl = document.getElementById("homePulseUnassigned");
+      if (unEl) unEl.textContent = String(k.unassigned_open_count ?? 0);
+      const pmEl = document.getElementById("homePulsePmDue");
+      if (pmEl) pmEl.textContent = String(k.pm_due_count ?? 0);
+      const csatEl = document.getElementById("homePulseCsat");
+      if (csatEl) csatEl.textContent = Number(k.csat_avg || 0) > 0 ? `${k.csat_avg} / 5 ★` : "Pending CSAT";
+
+      const pmBtn = document.getElementById("btnGenerateDuePm");
+      if (pmBtn) {
+        const pmCnt = Number(k.pm_due_count || 0);
+        pmBtn.textContent = pmCnt > 0 ? `Generate Due PM Visits (${pmCnt} Due)` : "Generate Due PM Visits";
+      }
 
       const onbCard = document.getElementById("liveOnboardingCard");
       if (onbCard) {
@@ -1840,9 +2275,46 @@
       }
     }
 
+    function onHomeSearchInput(val) {
+      const box = document.getElementById("homeSearchQuickHits");
+      if (!box) return;
+      const q = (val || "").trim().toLowerCase();
+      if (q.length < 2) {
+        box.hidden = true;
+        box.innerHTML = "";
+        return;
+      }
+      const hits = (_overview.complaints || []).filter((c) => {
+        const hay = [c.ticket_no, c.customer_name, c.customer_phone, c.product_name, c.serial_no, c.city].join(" ").toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 6);
+      if (!hits.length) {
+        box.hidden = false;
+        box.innerHTML = `<span class="text-[11px] text-slate-500">No direct ticket matches for "${AlgoriseShell.esc(val)}" — press Find to search all columns.</span>`;
+        return;
+      }
+      box.hidden = false;
+      box.innerHTML = hits.map((c) => `
+        <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(c.complaint_id)}', this)"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-[11px] font-semibold text-slate-800">
+          <span class="num text-blue-700">${AlgoriseShell.esc(c.ticket_no)}</span>
+          <span>${AlgoriseShell.esc(c.customer_name)}</span>
+          <span class="text-slate-500">(${AlgoriseShell.esc(c.product_name.slice(0, 18))})</span>
+        </button>`).join("");
+    }
+
+    function jumpToSearchResults() {
+      const q = (document.getElementById("homeGlobalSearch").value || "").trim();
+      _selectedStatus = "ALL_COMPLAINS";
+      const s = document.getElementById("cmpSearchInput");
+      if (s) s.value = q;
+      switchCrmView("complaints");
+    }
+
     function renderTiles() {
       const counts = _overview.complaint_counts || {};
       const allCount = counts.ALL_COMPLAINS ?? (_overview.complaints || []).length;
+      const amcTotal = (_overview.service_products || []).length;
       document.getElementById("tabCountAll").textContent = String(allCount);
 
       const grid = document.getElementById("statusTileGrid");
@@ -1850,6 +2322,9 @@
         const cnt = tile.key === "ALL_COMPLAINS" ? allCount : (counts[tile.key] ?? 0);
         const activeCls = _selectedStatus === tile.key ? "is-active" : "";
         const inkCls = tile.darkInk ? "status-tile-darkink" : "";
+        const subHint = tile.key === "SERVICE_PRODUCT" && amcTotal > 0
+          ? `<span class="block text-[10px] font-medium opacity-85 mt-0.5">${amcTotal} AMCs Registered</span>`
+          : "";
         return `
           <article class="status-tile ${activeCls} ${inkCls}" style="background:${tile.bg};color:${tile.fg};">
             <button type="button" onclick="openStatusTile('${tile.key}')"
@@ -1858,7 +2333,7 @@
               <div class="status-tile-body">
                 <span class="status-tile-icon">${svgIcon(tile.icon, 26)}</span>
                 <div class="status-tile-count">${cnt}</div>
-                <div class="status-tile-label">${AlgoriseShell.esc(tile.label)}</div>
+                <div class="status-tile-label">${AlgoriseShell.esc(tile.label)}${subHint}</div>
               </div>
               <div class="status-tile-footer">
                 <span>More info</span>
@@ -2022,6 +2497,15 @@
       const repOptions = `<option value="">Unassigned</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
       document.getElementById("cmpRep").innerHTML = repOptions;
 
+      const bulkRep = document.getElementById("bulkRepSel");
+      if (bulkRep) {
+        bulkRep.innerHTML = `<option value="">Keep Engineer</option><option value="__UNASSIGN__">Unassign</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">Assign: ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+      }
+      const bulkSt = document.getElementById("bulkStatusSel");
+      if (bulkSt) {
+        bulkSt.innerHTML = `<option value="">Keep Status</option>` + STATUS_OPTIONS.map((t) => `<option value="${t.key}">Move: ${AlgoriseShell.esc(t.label)}</option>`).join("");
+      }
+
       const reqRepOpts = reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.rep_code)} — ${AlgoriseShell.esc(r.full_name)}</option>`).join("");
       document.getElementById("pingRepCode").innerHTML = reqRepOpts;
       document.getElementById("leadRepIn").innerHTML = reqRepOpts;
@@ -2044,6 +2528,75 @@
       });
     }
 
+    function billingCoverageBadge(bType) {
+      const b = String(bType || "PAID_REPAIR").toUpperCase();
+      if (b === "ACTIVE_AMC") return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Active AMC</span>`;
+      if (b === "IN_WARRANTY") return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">Warranty</span>`;
+      if (b === "GOODWILL") return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">Goodwill</span>`;
+      return "";
+    }
+
+    function updateBulkBarUi() {
+      const bar = document.getElementById("cmpBulkBar");
+      const cnt = document.getElementById("cmpBulkCount");
+      if (!bar || !cnt) return;
+      const n = _selectedComplaints.size;
+      bar.hidden = n === 0 || isTechnicianSession();
+      cnt.textContent = String(n);
+    }
+
+    function toggleComplaintSelect(cid, checked) {
+      if (checked) _selectedComplaints.add(cid);
+      else _selectedComplaints.delete(cid);
+      updateBulkBarUi();
+    }
+
+    function toggleAllVisibleComplaints(checked) {
+      const list = sortComplaintsUrgency(getFilteredComplaints());
+      list.forEach((c) => {
+        if (checked) _selectedComplaints.add(c.complaint_id);
+        else _selectedComplaints.delete(c.complaint_id);
+      });
+      renderComplaintsTable();
+      updateBulkBarUi();
+    }
+
+    function clearBulkSelection() {
+      _selectedComplaints.clear();
+      const allCb = document.getElementById("cmpSelectAllCb");
+      if (allCb) allCb.checked = false;
+      updateBulkBarUi();
+      renderComplaintsTable();
+    }
+
+    async function applyBulkTicketAction() {
+      const ids = Array.from(_selectedComplaints);
+      if (!ids.length) return;
+      const repVal = document.getElementById("bulkRepSel").value;
+      const stVal = document.getElementById("bulkStatusSel").value;
+      const slotVal = document.getElementById("bulkSlotStart").value;
+      const payload = {
+        workspace_id: wsId(),
+        complaint_ids: ids,
+        actor_name: _session.operatorName || "Desk Operator",
+      };
+      if (repVal === "__UNASSIGN__") payload.assigned_rep_code = "";
+      else if (repVal) payload.assigned_rep_code = repVal;
+      if (stVal) payload.status = stVal;
+      if (slotVal) payload.scheduled_start_at = slotVal.slice(0, 16);
+      try {
+        const res = await crmFetch("/field/complaints/bulk-action", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast(`Bulk updated ${res.updated_count} ticket(s)`, "ok");
+        clearBulkSelection();
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
     function renderComplaintsTable() {
       const statusF = document.getElementById("cmpStatusFilter").value || _selectedStatus || "ALL_COMPLAINS";
       const lbl = (TILE_BY_KEY[statusF] && TILE_BY_KEY[statusF].label) || "All Complains";
@@ -2052,7 +2605,8 @@
       const list = sortComplaintsUrgency(getFilteredComplaints());
       const tbody = document.getElementById("complaintsTableBody");
       if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-xs text-slate-500">No matching complaints in <strong>${AlgoriseShell.esc(lbl)}</strong>.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-xs text-slate-500">No matching complaints in <strong>${AlgoriseShell.esc(lbl)}</strong>.</td></tr>`;
+        updateBulkBarUi();
         return;
       }
 
@@ -2066,14 +2620,17 @@
           : "";
         const statusSelectOpts = STATUS_OPTIONS.map((t) => `<option value="${t.key}" ${t.key === c.status ? "selected" : ""}>${AlgoriseShell.esc(t.label)}</option>`).join("");
         const qNum = Number(c.quotation_amount_inr || 0);
+        const isChecked = _selectedComplaints.has(c.complaint_id);
 
         return `
           <tr>
+            <td><input type="checkbox" aria-label="Select ${AlgoriseShell.esc(c.ticket_no)}" ${isChecked ? "checked" : ""} onchange="toggleComplaintSelect('${AlgoriseShell.esc(c.complaint_id)}', this.checked)" /></td>
             <th scope="row" class="num font-bold text-slate-900">
               <div>${AlgoriseShell.esc(c.ticket_no)}</div>
               <div class="mt-1 flex flex-wrap gap-1">
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${c.priority === "CRITICAL" ? "bg-rose-100 text-rose-800" : c.priority === "HIGH" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}">${AlgoriseShell.esc(c.priority)}</span>
                 ${slaStatusBadge(c)}
+                ${billingCoverageBadge(c.billing_type)}
               </div>
             </th>
             <td data-label="Customer">
@@ -2085,7 +2642,7 @@
               <div class="font-semibold text-slate-900">${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `<span class="num text-[10px] text-slate-500">(${AlgoriseShell.esc(c.serial_no)})</span>` : ""}</div>
               <div class="text-[11px] text-slate-600 mt-0.5">${AlgoriseShell.esc(c.issue_summary)}</div>
               ${c.vendor_or_courier ? `<div class="text-[10px] text-blue-700 mt-0.5 font-medium">Ref: ${AlgoriseShell.esc(c.vendor_or_courier)}</div>` : ""}
-              ${c.books_voucher_no ? `<div class="text-[10px] text-emerald-700 mt-0.5 font-semibold num">Invoice: ${AlgoriseShell.esc(c.books_voucher_no)}</div>` : ""}
+              ${c.books_voucher_no ? `<div class="text-[10px] text-emerald-700 mt-0.5 font-semibold num">Inv: ${AlgoriseShell.esc(c.books_voucher_no)}${c.books_receipt_no ? ` · Rcp: ${AlgoriseShell.esc(c.books_receipt_no)}` : ""}</div>` : ""}
             </td>
             <td data-label="Status">
               <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1.5" style="background:${meta.bg};color:${meta.fg};">${AlgoriseShell.esc(meta.label)}</span>
@@ -2094,10 +2651,10 @@
                 ${statusSelectOpts}
               </select>
             </td>
-            <td data-label="Assigned / Quote">
+            <td data-label="Assigned / Slot / Quote">
               <div class="font-medium text-slate-900">${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")}</div>
               <div class="text-[11px] num text-slate-700 mt-0.5">${qNum > 0 ? AlgoriseShell.fmtINR(qNum) : "No quote"} ${c.items_count ? `<span class="text-[10px] text-slate-500">(${c.items_count} items)</span>` : ""}</div>
-              ${c.scheduled_at ? `<div class="text-[10px] text-slate-500">${AlgoriseShell.esc(c.scheduled_at)}</div>` : ""}
+              ${c.scheduled_start_at ? `<div class="text-[10px] text-blue-700 font-semibold num">${AlgoriseShell.esc(String(c.scheduled_start_at).replace("T", " "))}</div>` : (c.scheduled_at ? `<div class="text-[10px] text-slate-500">${AlgoriseShell.esc(c.scheduled_at)}</div>` : "")}
             </td>
             <td data-label="Actions">
               <div class="flex flex-wrap gap-1.5">
@@ -2109,6 +2666,7 @@
             </td>
           </tr>`;
       }).join("");
+      updateBulkBarUi();
     }
 
     function renderServiceProducts() {
@@ -2118,18 +2676,27 @@
         tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-slate-500">No registered service products yet.</td></tr>`;
         return;
       }
+      const todayIso = new Date().toISOString().slice(0, 10);
       tbody.innerHTML = list.map((p) => {
         const dleft = typeof p.days_to_expiry === "number" ? p.days_to_expiry : null;
         const expBadge = dleft !== null && dleft <= 30
           ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${dleft < 0 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}">${dleft < 0 ? "Expired" : `${dleft}d left`}</span>`
           : "";
+        const pmFreq = String(p.pm_frequency || "NONE").toUpperCase();
+        const pmDue = p.amc_status === "ACTIVE_AMC" && pmFreq !== "NONE" && p.next_pm_date && String(p.next_pm_date).slice(0, 10) <= todayIso;
         return `
         <tr>
           <th scope="row" class="font-bold text-slate-900">${AlgoriseShell.esc(p.product_name)} <span class="block text-[11px] font-normal text-slate-500">${AlgoriseShell.esc(p.brand_model)}</span></th>
           <td data-label="Serial No" class="num font-semibold text-slate-800">${AlgoriseShell.esc(p.serial_no)}</td>
           <td data-label="Customer">${AlgoriseShell.esc(p.customer_name)} <span class="block text-[11px] num text-slate-500">${AlgoriseShell.esc(p.customer_phone)}</span></td>
-          <td data-label="Coverage"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.amc_status === "ACTIVE_AMC" || p.amc_status === "IN_WARRANTY" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">${AlgoriseShell.esc(p.amc_status)}</span></td>
-          <td data-label="Expiry" class="num text-slate-700">${AlgoriseShell.esc(p.expiry_date || "—")} ${expBadge}</td>
+          <td data-label="Coverage & PM">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.amc_status === "ACTIVE_AMC" || p.amc_status === "IN_WARRANTY" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">${AlgoriseShell.esc(p.amc_status)}</span>
+            ${pmFreq !== "NONE" ? `<div class="text-[10px] text-slate-600 mt-1 font-medium">PM: ${AlgoriseShell.esc(pmFreq)}</div>` : ""}
+          </td>
+          <td data-label="Expiry / Next PM" class="num text-slate-700">
+            <div>Exp: ${AlgoriseShell.esc(p.expiry_date || "—")} ${expBadge}</div>
+            ${p.next_pm_date ? `<div class="text-[10px] ${pmDue ? "text-emerald-700 font-bold" : "text-slate-500"}">PM: ${AlgoriseShell.esc(String(p.next_pm_date).slice(0, 10))}${pmDue ? " (DUE)" : ""}</div>` : ""}
+          </td>
           <td data-label="Actions">
             <div class="flex flex-wrap gap-1">
               <button type="button" onclick="prefillComplaintFromProduct('${AlgoriseShell.esc(p.asset_id)}', this)" class="px-2 py-1 rounded bg-[#0B5ED7] text-white text-[10px] font-semibold">+ Ticket</button>
@@ -2148,9 +2715,14 @@
       if (!p) return;
       document.getElementById("cmpCustName").value = p.customer_name || "";
       document.getElementById("cmpCustPhone").value = p.customer_phone || "";
+      document.getElementById("cmpCustAddr").value = p.site_address || "";
       document.getElementById("cmpProdName").value = p.product_name || "";
       document.getElementById("cmpSerialNo").value = p.serial_no || "";
+      document.getElementById("cmpLinkedAssetId").value = p.asset_id || "";
+      document.getElementById("cmpBillingType").value = p.amc_status === "ACTIVE_AMC" || p.amc_status === "IN_WARRANTY" ? p.amc_status : "PAID_REPAIR";
       document.getElementById("cmpStatus").value = "SERVICE_PRODUCT";
+      updateCoverageHeaderPill();
+      scheduleCoverageLookup();
     }
 
     function initSignaturePad() {
@@ -2538,19 +3110,25 @@
       const box = document.getElementById("cmpScheduleClashWarn");
       if (!box) return;
       const rep = document.getElementById("cmpRep").value;
+      const slot = (document.getElementById("cmpSchedStart").value || "").trim().slice(0, 16);
+      const dur = Number(document.getElementById("cmpSchedDur").value || 60);
       const sched = (document.getElementById("cmpSched").value || "").trim().toLowerCase();
       const editId = document.getElementById("cmpEditId").value;
-      if (!rep || !sched || sched.length < 4) { box.hidden = true; return; }
-      const clash = (_overview.complaints || []).find((c) =>
-        c.complaint_id !== editId &&
-        c.status !== "RESOLVED" &&
-        c.status !== "CANCELED" &&
-        c.assigned_rep_code === rep &&
-        String(c.scheduled_at || "").trim().toLowerCase() === sched
-      );
+      if (!rep || (!slot && (!sched || sched.length < 4))) { box.hidden = true; return; }
+      const clash = (_overview.complaints || []).find((c) => {
+        if (c.complaint_id === editId || c.status === "RESOLVED" || c.status === "CANCELED" || c.assigned_rep_code !== rep) return false;
+        if (slot && c.scheduled_start_at) {
+          const s1 = new Date(slot).getTime();
+          const e1 = s1 + dur * 60000;
+          const s2 = new Date(String(c.scheduled_start_at).slice(0, 16)).getTime();
+          const e2 = s2 + Number(c.scheduled_duration_min || 60) * 60000;
+          return s1 < e2 && s2 < e1;
+        }
+        return sched.length >= 4 && String(c.scheduled_at || "").trim().toLowerCase() === sched;
+      });
       if (clash) {
         box.hidden = false;
-        box.textContent = `Schedule conflict: ${rep} already has ${clash.ticket_no} (${clash.customer_name}) scheduled at "${clash.scheduled_at}".`;
+        box.textContent = `Schedule conflict: ${rep} already has ${clash.ticket_no} (${clash.customer_name}) overlapping this slot.`;
       } else {
         box.hidden = true;
       }
@@ -2606,8 +3184,10 @@
             actor_name: _session.operatorName || "Desk Operator",
           }),
         });
-        document.getElementById("cmpBooksBadge").textContent = `BooksOS Invoice: ${res.voucher_no} (₹${res.gross_total})`;
-        showToast(`Created BooksOS GST Sales Invoice ${res.voucher_no}`, "ok");
+        document.getElementById("cmpBooksBadge").textContent = res.receipt_no
+          ? `BooksOS Invoice: ${res.voucher_no} + Receipt ${res.receipt_no} (₹${res.gross_total})`
+          : `BooksOS Invoice: ${res.voucher_no} (₹${res.gross_total})`;
+        showToast(res.receipt_no ? `Created BooksOS Invoice ${res.voucher_no} & Receipt ${res.receipt_no}` : `Created BooksOS GST Sales Invoice ${res.voucher_no}`, "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
         showToast(err.message, "err");
@@ -2655,24 +3235,155 @@
       }
     }
 
+    const CMP_MODAL_TABS = ["details", "billing", "proof", "comms"];
+
+    function switchCmpModalTab(tabKey) {
+      const targetKey = CMP_MODAL_TABS.includes(tabKey) ? tabKey : "details";
+      CMP_MODAL_TABS.forEach((k) => {
+        const btn = document.getElementById(`cmpTabBtn-${k}`);
+        const panel = document.getElementById(`cmpPanel-${k}`);
+        const sel = k === targetKey;
+        if (btn) {
+          btn.setAttribute("aria-selected", String(sel));
+          btn.tabIndex = sel ? 0 : -1;
+          if (sel) btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        if (panel) {
+          if (sel) {
+            panel.removeAttribute("hidden");
+          } else {
+            panel.setAttribute("hidden", "until-found");
+          }
+        }
+      });
+    }
+
+    function handleCmpTabKeydown(ev) {
+      const idx = CMP_MODAL_TABS.findIndex((k) => document.getElementById(`cmpTabBtn-${k}`) === document.activeElement);
+      if (idx < 0) return;
+      let next = idx;
+      if (ev.key === "ArrowRight") next = (idx + 1) % CMP_MODAL_TABS.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + CMP_MODAL_TABS.length) % CMP_MODAL_TABS.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = CMP_MODAL_TABS.length - 1;
+      else return;
+      ev.preventDefault();
+      const targetKey = CMP_MODAL_TABS[next];
+      switchCmpModalTab(targetKey);
+      const nextBtn = document.getElementById(`cmpTabBtn-${targetKey}`);
+      if (nextBtn) nextBtn.focus();
+    }
+
+    function appendFaultPreset(text) {
+      const el = document.getElementById("cmpIssue");
+      if (!el) return;
+      const cur = (el.value || "").trim();
+      if (!cur) el.value = text;
+      else if (!cur.includes(text)) el.value = `${cur}; ${text}`;
+    }
+
+    function syncSchedHumanFromSlot() {
+      const slot = (document.getElementById("cmpSchedStart").value || "").trim();
+      const lblEl = document.getElementById("cmpSched");
+      if (!slot || !lblEl) return;
+      try {
+        const dt = new Date(slot);
+        if (!Number.isNaN(dt.getTime())) {
+          lblEl.value = dt.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+        }
+      } catch (_) {}
+    }
+
+    function updateCoverageHeaderPill() {
+      const sel = document.getElementById("cmpBillingType");
+      const badge = document.getElementById("cmpCoverageHeaderBadge");
+      if (!sel || !badge) return;
+      const val = sel.value || "PAID_REPAIR";
+      const map = {
+        ACTIVE_AMC: { text: "Active AMC Covered", cls: "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800" },
+        IN_WARRANTY: { text: "In Warranty", cls: "px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800" },
+        GOODWILL: { text: "Goodwill", cls: "px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800" },
+        PAID_REPAIR: { text: "Paid Repair", cls: "px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700" },
+      };
+      const m = map[val] || map.PAID_REPAIR;
+      badge.textContent = m.text;
+      badge.className = m.cls;
+    }
+
+    function scheduleCoverageLookup() {
+      clearTimeout(_coverageTimer);
+      _coverageTimer = setTimeout(async () => {
+        const editId = document.getElementById("cmpEditId").value;
+        const serial = (document.getElementById("cmpSerialNo").value || "").trim();
+        const phone = (document.getElementById("cmpCustPhone").value || "").trim();
+        const prod = (document.getElementById("cmpProdName").value || "").trim();
+        const banner = document.getElementById("cmpCoverageBanner");
+        const txt = document.getElementById("cmpCoverageText");
+        if (!banner || !txt) return;
+        if (serial.length < 3 && phone.replace(/\D/g, "").length < 8) {
+          banner.hidden = true;
+          return;
+        }
+        try {
+          const qs = new URLSearchParams({ workspace_id: wsId(), serial_no: serial, customer_phone: phone, product_name: prod });
+          const res = await crmFetch(`/field/complaints/check-coverage?${qs.toString()}`);
+          if (res.matched && res.asset) {
+            banner.hidden = false;
+            txt.textContent = res.coverage_summary;
+            document.getElementById("cmpLinkedAssetId").value = res.asset.asset_id || "";
+            const applyBtn = document.getElementById("cmpApplyCovBtn");
+            if (applyBtn) {
+              applyBtn.dataset.covType = res.billing_type || "PAID_REPAIR";
+              applyBtn.textContent = document.getElementById("cmpBillingType").value === res.billing_type
+                ? "Auto-Linked"
+                : `Apply ${res.billing_type}`;
+            }
+            if (!editId) {
+              document.getElementById("cmpBillingType").value = res.billing_type || "PAID_REPAIR";
+              updateCoverageHeaderPill();
+            }
+          } else {
+            banner.hidden = true;
+          }
+        } catch (_) {}
+      }, 280);
+    }
+
+    function applyDetectedCoverage() {
+      const btn = document.getElementById("cmpApplyCovBtn");
+      const cov = btn && btn.dataset && btn.dataset.covType;
+      if (!cov) return;
+      document.getElementById("cmpBillingType").value = cov;
+      btn.textContent = "Auto-Linked";
+      updateCoverageHeaderPill();
+    }
+
     async function openComplaintModal(complaintId, triggerEl) {
       initSignaturePad();
       ensurePartsCatalogLoaded();
+      switchCmpModalTab("details");
       const errBox = document.getElementById("cmpFormError");
       errBox.hidden = true;
       document.getElementById("cmpDuplicateBanner").hidden = true;
       const histWrap = document.getElementById("cmpHistoryWrap");
       const toolsWrap = document.getElementById("cmpEditToolsWrap");
+      const editBillingBox = document.getElementById("cmpEditBillingBox");
+      const newBillingHint = document.getElementById("cmpNewBillingHint");
+      const editProofBox = document.getElementById("cmpEditProofBox");
+      const editCommsBox = document.getElementById("cmpEditCommsBox");
       const printBtn = document.getElementById("cmpPrintBtn");
+      const printInvBtn = document.getElementById("cmpPrintInvBtn");
       const navLink = document.getElementById("cmpNavLink");
       const archBtn = document.getElementById("cmpArchiveBtn");
+      const slaHdr = document.getElementById("cmpSlaHeaderBadge");
 
       if (!complaintId) {
         _activeEditItems = [];
         _activeAttachments = [];
         document.getElementById("cmpEditId").value = "";
+        document.getElementById("cmpLinkedAssetId").value = "";
         document.getElementById("cmpModalTitle").textContent = "Log New Service Complaint";
-        document.getElementById("cmpModalSub").textContent = "Assign status across all 14 operational categories & track SLA.";
+        document.getElementById("cmpModalSub").textContent = "Assign status across all 14 operational categories & track business-hours SLA.";
         document.getElementById("complaintForm").reset();
         document.getElementById("cmpCustCity").value = "Surat";
         document.getElementById("cmpCustState").value = "24";
@@ -2682,11 +3393,22 @@
         document.getElementById("cmpPrio").value = "NORMAL";
         document.getElementById("cmpQuoteAmt").value = "0";
         document.getElementById("cmpRootCause").value = "";
+        document.getElementById("cmpBillingType").value = "PAID_REPAIR";
+        document.getElementById("cmpSchedStart").value = "";
+        document.getElementById("cmpSchedDur").value = "60";
+        document.getElementById("cmpCoverageBanner").hidden = true;
         document.getElementById("cmpScheduleClashWarn").hidden = true;
+        if (slaHdr) slaHdr.innerHTML = "";
+        updateCoverageHeaderPill();
         loadSignatureImage("");
         histWrap.hidden = true;
         toolsWrap.hidden = true;
+        if (editBillingBox) editBillingBox.hidden = true;
+        if (newBillingHint) newBillingHint.hidden = false;
+        if (editProofBox) editProofBox.hidden = true;
+        if (editCommsBox) editCommsBox.hidden = true;
         printBtn.hidden = true;
+        if (printInvBtn) printInvBtn.hidden = true;
         navLink.hidden = true;
         archBtn.hidden = true;
         openDialog("complaintModal", triggerEl);
@@ -2697,8 +3419,10 @@
       if (!c) return;
       _activeAttachments = [];
       document.getElementById("cmpEditId").value = c.complaint_id;
+      document.getElementById("cmpLinkedAssetId").value = c.asset_id || "";
       document.getElementById("cmpModalTitle").textContent = `Manage Ticket ${c.ticket_no}`;
       document.getElementById("cmpModalSub").textContent = `Created ${String(c.created_at || "").slice(0, 10)} · Last updated ${String(c.updated_at || "").slice(0, 16).replace("T", " ")}`;
+      if (slaHdr) slaHdr.innerHTML = slaStatusBadge(c);
       document.getElementById("cmpCustName").value = c.customer_name || "";
       document.getElementById("cmpCustPhone").value = c.customer_phone || "";
       document.getElementById("cmpCustAddr").value = c.customer_address || "";
@@ -2711,6 +3435,8 @@
       document.getElementById("cmpPayRef").value = c.payment_ref || "";
       document.getElementById("cmpProdName").value = c.product_name || "";
       document.getElementById("cmpSerialNo").value = c.serial_no || "";
+      document.getElementById("cmpBillingType").value = c.billing_type || "PAID_REPAIR";
+      updateCoverageHeaderPill();
       document.getElementById("cmpRootCause").value = c.root_cause || "";
       document.getElementById("cmpIssue").value = c.issue_summary || "";
       document.getElementById("cmpStatus").value = c.status || "PENDING";
@@ -2718,6 +3444,8 @@
       document.getElementById("cmpRep").value = c.assigned_rep_code || "";
       document.getElementById("cmpQuoteAmt").value = Number(c.quotation_amount_inr || 0);
       document.getElementById("cmpVendor").value = c.vendor_or_courier || "";
+      document.getElementById("cmpSchedStart").value = c.scheduled_start_at ? String(c.scheduled_start_at).slice(0, 16) : "";
+      document.getElementById("cmpSchedDur").value = String(c.scheduled_duration_min || 60);
       document.getElementById("cmpSched").value = c.scheduled_at || "";
       document.getElementById("cmpNotes").value = c.resolution_notes || "";
       document.getElementById("cmpClosureOtpInput").value = "";
@@ -2725,7 +3453,9 @@
       document.getElementById("cmpOtpBadge").textContent = c.closure_otp ? `Closure OTP active: ${c.closure_otp}` : "";
       document.getElementById("cmpStockBadge").textContent = Number(c.stock_deducted || 0) === 1 ? "Godown Stock Synced" : "";
       document.getElementById("cmpStockBtn").disabled = Number(c.stock_deducted || 0) === 1;
-      document.getElementById("cmpBooksBadge").textContent = c.books_voucher_no ? `BooksOS Invoice: ${c.books_voucher_no}` : "";
+      document.getElementById("cmpBooksBadge").textContent = c.books_voucher_no
+        ? (c.books_receipt_no ? `BooksOS: ${c.books_voucher_no} + Rcp ${c.books_receipt_no}` : `BooksOS Invoice: ${c.books_voucher_no}`)
+        : "";
       document.getElementById("cmpBooksBtn").disabled = Boolean(c.books_voucher_id) || isTechnicianSession();
       document.getElementById("cmpBooksBtn").hidden = isTechnicianSession();
       document.getElementById("cmpRotateTokBtn").hidden = isTechnicianSession();
@@ -2737,13 +3467,20 @@
       if (mapUrl) { navLink.href = mapUrl; navLink.hidden = false; } else { navLink.hidden = true; }
       loadSignatureImage(c.signature_data || "");
       checkRepScheduleConflict();
+      scheduleCoverageLookup();
       printBtn.hidden = false;
+      if (printInvBtn) printInvBtn.hidden = false;
       archBtn.hidden = isTechnicianSession();
       toolsWrap.hidden = false;
+      if (editBillingBox) editBillingBox.hidden = false;
+      if (newBillingHint) newBillingHint.hidden = true;
+      if (editProofBox) editProofBox.hidden = false;
+      if (editCommsBox) editCommsBox.hidden = false;
       histWrap.hidden = false;
       const hList = document.getElementById("cmpHistoryList");
       hList.innerHTML = `<div class="text-slate-500">Loading history, photos &amp; line items...</div>`;
       openDialog("complaintModal", triggerEl);
+      loadTicketNotificationLogs(c.complaint_id);
 
       try {
         const res = await crmFetch(`/field/complaints/${encodeURIComponent(c.complaint_id)}?workspace_id=${encodeURIComponent(wsId())}`);
@@ -2771,13 +3508,27 @@
       }
     }
 
-    function printCurrentJobSheet() {
+    function printCurrentJobSheet(mode) {
       const editId = document.getElementById("cmpEditId").value;
       const c = (_overview.complaints || []).find((x) => x.complaint_id === editId);
       if (!c) return;
       const ws = _overview.workspace || {};
       const area = document.getElementById("printJobSheetArea");
       const meta = TILE_BY_KEY[c.status] || { label: c.status };
+      const isTaxInvoice = mode === "TAX_INVOICE";
+      const invPrefix = ws.invoice_prefix || "CRM";
+      const docTitle = isTaxInvoice ? "TAX INVOICE & PAYMENT RECEIPT" : "SERVICE & COMPLAINT JOB SHEET";
+      const sellerState = String(ws.company_gstin || "").slice(0, 2) || "24";
+      const buyerState = String(c.customer_state_code || "24").padStart(2, "0");
+      const isIntra = sellerState === buyerState;
+      const grossTotal = Number(c.quotation_amount_inr || 0);
+      const paidAmt = Number(c.paid_amount_inr || 0);
+      const dueAmt = Math.max(0, grossTotal - paidAmt);
+      const taxableEst = grossTotal > 0 ? (grossTotal / 1.18) : 0;
+      const gstAmt = Math.max(0, grossTotal - taxableEst);
+      const upiUri = ws.company_upi_vpa && dueAmt > 0
+        ? `upi://pay?pa=${encodeURIComponent(ws.company_upi_vpa)}&pn=${encodeURIComponent(ws.company_name || "Service")}&am=${dueAmt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(c.ticket_no)}`
+        : "";
       const itemsHtml = _activeEditItems.length
         ? `<table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:12px;border:1px solid #CBD5E1;">
             <thead><tr style="background:#F1F5F9;"><th style="text-align:left;padding:6px;">Item / Service</th><th style="text-align:right;padding:6px;">Qty</th><th style="text-align:right;padding:6px;">Rate</th><th style="text-align:right;padding:6px;">GST%</th><th style="text-align:right;padding:6px;">Total</th></tr></thead>
@@ -2788,32 +3539,44 @@
         ? `<img src="${c.signature_data}" alt="Customer Signature" style="max-height:60px;display:block;margin-top:4px;" />`
         : "_______________________";
       area.innerHTML = `
-        <div style="max-width:720px;margin:0 auto;border:2px solid #0F172A;padding:24px;font-family:Inter,sans-serif;">
+        <div style="max-width:740px;margin:0 auto;border:2px solid #0F172A;padding:24px;font-family:Inter,sans-serif;">
+          <div style="text-align:center;font-size:11px;font-weight:800;letter-spacing:0.08em;color:#475569;margin-bottom:8px;">${docTitle}</div>
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid #CBD5E1;padding-bottom:12px;margin-bottom:16px;">
             <div>
               <h1 style="margin:0;font-size:20px;">${AlgoriseShell.esc(ws.company_name || "Algorise FieldCRM")}</h1>
-              <div style="font-size:12px;color:#475569;">${AlgoriseShell.esc(ws.company_address || "Service & Complaint Job Sheet")}${ws.company_gstin ? ` · GSTIN: ${AlgoriseShell.esc(ws.company_gstin)}` : ""}${ws.company_phone ? ` · Ph: ${AlgoriseShell.esc(ws.company_phone)}` : ""}</div>
+              <div style="font-size:12px;color:#475569;">${AlgoriseShell.esc(ws.company_address || "Service & Complaint Desk")}${ws.company_gstin ? ` · GSTIN: ${AlgoriseShell.esc(ws.company_gstin)}` : ""}${ws.company_phone ? ` · Ph: ${AlgoriseShell.esc(ws.company_phone)}` : ""}</div>
             </div>
             <div style="text-align:right;">
-              <div style="font-size:18px;font-weight:800;">${AlgoriseShell.esc(c.ticket_no)}</div>
-              <div style="font-size:12px;">Status: <strong>${AlgoriseShell.esc(meta.label)}</strong></div>
-              ${c.books_voucher_no ? `<div style="font-size:11px;">Inv: ${AlgoriseShell.esc(c.books_voucher_no)}</div>` : ""}
+              <div style="font-size:17px;font-weight:800;">${AlgoriseShell.esc(c.books_voucher_no || `${invPrefix}-${c.ticket_no}`)}</div>
+              <div style="font-size:11px;">Ticket: ${AlgoriseShell.esc(c.ticket_no)} · ${AlgoriseShell.esc(meta.label)}</div>
+              <div style="font-size:11px;">Coverage: ${AlgoriseShell.esc(c.billing_type || "PAID_REPAIR")}</div>
             </div>
           </div>
           <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <tr><td style="padding:6px 0;font-weight:600;width:160px;">Customer:</td><td>${AlgoriseShell.esc(c.customer_name)} (${AlgoriseShell.esc(c.customer_phone)})${c.customer_gstin ? ` · GSTIN: ${AlgoriseShell.esc(c.customer_gstin)}` : ""}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Address:</td><td>${AlgoriseShell.esc([c.customer_address, c.city].filter(Boolean).join(", "))}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Product / Serial:</td><td>${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `/ ${AlgoriseShell.esc(c.serial_no)}` : ""}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Complaint:</td><td>${AlgoriseShell.esc(c.issue_summary)}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Root Cause:</td><td>${AlgoriseShell.esc(c.root_cause || "—")}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Engineer:</td><td>${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Quotation / Payment:</td><td>${AlgoriseShell.fmtINR(c.quotation_amount_inr || 0)} · ${AlgoriseShell.esc(c.payment_status || "UNPAID")}${Number(c.paid_amount_inr || 0) > 0 ? ` (Paid ${AlgoriseShell.fmtINR(c.paid_amount_inr)} ${AlgoriseShell.esc(c.payment_mode || "")})` : ""}</td></tr>
-            <tr><td style="padding:6px 0;font-weight:600;">Resolution Notes:</td><td>${AlgoriseShell.esc(c.resolution_notes || "—")}</td></tr>
+            <tr><td style="padding:5px 0;font-weight:600;width:165px;">Bill To / Customer:</td><td>${AlgoriseShell.esc(c.customer_name)} (${AlgoriseShell.esc(c.customer_phone)})${c.customer_gstin ? ` · GSTIN: ${AlgoriseShell.esc(c.customer_gstin)}` : ""}</td></tr>
+            <tr><td style="padding:5px 0;font-weight:600;">Site &amp; Supply State:</td><td>${AlgoriseShell.esc([c.customer_address, c.city].filter(Boolean).join(", "))} (State ${buyerState})</td></tr>
+            <tr><td style="padding:5px 0;font-weight:600;">Product / Serial:</td><td>${AlgoriseShell.esc(c.product_name)} ${c.serial_no ? `/ ${AlgoriseShell.esc(c.serial_no)}` : ""}</td></tr>
+            <tr><td style="padding:5px 0;font-weight:600;">Work / Fault:</td><td>${AlgoriseShell.esc(c.issue_summary)}</td></tr>
+            ${isTaxInvoice ? "" : `<tr><td style="padding:5px 0;font-weight:600;">Engineer &amp; Root Cause:</td><td>${AlgoriseShell.esc(c.assigned_rep_name || c.assigned_rep_code || "Unassigned")} · ${AlgoriseShell.esc(c.root_cause || "—")}</td></tr>`}
+            <tr><td style="padding:5px 0;font-weight:600;">Resolution Remarks:</td><td>${AlgoriseShell.esc(c.resolution_notes || "—")}</td></tr>
           </table>
           ${itemsHtml}
-          <div style="margin-top:32px;display:flex;justify-content:space-between;align-items:flex-end;font-size:12px;">
+          <div style="margin-top:16px;padding:12px;border:1px solid #CBD5E1;background:#F8FAFC;display:flex;justify-content:space-between;font-size:12px;">
+            <div>
+              ${isTaxInvoice && grossTotal > 0 ? `<div>Taxable (Est): <strong>${AlgoriseShell.fmtINR(taxableEst.toFixed(2))}</strong></div><div>${isIntra ? `CGST (9%): ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))} + SGST (9%): ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))}` : `IGST (18%): ${AlgoriseShell.fmtINR(gstAmt.toFixed(2))}`}</div>` : ""}
+              ${ws.company_upi_vpa ? `<div>UPI Pay ID: <strong>${AlgoriseShell.esc(ws.company_upi_vpa)}</strong></div>` : ""}
+              ${upiUri ? `<div style="font-size:10px;color:#475569;margin-top:2px;">Ref: ${AlgoriseShell.esc(c.ticket_no)}</div>` : ""}
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:14px;font-weight:800;">Total Invoice: ${AlgoriseShell.fmtINR(grossTotal)}</div>
+              <div>Paid (${AlgoriseShell.esc(c.payment_mode || c.payment_status || "UNPAID")}): ${AlgoriseShell.fmtINR(paidAmt)}</div>
+              <div style="font-weight:700;color:${dueAmt > 0 ? "#BE123C" : "#047857"};">Balance Due: ${AlgoriseShell.fmtINR(dueAmt)}</div>
+            </div>
+          </div>
+          ${ws.invoice_terms ? `<div style="margin-top:10px;font-size:10px;color:#475569;">Terms: ${AlgoriseShell.esc(ws.invoice_terms)}</div>` : ""}
+          <div style="margin-top:28px;display:flex;justify-content:space-between;align-items:flex-end;font-size:12px;">
             <div>Customer Signature:<br/>${sigImg}</div>
-            <div>Technician Signature: _______________________</div>
+            <div>Authorized Signatory / Engineer: _______________________</div>
           </div>
         </div>`;
       window.print();
@@ -2903,6 +3666,10 @@
         quotation_amount_inr: Number(document.getElementById("cmpQuoteAmt").value || 0),
         vendor_or_courier: document.getElementById("cmpVendor").value.trim(),
         scheduled_at: document.getElementById("cmpSched").value.trim(),
+        scheduled_start_at: document.getElementById("cmpSchedStart").value.trim().slice(0, 16),
+        scheduled_duration_min: Number(document.getElementById("cmpSchedDur").value || 60),
+        billing_type: document.getElementById("cmpBillingType").value || "PAID_REPAIR",
+        asset_id: document.getElementById("cmpLinkedAssetId").value.trim(),
         customer_gstin: document.getElementById("cmpCustGstin").value.trim().toUpperCase(),
         customer_state_code: document.getElementById("cmpCustState").value.trim() || "24",
         payment_status: document.getElementById("cmpPayStatus").value,
@@ -2942,10 +3709,15 @@
       }
 
       try {
-        await crmFetch(endpoint, { method, body: JSON.stringify(payload) });
+        const res = await crmFetch(endpoint, { method, body: JSON.stringify(payload) });
         closeDialog("complaintModal");
-        showToast(editId ? "Ticket updated" : "New complaint logged", "ok");
+        if (res.schedule_conflicts && res.schedule_conflicts.length) {
+          showToast(`${editId ? "Updated" : "Logged"} — Note: overlaps ${res.schedule_conflicts[0].ticket_no} on calendar`, "warn");
+        } else {
+          showToast(editId ? "Ticket updated" : "New complaint logged", "ok");
+        }
         await syncFieldWorkspace(false);
+        if (_activeView === "dispatch") loadDispatchBoard();
       } catch (err) {
         if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
           queueOfflineMutation(endpoint, method, payload);
@@ -3003,6 +3775,8 @@
         document.getElementById("prodSaveBtn").textContent = "Register Equipment";
         document.getElementById("prodExpIn").value = "2027-12-31";
         document.getElementById("prodValIn").value = "0";
+        document.getElementById("prodPmFreqIn").value = "QUARTERLY";
+        document.getElementById("prodNextPmIn").value = "";
       } else {
         const p = (_overview.service_products || []).find((x) => x.asset_id === assetId);
         if (!p) return;
@@ -3018,6 +3792,8 @@
         document.getElementById("prodExpIn").value = String(p.expiry_date || "").slice(0, 10);
         document.getElementById("prodAddrIn").value = p.site_address || "";
         document.getElementById("prodValIn").value = Number(p.amc_value_inr || 0);
+        document.getElementById("prodPmFreqIn").value = p.pm_frequency || "NONE";
+        document.getElementById("prodNextPmIn").value = String(p.next_pm_date || "").slice(0, 10);
         document.getElementById("prodNotesIn").value = p.notes || "";
       }
       openDialog("productModal", triggerEl);
@@ -3044,6 +3820,8 @@
             expiry_date: document.getElementById("prodExpIn").value,
             site_address: document.getElementById("prodAddrIn").value.trim(),
             amc_value_inr: Number(document.getElementById("prodValIn").value || 0),
+            pm_frequency: document.getElementById("prodPmFreqIn").value || "NONE",
+            next_pm_date: document.getElementById("prodNextPmIn").value,
             notes: document.getElementById("prodNotesIn").value.trim(),
           }),
         });
@@ -3053,6 +3831,26 @@
       } catch (err) {
         errBox.textContent = err.message;
         errBox.hidden = false;
+      }
+    }
+
+    async function generateDuePmVisits() {
+      try {
+        const res = await crmFetch("/field/service-products/generate-due-pm", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            actor_name: _session.operatorName || "AMC Scheduler",
+          }),
+        });
+        if (res.generated_count > 0) {
+          showToast(`Scheduled ${res.generated_count} Preventive Maintenance visit(s)`, "ok");
+        } else {
+          showToast(res.skipped_assets && res.skipped_assets.length ? `Already open: ${res.skipped_assets.join(", ")}` : "No PM visits due today", "warn");
+        }
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
       }
     }
 
@@ -3348,7 +4146,10 @@
               <div class="text-[10px] ${Number(c.unpaid_inr) > 0 ? "text-rose-700 font-bold" : "text-emerald-700"}">Paid: ${AlgoriseShell.fmtINR(c.paid_inr)} · Due: ${AlgoriseShell.fmtINR(c.unpaid_inr)}</div>
             </td>
             <td data-label="Action">
-              <button type="button" onclick="filterCustomerTickets('${AlgoriseShell.esc(c.customer_name)}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">View Tickets</button>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="openCustomer360Modal('${AlgoriseShell.esc(c.customer_key)}', this)" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">360&deg; Profile</button>
+                <button type="button" onclick="filterCustomerTickets('${AlgoriseShell.esc(c.customer_name)}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">Tickets</button>
+              </div>
             </td>
           </tr>`).join("");
       } catch (err) {
@@ -3361,6 +4162,348 @@
       const s = document.getElementById("cmpSearchInput");
       if (s) s.value = name || "";
       switchCrmView("complaints");
+    }
+
+    // ==================== CUSTOMER 360 MASTER & TIMELINE MODAL ====================
+    async function openCustomer360Modal(custKey, triggerEl) {
+      const form = document.getElementById("customerMasterForm");
+      if (form) form.reset();
+      document.getElementById("custMasterKey").value = custKey || "";
+      document.getElementById("custMasterCity").value = "Surat";
+      document.getElementById("custMasterState").value = "24";
+      const kpiWrap = document.getElementById("cust360Kpis");
+      const listWrap = document.getElementById("cust360Lists");
+      const logBtn = document.getElementById("cust360LogTktBtn");
+      if (!custKey) {
+        document.getElementById("custModalTitle").textContent = "Add New Customer Master Profile";
+        if (kpiWrap) kpiWrap.hidden = true;
+        if (listWrap) listWrap.hidden = true;
+        if (logBtn) logBtn.hidden = true;
+        openDialog("customerModal", triggerEl);
+        return;
+      }
+      openDialog("customerModal", triggerEl);
+      try {
+        const res = await crmFetch(`/field/customers/${encodeURIComponent(custKey)}?workspace_id=${encodeURIComponent(wsId())}`);
+        const c = res.customer;
+        document.getElementById("custModalTitle").textContent = `Customer 360° — ${c.customer_name}`;
+        document.getElementById("custMasterName").value = c.customer_name || "";
+        document.getElementById("custMasterPhone").value = c.customer_phone || "";
+        document.getElementById("custMasterEmail").value = c.customer_email || "";
+        document.getElementById("custMasterAddr").value = c.customer_address || "";
+        document.getElementById("custMasterCity").value = c.city || "Surat";
+        document.getElementById("custMasterGstin").value = c.customer_gstin || "";
+        document.getElementById("custMasterState").value = c.customer_state_code || "24";
+        document.getElementById("custMasterNotes").value = c.notes || "";
+        if (kpiWrap) kpiWrap.hidden = false;
+        if (listWrap) listWrap.hidden = false;
+        if (logBtn) logBtn.hidden = false;
+        document.getElementById("cust360Billed").textContent = AlgoriseShell.fmtINR(c.billed_inr || 0);
+        document.getElementById("cust360Paid").textContent = AlgoriseShell.fmtINR(c.paid_inr || 0);
+        document.getElementById("cust360Due").textContent = AlgoriseShell.fmtINR(c.unpaid_inr || 0);
+        document.getElementById("cust360Count").textContent = `${c.assets_count || 0} Assets / ${c.total_tickets || 0} Jobs`;
+
+        const assetsBody = document.getElementById("cust360AssetsBody");
+        const assets = res.assets || [];
+        assetsBody.innerHTML = assets.length
+          ? assets.map((a) => `
+              <div class="rounded-lg border border-slate-200 p-2.5 bg-white flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-bold text-slate-900">${AlgoriseShell.esc(a.product_name)} <span class="num text-[10px] text-slate-500">(${AlgoriseShell.esc(a.serial_no)})</span></div>
+                  <div class="text-[10px] text-slate-600">${AlgoriseShell.esc(a.amc_status)} · Exp: ${AlgoriseShell.esc(a.expiry_date || "—")}</div>
+                </div>
+                <button type="button" onclick="closeDialog('customerModal'); prefillComplaintFromProduct('${AlgoriseShell.esc(a.asset_id)}')" class="px-2 py-1 rounded bg-[#0B5ED7] text-white text-[10px] font-semibold">+ Ticket</button>
+              </div>`).join("")
+          : `<div class="text-slate-500 py-2">No AMC or warranty assets linked yet.</div>`;
+
+        const tktBody = document.getElementById("cust360TicketsBody");
+        const cmps = res.complaints || [];
+        tktBody.innerHTML = cmps.length
+          ? cmps.map((t) => `
+              <button type="button" onclick="closeDialog('customerModal'); openComplaintModal('${AlgoriseShell.esc(t.complaint_id)}')"
+                      class="w-full text-left rounded-lg border border-slate-200 hover:bg-blue-50 p-2.5 bg-white flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-bold text-slate-900 num">${AlgoriseShell.esc(t.ticket_no)} · ${AlgoriseShell.esc(t.product_name)}</div>
+                  <div class="text-[10px] text-slate-600">${AlgoriseShell.esc(t.issue_summary)}</div>
+                </div>
+                <span class="num text-[10px] font-bold text-slate-800 shrink-0">${AlgoriseShell.esc(t.status)}<br/>${AlgoriseShell.fmtINR(t.quotation_amount_inr || 0)}</span>
+              </button>`).join("")
+          : `<div class="text-slate-500 py-2">No complaints recorded yet.</div>`;
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function submitCustomerMaster(e) {
+      e.preventDefault();
+      try {
+        await crmFetch("/field/customers", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            customer_key: document.getElementById("custMasterKey").value.trim(),
+            customer_name: document.getElementById("custMasterName").value.trim(),
+            customer_phone: document.getElementById("custMasterPhone").value.trim(),
+            customer_email: document.getElementById("custMasterEmail").value.trim(),
+            customer_address: document.getElementById("custMasterAddr").value.trim(),
+            city: document.getElementById("custMasterCity").value.trim(),
+            customer_gstin: document.getElementById("custMasterGstin").value.trim().toUpperCase(),
+            customer_state_code: document.getElementById("custMasterState").value.trim() || "24",
+            notes: document.getElementById("custMasterNotes").value.trim(),
+          }),
+        });
+        showToast("Customer 360° profile saved", "ok");
+        closeDialog("customerModal");
+        loadUnifiedCustomers();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    function logTicketFromCustomer360() {
+      const name = document.getElementById("custMasterName").value.trim();
+      const phone = document.getElementById("custMasterPhone").value.trim();
+      const addr = document.getElementById("custMasterAddr").value.trim();
+      const city = document.getElementById("custMasterCity").value.trim();
+      const gstin = document.getElementById("custMasterGstin").value.trim();
+      const state = document.getElementById("custMasterState").value.trim();
+      closeDialog("customerModal");
+      openComplaintModal(null);
+      document.getElementById("cmpCustName").value = name;
+      document.getElementById("cmpCustPhone").value = phone;
+      document.getElementById("cmpCustAddr").value = addr;
+      document.getElementById("cmpCustCity").value = city;
+      document.getElementById("cmpCustGstin").value = gstin;
+      document.getElementById("cmpCustState").value = state || "24";
+      scheduleCoverageLookup();
+    }
+
+    // ==================== DISPATCH SCHEDULE BOARD ====================
+    function shiftDispatchDate(deltaDays) {
+      const inEl = document.getElementById("dispatchDateIn");
+      const base = inEl && inEl.value ? new Date(inEl.value + "T00:00:00") : new Date();
+      base.setDate(base.getDate() + deltaDays);
+      if (inEl) inEl.value = base.toISOString().slice(0, 10);
+      loadDispatchBoard();
+    }
+
+    async function loadDispatchBoard() {
+      const inEl = document.getElementById("dispatchDateIn");
+      if (inEl && !inEl.value) inEl.value = new Date().toISOString().slice(0, 10);
+      const dateVal = inEl ? inEl.value : new Date().toISOString().slice(0, 10);
+      const rowsEl = document.getElementById("dispatchEngineerRows");
+      const queueEl = document.getElementById("dispatchUnassignedList");
+      const sumEl = document.getElementById("dispatchSummaryBar");
+      if (!rowsEl || !queueEl) return;
+      try {
+        const res = await crmFetch(`/field/dispatch-board?workspace_id=${encodeURIComponent(wsId())}&date_str=${encodeURIComponent(dateVal)}`);
+        _dispatchBoardData = res;
+        const engineers = res.engineers || [];
+        const backlog = (res.unassigned_jobs || []).concat(res.unscheduled_jobs || []);
+        const scheduledTotal = engineers.reduce((acc, e) => acc + (e.jobs || []).length, 0);
+        if (sumEl) {
+          sumEl.innerHTML = `
+            <span class="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-semibold num">${scheduledTotal} Slotted on ${AlgoriseShell.esc(res.date)}</span>
+            <span class="px-2.5 py-1 rounded-lg ${res.conflicts_count > 0 ? "bg-rose-50 border border-rose-200 text-rose-800 font-bold" : "bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold"} num">${res.conflicts_count} Slot Conflicts</span>
+            <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold num">${backlog.length} Unassigned / Unslotted</span>`;
+        }
+        document.getElementById("dispatchBacklogCount").textContent = String(backlog.length);
+        rowsEl.innerHTML = engineers.length
+          ? engineers.map((eng) => `
+              <article class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-sm font-bold text-slate-900">${AlgoriseShell.esc(eng.full_name)} <span class="num text-xs text-slate-500">(${AlgoriseShell.esc(eng.rep_code)})</span></div>
+                    <div class="text-[11px] text-slate-500">${AlgoriseShell.esc(eng.role_title)} · ${AlgoriseShell.esc(eng.territory)}</div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${eng.duty_status === "ON_DUTY" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}">${AlgoriseShell.esc(eng.duty_status)}</span>
+                    <span class="num text-[11px] font-bold text-slate-700">${eng.load_minutes}m (${eng.utilization_pct}%)</span>
+                  </div>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-[#0B5ED7]" style="width:${eng.utilization_pct}%"></div></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  ${(eng.jobs || []).length
+                    ? eng.jobs.map((j) => `
+                        <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(j.complaint_id)}', this)"
+                                class="text-left rounded-lg border ${j.slot_conflict ? "border-rose-400 bg-rose-50" : "border-blue-200 bg-blue-50/60"} hover:bg-blue-100/70 p-2.5 space-y-1">
+                          <div class="flex items-center justify-between gap-1 text-[11px] font-bold">
+                            <span class="num text-blue-900">${AlgoriseShell.esc(String(j.scheduled_start_at || "").slice(11, 16))} (${j.scheduled_duration_min || 60}m)</span>
+                            <span class="num text-slate-700">${AlgoriseShell.esc(j.ticket_no)}</span>
+                          </div>
+                          <div class="text-xs font-bold text-slate-900">${AlgoriseShell.esc(j.customer_name)}</div>
+                          <div class="text-[11px] text-slate-600 truncate">${AlgoriseShell.esc(j.product_name)} — ${AlgoriseShell.esc(j.issue_summary)}</div>
+                          ${j.slot_conflict ? `<div class="text-[10px] font-bold text-rose-700">Overlap detected!</div>` : ""}
+                        </button>`).join("")
+                    : `<div class="col-span-full text-[11px] text-slate-500 py-2">No jobs slotted for ${AlgoriseShell.esc(res.date)}. Assign from queue &rarr;</div>`}
+                </div>
+              </article>`).join("")
+          : `<div class="text-xs text-slate-500 p-4">Add active field engineers first to see schedule lanes.</div>`;
+
+        const repOpts = (_overview.reps || []).map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+        queueEl.innerHTML = backlog.length
+          ? backlog.map((b) => `
+              <div class="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="num font-bold text-slate-900">${AlgoriseShell.esc(b.ticket_no)}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900">${AlgoriseShell.esc(b.priority)}</span>
+                </div>
+                <div class="font-semibold text-slate-900">${AlgoriseShell.esc(b.customer_name)} · ${AlgoriseShell.esc(b.city)}</div>
+                <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(b.product_name)}</div>
+                <div class="flex flex-wrap gap-1 pt-1">
+                  <select id="dispRep-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick engineer for ${AlgoriseShell.esc(b.ticket_no)}" class="flex-1 rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white">
+                    ${repOpts}
+                  </select>
+                  <select id="dispHr-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick slot time" class="rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white num">
+                    <option value="09:30">09:30</option><option value="11:00">11:00</option><option value="12:30">12:30</option>
+                    <option value="14:30" selected>14:30</option><option value="16:00">16:00</option><option value="17:30">17:30</option>
+                  </select>
+                  <button type="button" onclick="assignFromDispatchQueue('${AlgoriseShell.esc(b.complaint_id)}')" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">Book</button>
+                </div>
+              </div>`).join("")
+          : `<div class="text-xs text-slate-500 text-center py-6">All open complaints are scheduled!</div>`;
+      } catch (err) {
+        rowsEl.innerHTML = `<div class="text-xs text-rose-700 p-4">${AlgoriseShell.esc(err.message)}</div>`;
+      }
+    }
+
+    async function assignFromDispatchQueue(cid) {
+      const dateVal = (document.getElementById("dispatchDateIn") && document.getElementById("dispatchDateIn").value) || new Date().toISOString().slice(0, 10);
+      const repEl = document.getElementById(`dispRep-${cid}`);
+      const hrEl = document.getElementById(`dispHr-${cid}`);
+      const slot = `${dateVal}T${hrEl ? hrEl.value : "14:30"}`;
+      try {
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(cid)}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            assigned_rep_code: repEl ? repEl.value : "",
+            scheduled_start_at: slot,
+            scheduled_duration_min: 60,
+            actor_name: _session.operatorName || "Dispatcher",
+          }),
+        });
+        showToast(res.schedule_conflicts && res.schedule_conflicts.length ? `Booked ${slot} (overlaps another slot)` : `Booked onto calendar for ${slot}`, res.schedule_conflicts && res.schedule_conflicts.length ? "warn" : "ok");
+        await syncFieldWorkspace(false);
+        loadDispatchBoard();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    // ==================== SERVICE PRICEBOOK MANAGER ====================
+    async function openPricebookModal(triggerEl) {
+      openDialog("pricebookModal", triggerEl);
+      await loadPricebookTable();
+    }
+
+    async function loadPricebookTable() {
+      const tbody = document.getElementById("pricebookTableBody");
+      if (!tbody) return;
+      try {
+        const res = await crmFetch(`/field/pricebook?workspace_id=${encodeURIComponent(wsId())}`);
+        const rows = res.items || [];
+        tbody.innerHTML = rows.length
+          ? rows.map((p) => `
+              <tr>
+                <th scope="row" class="num font-bold text-slate-900">${AlgoriseShell.esc(p.sku)} <span class="block text-[10px] font-semibold text-blue-700">${AlgoriseShell.esc(p.item_type)}</span></th>
+                <td>${AlgoriseShell.esc(p.item_name)} <span class="block text-[10px] text-slate-500">${AlgoriseShell.esc(p.category)} · ${AlgoriseShell.esc(p.unit)}</span></td>
+                <td class="num text-slate-600">${AlgoriseShell.esc(p.hsn_sac || "—")}</td>
+                <td class="text-right num font-bold text-slate-900">${AlgoriseShell.fmtINR(p.unit_rate_inr)}</td>
+                <td class="text-right num">${AlgoriseShell.esc(p.gst_pct)}%</td>
+                <td><button type="button" onclick="deletePricebookItem('${AlgoriseShell.esc(p.pricebook_id)}')" class="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button></td>
+              </tr>`).join("")
+          : `<tr><td colspan="6" class="text-center py-6 text-xs text-slate-500">No custom pricebook items saved yet. Add one above.</td></tr>`;
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-rose-700">${AlgoriseShell.esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function submitPricebookItem(e) {
+      e.preventDefault();
+      try {
+        await crmFetch("/field/pricebook", {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            sku: document.getElementById("pbSkuIn").value.trim().toUpperCase(),
+            item_name: document.getElementById("pbNameIn").value.trim(),
+            item_type: document.getElementById("pbTypeIn").value,
+            unit_rate_inr: Number(document.getElementById("pbRateIn").value || 0),
+            gst_pct: Number(document.getElementById("pbGstIn").value || 18),
+          }),
+        });
+        document.getElementById("pbSkuIn").value = "";
+        document.getElementById("pbNameIn").value = "";
+        document.getElementById("pbRateIn").value = "";
+        _partsCatalog = [];
+        await ensurePartsCatalogLoaded();
+        await loadPricebookTable();
+        showToast("Saved pricebook catalog item", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function deletePricebookItem(pid) {
+      try {
+        await crmFetch(`/field/pricebook/${encodeURIComponent(pid)}?workspace_id=${encodeURIComponent(wsId())}`, { method: "DELETE" });
+        _partsCatalog = [];
+        await ensurePartsCatalogLoaded();
+        await loadPricebookTable();
+        showToast("Removed pricebook item", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    // ==================== TICKET NOTIFICATION TEMPLATES & AUDIT LOG ====================
+    async function loadTicketNotificationLogs(cid) {
+      const box = document.getElementById("cmpNotifLogList");
+      if (!box || !cid) return;
+      try {
+        const res = await crmFetch(`/field/notifications?workspace_id=${encodeURIComponent(wsId())}&complaint_id=${encodeURIComponent(cid)}`);
+        const rows = res.notifications || [];
+        box.innerHTML = rows.length
+          ? rows.map((n) => `
+              <div class="rounded bg-white border border-blue-200 px-2.5 py-1.5">
+                <div class="flex items-center justify-between text-[10px] font-bold text-blue-900">
+                  <span>${AlgoriseShell.esc(n.template_key)} (${AlgoriseShell.esc(n.delivery_status)})</span>
+                  <span class="num text-slate-500">${AlgoriseShell.esc(String(n.created_at || "").slice(0, 16).replace("T", " "))}</span>
+                </div>
+                <div class="text-[11px] text-slate-700 mt-0.5">${AlgoriseShell.esc(n.message_text)}</div>
+              </div>`).join("")
+          : `<div class="text-slate-500">No alerts dispatched on this ticket yet.</div>`;
+      } catch (_) {}
+    }
+
+    async function dispatchTicketAlert(openWa) {
+      const cid = document.getElementById("cmpEditId").value;
+      if (!cid) return;
+      const tkey = document.getElementById("cmpNotifTemplateSel").value;
+      const note = document.getElementById("cmpNotifCustomNote").value.trim();
+      const baseUrl = `${window.location.origin}${window.location.pathname}`;
+      try {
+        const res = await crmFetch(`/field/complaints/${encodeURIComponent(cid)}/notify`, {
+          method: "POST",
+          body: JSON.stringify({
+            workspace_id: wsId(),
+            template_key: tkey,
+            channel: openWa ? "WHATSAPP_LINK" : "AUDIT_LOG",
+            custom_note: note,
+            public_base_url: baseUrl,
+            actor_name: _session.operatorName || "Desk Operator",
+          }),
+        });
+        document.getElementById("cmpNotifCustomNote").value = "";
+        await loadTicketNotificationLogs(cid);
+        if (openWa && res.whatsapp_ready_url) {
+          window.open(res.whatsapp_ready_url, "_blank", "noopener");
+        }
+        showToast(`Alert ${tkey} logged (${res.notification.delivery_status})`, "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
     }
 
     async function loadRepTaDaSummary() {
@@ -3580,11 +4723,17 @@
         wsSetPhone: ws.company_phone || "",
         wsSetUpi: ws.company_upi_vpa || "",
         wsSetAddr: ws.company_address || "",
+        wsSetStartHr: ws.work_start_hour ?? 9,
+        wsSetEndHr: ws.work_end_hour ?? 19,
+        wsSetInvPrefix: ws.invoice_prefix || "CRM",
+        wsSetInvTerms: ws.invoice_terms || "1. Subject to local jurisdiction. 2. Spare parts carry OEM warranty.",
       };
       Object.keys(mapFields).forEach((fid) => {
         const el = document.getElementById(fid);
         if (el) el.value = mapFields[fid];
       });
+      const tgEl = document.getElementById("wsSetNotifyTg");
+      if (tgEl) tgEl.checked = Boolean(Number(ws.notify_telegram || 0));
       switchAuthTab(wsId().startsWith("demo_") || isTechnicianSession() ? "login" : "manage");
       openDialog("workspaceModal", triggerEl);
     }
@@ -3679,6 +4828,11 @@
             company_phone: document.getElementById("wsSetPhone").value.trim(),
             company_upi_vpa: document.getElementById("wsSetUpi").value.trim(),
             company_address: document.getElementById("wsSetAddr").value.trim(),
+            work_start_hour: Number(document.getElementById("wsSetStartHr").value || 9),
+            work_end_hour: Number(document.getElementById("wsSetEndHr").value || 19),
+            invoice_prefix: document.getElementById("wsSetInvPrefix").value.trim().toUpperCase() || "CRM",
+            invoice_terms: document.getElementById("wsSetInvTerms").value.trim(),
+            notify_telegram: Boolean(document.getElementById("wsSetNotifyTg") && document.getElementById("wsSetNotifyTg").checked),
           }),
         });
         _session.companyName = res.workspace.company_name;
@@ -4082,11 +5236,15 @@
     document.addEventListener("DOMContentLoaded", () => {
       AlgoriseShell.renderHeader("algoriseShellHeader", { dark: true });
       AlgoriseShell.renderFooter("algoriseShellFooter");
+      CMP_MODAL_TABS.forEach((k) => {
+        const panel = document.getElementById(`cmpPanel-${k}`);
+        if (panel) panel.addEventListener("beforematch", () => switchCmpModalTab(k));
+      });
       const trackTok = new URLSearchParams(window.location.search).get("track");
       if (trackTok) {
         const topBar = document.getElementById("crmOperatorTopBar");
         if (topBar) topBar.hidden = true;
-        ["home", "complaints", "customers", "gps", "pipeline"].forEach((v) => {
+        ["home", "complaints", "dispatch", "customers", "gps", "pipeline"].forEach((v) => {
           const p = document.getElementById(`viewPanel-${v}`);
           if (p) p.hidden = true;
         });

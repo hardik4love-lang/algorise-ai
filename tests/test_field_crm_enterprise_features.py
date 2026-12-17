@@ -530,7 +530,7 @@ def test_rbac_photos_payments_godown_stock_deduction_customers_and_branding(isol
     assert fin.json()["stock_sync"]["deducted"][0]["balance_after"] == "8.00"
     assert fin.json()["complaint"]["payment_status"] == "PAID"
 
-    # Owner pushes BooksOS GST Sales Invoice using customer state 27 (IGST)
+    # Owner pushes BooksOS GST Sales Invoice + Auto RECEIPT voucher using customer state 27 (IGST)
     inv = client.post(
         f"/api/v1/field/complaints/{t1['complaint_id']}/push-to-books",
         headers={"X-Algorise-Key": token_owner},
@@ -538,6 +538,10 @@ def test_rbac_photos_payments_godown_stock_deduction_customers_and_branding(isol
     )
     assert inv.status_code == 200, inv.text
     assert Decimal(inv.json()["gross_total"]) == Decimal("5900.00")
+    assert inv.json()["receipt_id"].startswith("VCH-")
+    assert inv.json()["receipt_no"] == f"RCP-{t1['ticket_no']}"
+    vchs = test_store.get_vouchers("demo_company")
+    assert any(v["voucher_type"] == "RECEIPT" and v["voucher_no"] == f"RCP-{t1['ticket_no']}" for v in vchs)
 
     # Unified Customer 360 directory & Per-Rep TA/DA Summary + Link Rotation
     custs = client.get(f"/api/v1/field/customers?workspace_id={ws}", headers={"X-Algorise-Key": token_owner}).json()["customers"]
@@ -552,3 +556,145 @@ def test_rbac_photos_payments_godown_stock_deduction_customers_and_branding(isol
     assert rot.json()["tracking_token"] != old_tok
     assert client.get(f"/api/v1/field/public/track/{old_tok}").status_code == 404
     assert client.get(f"/api/v1/field/public/track/{rot.json()['tracking_token']}").status_code == 200
+
+
+def test_top3_business_sla_dispatch_warranty_pm_pricebook_customer360_bulk_and_notify(isolated_crm):
+    client, _, _ = isolated_crm
+    ws = "flagship_ops_ws"
+    tok = _register_live_ws(client, ws, "9090")
+    hdr = {"X-Algorise-Key": tok}
+
+    # 1. Business-hours SLA helper skips off-hours (18:30 IST + 4h CRITICAL -> next business day 12:30 IST, NOT 22:30 IST!)
+    ist_tz = timezone(timedelta(minutes=330))
+    fri_evening_utc = datetime(2026, 12, 18, 18, 30, tzinfo=ist_tz).astimezone(timezone.utc)
+    due_iso = field_routes._compute_sla_due_at("CRITICAL", fri_evening_utc, work_start_hour=9, work_end_hour=19, work_days="0,1,2,3,4,5", tz_offset_min=330)
+    due_ist = datetime.fromisoformat(due_iso).astimezone(ist_tz)
+    assert due_ist.date().isoformat() == "2026-12-19"
+    assert due_ist.hour == 12 and due_ist.minute == 30
+
+    # Configure workspace business hours & invoice terms
+    ws_upd = client.patch(
+        "/api/v1/field/workspace/settings",
+        headers=hdr,
+        json={"workspace_id": ws, "company_name": "Apex HVAC & IT", "work_start_hour": 9, "work_end_hour": 19, "invoice_prefix": "APX"},
+    )
+    assert ws_upd.status_code == 200
+    assert ws_upd.json()["workspace"]["invoice_prefix"] == "APX"
+
+    # 2. Pricebook CRUD & integration with parts-catalog
+    pb = client.post(
+        "/api/v1/field/pricebook",
+        headers=hdr,
+        json={"workspace_id": ws, "sku": "SVC-DIAG-99", "item_name": "Express Board Diagnostics", "item_type": "SERVICE", "unit_rate_inr": 650, "gst_pct": 18, "hsn_sac": "998713"},
+    )
+    assert pb.status_code == 200, pb.text
+    pb_id = pb.json()["item"]["pricebook_id"]
+    cat_skus = [p["sku"] for p in client.get(f"/api/v1/field/parts-catalog?workspace_id={ws}", headers=hdr).json()["parts"]]
+    assert "SVC-DIAG-99" in cat_skus
+
+    # 3. Active AMC Asset with due PM today -> Check coverage -> Auto PM Generation
+    today_ist = (datetime.now(timezone.utc) + timedelta(minutes=330)).date().isoformat()
+    sp = client.post(
+        "/api/v1/field/service-products",
+        headers=hdr,
+        json={
+            "workspace_id": ws,
+            "customer_name": "Star Pharma Labs",
+            "customer_phone": "+919825099111",
+            "product_name": "Daikin Precision Chiller 10T",
+            "serial_no": "SN-DK-1001",
+            "amc_status": "ACTIVE_AMC",
+            "expiry_date": "2027-12-31",
+            "pm_frequency": "QUARTERLY",
+            "next_pm_date": today_ist,
+            "amc_value_inr": 24000,
+        },
+    )
+    assert sp.status_code == 200, sp.text
+    cov = client.get(f"/api/v1/field/complaints/check-coverage?workspace_id={ws}&serial_no=SN-DK-1001", headers=hdr)
+    assert cov.status_code == 200
+    assert cov.json()["matched"] is True
+    assert cov.json()["billing_type"] == "ACTIVE_AMC"
+
+    assert client.post(
+        "/api/v1/field/reps",
+        headers=hdr,
+        json={"workspace_id": ws, "rep_code": "ENG-01", "full_name": "Rohan Patel", "territory": "GIDC", "duty_status": "ON_DUTY"},
+    ).status_code == 200
+
+    pm_gen = client.post(
+        "/api/v1/field/service-products/generate-due-pm",
+        headers=hdr,
+        json={"workspace_id": ws, "assigned_rep_code": "ENG-01"},
+    )
+    assert pm_gen.status_code == 200, pm_gen.text
+    assert pm_gen.json()["generated_count"] == 1
+    # Running again skips because open PM ticket already exists
+    pm_gen2 = client.post("/api/v1/field/service-products/generate-due-pm", headers=hdr, json={"workspace_id": ws})
+    assert pm_gen2.json()["generated_count"] == 0
+
+    # 4. Auto-coverage complaint + Dispatch Board conflict check + Bulk Action
+    c_new = client.post(
+        "/api/v1/field/complaints",
+        headers=hdr,
+        json={
+            "workspace_id": ws,
+            "customer_name": "Star Pharma Labs",
+            "customer_phone": "+919825099111",
+            "product_name": "Daikin Precision Chiller 10T",
+            "serial_no": "SN-DK-1001",
+            "issue_summary": "Compressor pressure check",
+            "assigned_rep_code": "ENG-01",
+            "scheduled_start_at": f"{today_ist}T10:30",
+            "scheduled_duration_min": 60,
+        },
+    )
+    assert c_new.status_code == 200, c_new.text
+    comp_d = c_new.json()["complaint"]
+    assert comp_d["billing_type"] == "ACTIVE_AMC"
+    assert len(c_new.json()["schedule_conflicts"]) == 1  # overlaps 10:00 PM visit
+
+    board = client.get(f"/api/v1/field/dispatch-board?workspace_id={ws}&date_str={today_ist}", headers=hdr).json()
+    assert board["conflicts_count"] >= 1
+    assert board["engineers"][0]["rep_code"] == "ENG-01"
+
+    bulk = client.post(
+        "/api/v1/field/complaints/bulk-action",
+        headers=hdr,
+        json={"workspace_id": ws, "complaint_ids": [comp_d["complaint_id"]], "status": "VISIT", "priority": "HIGH"},
+    )
+    assert bulk.status_code == 200 and bulk.json()["updated_count"] == 1
+
+    # 5. Customer 360 Master Upsert + Detail + Notification Log
+    cust_up = client.post(
+        "/api/v1/field/customers",
+        headers=hdr,
+        json={
+            "workspace_id": ws,
+            "customer_name": "Star Pharma Labs",
+            "customer_phone": "+919825099111",
+            "customer_gstin": "24AABCS1234D1Z2",
+            "city": "Vadodara",
+            "notes": "Key VIP hospital contract",
+        },
+    )
+    assert cust_up.status_code == 200
+    ckey = cust_up.json()["customer"]["customer_key"]
+    c360 = client.get(f"/api/v1/field/customers/{ckey}?workspace_id={ws}", headers=hdr).json()
+    assert c360["customer"]["customer_gstin"] == "24AABCS1234D1Z2"
+    assert len(c360["assets"]) == 1 and len(c360["complaints"]) == 2
+
+    ntf = client.post(
+        f"/api/v1/field/complaints/{comp_d['complaint_id']}/notify",
+        headers=hdr,
+        json={"workspace_id": ws, "template_key": "TECH_ASSIGNED"},
+    )
+    assert ntf.status_code == 200 and "track=" in ntf.json()["message_text"]
+    assert len(client.get(f"/api/v1/field/notifications?workspace_id={ws}&complaint_id={comp_d['complaint_id']}", headers=hdr).json()["notifications"]) == 1
+
+    # Delete pricebook item cleanly
+    assert client.delete(f"/api/v1/field/pricebook/{pb_id}?workspace_id={ws}", headers=hdr).status_code == 200
+    # Verify backup includes new collections while preserving v3 contract
+    bkp_json = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=hdr).json()
+    assert bkp_json["schema_version"] == "field_crm_backup_v3"
+    assert len(bkp_json["customers"]) == 1 and len(bkp_json["notification_logs"]) == 1
