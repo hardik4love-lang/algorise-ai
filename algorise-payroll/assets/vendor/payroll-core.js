@@ -10,7 +10,7 @@
  */
 
 const AlgorisePayroll = (function() {
-  const STORAGE_KEY_PAYROLL = 'algorise_payroll_records_v2';
+  const STORAGE_KEY_PAYROLL = 'algorise_payroll_records_v3';
   const STORAGE_KEY_ADVANCES = 'algorise_payroll_advances_v1';
   const STORAGE_KEY_LOANS = 'algorise_payroll_loans_v1';
   const STORAGE_KEY_REIMBURSE = 'algorise_payroll_reimbursements_v1';

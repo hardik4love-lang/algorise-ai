@@ -1652,11 +1652,7 @@
 
                 <h6 class="card-title mb-0 w-25">Payroll Create</h6>
 
-                <span class="text-warning fst-italic">
-
-                    Payroll cannot be generated when attendance data is not available. Please ensure all required attendance records are available before proceeding with payroll generation.
-
-                </span>
+                <span class="text-success fw-semibold">Live Attendance, Sec 59 (2x) Overtime &amp; Saturday Kharchi Synced (Unit JMFU2)</span>
 
             </div>
 
@@ -1870,7 +1866,7 @@
 
                         <div class="float-md-end d-flex align-items-center gap-2 flex-wrap">
 
-                            <button type="submit" onclick="filterPayroll()" class="btn btn-success me-md-2">Generate</button>                             <a href="payroll.html"  class="btn btn-warning me-2">Clear</a>
+                            <button type="button" onclick="generatePayrollFromControls()" class="btn btn-success me-md-2">Generate</button>                             <a href="payroll.html"  class="btn btn-warning me-2">Clear</a>
 
                             
 
@@ -1883,14 +1879,10 @@
                                 </button>
 
                                 <ul class="dropdown-menu" aria-labelledby="bankExportDropdown">
-
-                                    <li><a class="dropdown-item" href="index.htmlpayroll/bank-payout/export?year=2026&amp;month=10&amp;format=icici">ICICI Corporate CIB Format (CSV)</a></li>
-
-                                    <li><a class="dropdown-item" href="index.htmlpayroll/bank-payout/export?year=2026&amp;month=10&amp;format=hdfc">HDFC CMS Format (CSV)</a></li>
-
-                                    <li><a class="dropdown-item" href="index.htmlpayroll/bank-payout/export?year=2026&amp;month=10&amp;format=universal">Universal Bank Excel Format</a></li>
-
-                                </ul>
+      <li><a class="dropdown-item" href="javascript:void(0)" onclick="exportPayrollExcel()">ICICI Corporate CIB Format (CSV)</a></li>
+      <li><a class="dropdown-item" href="javascript:void(0)" onclick="exportPayrollExcel()">HDFC CMS Format (CSV)</a></li>
+      <li><a class="dropdown-item" href="javascript:void(0)" onclick="downloadEpfoEcr()">EPFO ECR 2.0 File (.txt)</a></li>
+    </ul>
 
                             </div>
 
@@ -1940,9 +1932,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Duration</h6>
-
-                        <h5 class="text-primary ps-5 text-nowrap">September 2026</h5>
+                        <h6 class="card-title w-100 mb-0 border-end">Duration</h6><h5 class="text-primary ps-4 text-nowrap" id="sumDurationLabel">December 2026</h5>
 
                     </div>
 
@@ -1958,9 +1948,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Basic Salary:</h6>
-
-                        <h5 class="text-primary ps-5 text-nowrap"> 0</5>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Basic Salary:</h6><h5 class="text-primary ps-4 text-nowrap" id="sumTotalBasic">₹ 0</h5>
 
                     </div>
 
@@ -1976,9 +1964,7 @@
 
 
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Net Salary:</h6>
-
-                        <h6 class="text-primary ps-5"> 0</h6>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Net Salary:</h6><h5 class="text-success ps-4 text-nowrap" id="sumTotalNet">₹ 0</h5>
 
                     </div>
 
@@ -1992,9 +1978,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Allowance:</h6>
-
-                        <h6 class="text-primary ps-5"> 0</h6>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Allowance:</h6><h5 class="text-primary ps-4 text-nowrap" id="sumTotalAllowance">₹ 0</h5>
 
                     </div>
 
@@ -2008,9 +1992,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Deduction:</h6>
-
-                        <h6 class="text-primary ps-5"> 0</h6>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Deduction:</h6><h5 class="text-danger ps-4 text-nowrap" id="sumTotalDeduction">₹ 0</h5>
 
                     </div>
 
@@ -2026,9 +2008,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Overtime:</h6>
-
-                        <h6 class="text-primary ps-5"> 0</h6>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Overtime:</h6><h5 class="text-primary ps-4 text-nowrap" id="sumTotalOvertime">₹ 0</h5>
 
                     </div>
 
@@ -2042,9 +2022,7 @@
 
                     <div class="card-body d-flex align-items-center">
 
-                        <h6 class="card-title w-100 mb-0 border-end">Total Undertime:</h6>
-
-                        <h6 class="text-primary ps-5"> 0</h6>
+                        <h6 class="card-title w-100 mb-0 border-end">Total Undertime:</h6><h5 class="text-primary ps-4 text-nowrap" id="sumTotalUndertime">0 LOP d</h5>
 
                     </div>
 
@@ -4150,9 +4128,35 @@ function triggerFileDownload(filename, content, mime) {
     URL.revokeObjectURL(url);
 }
 
+function updateSummaryCards(records) {
+    const basicTot = records.reduce((a, r) => a + r.basic, 0);
+    const allowTot = records.reduce((a, r) => a + r.hra + r.bonus, 0);
+    const otTot = records.reduce((a, r) => a + r.otPay, 0);
+    const dedTot = records.reduce((a, r) => a + r.deductions, 0);
+    const netTot = records.reduce((a, r) => a + r.net, 0);
+    const lopTot = records.reduce((a, r) => a + (r.lopDays || 0), 0);
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    set('sumTotalBasic', '₹ ' + basicTot.toLocaleString('en-IN'));
+    set('sumTotalAllowance', '₹ ' + allowTot.toLocaleString('en-IN'));
+    set('sumTotalOvertime', '₹ ' + otTot.toLocaleString('en-IN'));
+    set('sumTotalDeduction', '₹ ' + dedTot.toLocaleString('en-IN'));
+    set('sumTotalNet', '₹ ' + netTot.toLocaleString('en-IN'));
+    set('sumTotalUndertime', lopTot + ' LOP Days');
+}
+
+function generatePayrollFromControls() {
+    if (typeof AlgorisePayroll === 'undefined') return;
+    AlgorisePayroll.recalculateAdvancesIntoPayroll();
+    renderPayrollTable();
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Payroll recalculated with latest Attendance & Kharchi!', showConfirmButton: false, timer: 2200 });
+    }
+}
+
 function renderPayrollTable() {
     if (typeof AlgorisePayroll === 'undefined') return;
     const records = AlgorisePayroll.getRecords();
+    updateSummaryCards(records);
     const tbody = document.getElementById('payrollDynamicTbody');
     if (!tbody) return;
 
