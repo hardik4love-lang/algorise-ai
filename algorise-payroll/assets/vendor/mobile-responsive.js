@@ -1,58 +1,485 @@
 /**
- * Global JavaScript - Disable Select2 Everywhere, Use Native Dropdowns
+ * Global Portal Engine:
+ * 1. Native Dropdown Guard (disables Select2 conflict cleanly)
+ * 2. 7-Tier Hierarchical RBAC (Developer Top + Admin, Manager, In-Charge, Supervisor, Employee, Canteen)
+ * 3. Global Clickable Employee Code -> Full 360-Degree Employee History Card Modal
  */
 
 (function() {
-    'use strict';
+  'use strict';
 
-    // Wait for DOM to be ready
-    document.addEventListener('DOMContentLoaded', function() {
-        disableSelect2Globally();
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtInr(num) {
+    return '₹' + Number(num || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function safeReadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) return JSON.parse(raw);
+    } catch(e) {}
+    return fallback;
+  }
+
+  function disableSelect2Globally() {
+    if (typeof jQuery !== 'undefined' && jQuery.fn && jQuery.fn.select2) {
+      jQuery('.select2-hidden-accessible').each(function() {
+        try { jQuery(this).select2('destroy'); } catch(e) {}
+      });
+      jQuery.fn.select2 = function() { return this; };
+    }
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (isTouchDevice && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      document.querySelectorAll('input, select, textarea').forEach(function(input) {
+        if (parseFloat(window.getComputedStyle(input).fontSize) < 16) input.style.fontSize = '16px';
+      });
+    }
+  }
+  window.disableSelect2Globally = disableSelect2Globally;
+
+  // =========================================================================
+  // 1. 7-TIER HIERARCHICAL RBAC ENGINE
+  // =========================================================================
+  const ROLE_TIERS = {
+    developer: {
+      level: 0, label: 'Developer (Root)', badgeBg: '#7c3aed', home: 'index.html',
+      allowAll: true
+    },
+    admin: {
+      level: 1, label: 'Client Admin', badgeBg: '#0f766e', home: 'index.html',
+      allowAll: true
+    },
+    manager: {
+      level: 2, label: 'Plant Manager', badgeBg: '#2563eb', home: 'index.html',
+      denied: ['app-settings.html', 'hr-setup.html', 'roles.html']
+    },
+    incharge: {
+      level: 3, label: 'Floor In-Charge', badgeBg: '#0284c7', home: 'attendance.html',
+      allowed: [
+        'index.html', 'employees.html', 'employee-master.html', 'employee-management.html', 'employee-create.html',
+        'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
+        'biometric-devices.html', 'qr.html', 'nfc.html', 'office-times.html', 'daily-credit.html',
+        'location-logs.html', 'attendance-settings.html', 'leave-request.html', 'leave-request-create.html',
+        'shift-management.html', 'canteen.html', 'face-kiosk.html'
+      ]
+    },
+    supervisor: {
+      level: 4, label: 'Shift Supervisor', badgeBg: '#d97706', home: 'supervisor-payroll-sheet.html',
+      allowed: [
+        'index.html', 'attendance.html', 'attendance-logs.html', 'qr.html', 'nfc.html',
+        'daily-credit.html', 'supervisor.html', 'supervisor-payroll-sheet.html', 'supervisor-monthly.html',
+        'employees.html', 'canteen.html', 'leave-request.html'
+      ]
+    },
+    employee: {
+      level: 5, label: 'Employee', badgeBg: '#16a34a', home: 'attendance-logs.html',
+      allowed: [
+        'index.html', 'attendance-logs.html', 'monthly-report.html', 'payroll.html',
+        'employees.html', 'leave-request-create.html', 'leave-request.html', 'advance-salaries.html',
+        'canteen.html', 'mobile.html', 'qr.html'
+      ]
+    },
+    canteen: {
+      level: 6, label: 'Canteen Operator', badgeBg: '#dc2626', home: 'canteen.html',
+      allowed: ['canteen.html', 'employees.html', 'index.html']
+    }
+  };
+
+  function getSession() {
+    const raw = safeReadJson('algorise_session', null) ||
+      (() => { try { return JSON.parse(sessionStorage.getItem('algorise_session') || 'null'); } catch(e) { return null; } })();
+    if (!raw || !raw.user) return null;
+    if (!raw.user.roleKey) {
+      raw.user.roleKey = 'admin';
+      raw.user.roleLevel = 1;
+      raw.user.roleLabel = 'Client Admin';
+    }
+    return raw;
+  }
+
+  function isPageAllowed(roleKey, pageName) {
+    if (!pageName || pageName === 'login.html' || pageName === 'mobile.html') return true;
+    const tier = ROLE_TIERS[roleKey] || ROLE_TIERS.admin;
+    if (tier.allowAll) return true;
+    if (tier.denied && tier.denied.includes(pageName)) return false;
+    if (tier.allowed) return tier.allowed.includes(pageName);
+    return true;
+  }
+
+  function switchDeveloperPreviewRole(newRoleKey) {
+    const sess = getSession();
+    if (!sess) return;
+    const rootIsDev = sess.user.rootDeveloper === true || sess.user.roleKey === 'developer';
+    if (!rootIsDev) return;
+    const t = ROLE_TIERS[newRoleKey] || ROLE_TIERS.developer;
+    sess.user.rootDeveloper = true;
+    sess.user.roleKey = newRoleKey;
+    sess.user.roleLevel = t.level;
+    sess.user.roleLabel = t.label;
+    sess.user.role = t.label;
+    sess.user.homePage = t.home;
+    try {
+      localStorage.setItem('algorise_session', JSON.stringify(sess));
+      sessionStorage.setItem('algorise_session', JSON.stringify(sess));
+    } catch(e) {}
+    window.location.href = t.home || 'index.html';
+  }
+
+  function applyRbacAndNavbar() {
+    const sess = getSession();
+    if (!sess) return;
+    const user = sess.user;
+    const roleKey = user.roleKey || 'admin';
+    const tier = ROLE_TIERS[roleKey] || ROLE_TIERS.admin;
+    const isRootDev = user.rootDeveloper === true || roleKey === 'developer';
+    const currentPage = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+
+    // 1. Inject Canteen link into NobleUI Sidebar if absent
+    const sideNav = document.querySelector('.sidebar-body ul.nav');
+    if (sideNav && !sideNav.querySelector('a[href="canteen.html"]')) {
+      const li = document.createElement('li');
+      li.className = 'nav-item';
+      li.innerHTML = `<a href="canteen.html" data-href="canteen.html" class="nav-link"><i class="link-icon" data-feather="coffee"></i><span class="link-title">Canteen &amp; Mess</span></a>`;
+      sideNav.appendChild(li);
+      if (window.feather) { try { window.feather.replace(); } catch(e) {} }
+    }
+
+    // 2. Render Role Tier Pill + Developer Role Switcher inside top navbar
+    const navBarList = document.querySelector('.navbar .navbar-nav');
+    if (navBarList && !document.getElementById('algoriseRoleBadgeItem')) {
+      const li = document.createElement('li');
+      li.id = 'algoriseRoleBadgeItem';
+      li.className = 'nav-item d-flex align-items-center me-2';
+      let switcherHtml = '';
+      if (isRootDev) {
+        switcherHtml = `<select id="algDevRoleSwitch" title="Developer Top-Level Role Switcher" style="margin-left:6px;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;background:#fff;color:#0f172a;cursor:pointer;">
+          ${Object.entries(ROLE_TIERS).map(([k, v]) => `<option value="${k}" ${k === roleKey ? 'selected' : ''}>L${v.level}: ${esc(v.label)}</option>`).join('')}
+        </select>`;
+      }
+      li.innerHTML = `
+        <div class="d-flex align-items-center px-2 py-1 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;">
+          <span class="badge text-white" style="background:${tier.badgeBg};font-size:10px;">L${tier.level} ${esc(tier.label)}</span>
+          ${user.empCode && roleKey === 'employee' ? `<a href="javascript:void(0)" data-emp-code="${esc(user.empCode)}" class="ms-2 fw-bold text-primary text-decoration-none">My Card (${esc(user.empCode)})</a>` : ''}
+          ${switcherHtml}
+        </div>`;
+      navBarList.insertBefore(li, navBarList.firstChild);
+      const sw = document.getElementById('algDevRoleSwitch');
+      if (sw) sw.onchange = e => switchDeveloperPreviewRole(e.target.value);
+    }
+
+    // 3. Filter sidebar items softly for lower client tiers
+    if (!tier.allowAll && sideNav) {
+      sideNav.querySelectorAll('a.nav-link[href$=".html"]').forEach(a => {
+        const href = (a.getAttribute('href') || '').split('/').pop().toLowerCase();
+        if (href && !isPageAllowed(roleKey, href)) {
+          const item = a.closest('li.nav-item');
+          if (item) item.style.display = 'none';
+        }
+      });
+    }
+
+    // 4. Enforce page-level access boundary cleanly
+    if (!isPageAllowed(roleKey, currentPage)) {
+      const pc = document.querySelector('.page-content') || document.querySelector('main');
+      if (pc) {
+        pc.innerHTML = `
+          <div class="card border-0 shadow-sm my-4" style="border-radius:14px;">
+            <div class="card-body p-5 text-center">
+              <div class="badge mb-3 text-white fs-6 px-3 py-2" style="background:${tier.badgeBg};">Access Restricted &bull; Tier L${tier.level}: ${esc(tier.label)}</div>
+              <h4 class="fw-bold text-dark mb-2">You do not have permission for <code>${esc(currentPage)}</code></h4>
+              <p class="text-muted small mb-4">Your active session is scoped to <strong>${esc(tier.label)}</strong> privileges under the 7-Tier PeopleOS Security Hierarchy.</p>
+              <div class="d-flex justify-content-center gap-2">
+                <a href="${esc(tier.home)}" class="btn btn-primary btn-sm">Go to My Workspace (${esc(tier.home)})</a>
+                <a href="login.html?logout=true" class="btn btn-outline-secondary btn-sm">Switch Role / Login</a>
+              </div>
+            </div>
+          </div>`;
+      }
+    }
+  }
+
+  // =========================================================================
+  // 2. GLOBAL CLICKABLE EMPLOYEE CODE -> FULL 360 HISTORY CARD MODAL
+  // =========================================================================
+  function getFullEmployeeSnapshot(empCode) {
+    const code = String(empCode || '').trim().toUpperCase();
+    const roster = (window.AlgoriseAttendance && AlgoriseAttendance.getRoster)
+      ? AlgoriseAttendance.getRoster()
+      : safeReadJson('algorise_employee_roster_v1', []);
+    const emp = roster.find(e => e.code.toUpperCase() === code) || {
+      code, employee: 'OPERATOR ' + code, dept: 'OPERATIONS', designation: 'Factory Staff',
+      shift: 'Day Shift A (08:30-19:00)', basic: 13500, age: 30, uan: '10123456' + code, esicNo: 'N/A', aadhaarMasked: '', aadhaarVerified: false
+    };
+
+    const punches = ((window.AlgoriseAttendance && AlgoriseAttendance.getPunches)
+      ? AlgoriseAttendance.getPunches()
+      : safeReadJson('algorise_punches', [])).filter(p => (p.code || '').toUpperCase() === code);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const musterStore = safeReadJson('algorise_daily_muster_v1', {});
+    const todayMuster = (musterStore[today] || []).find(m => (m.code || '').toUpperCase() === code) || null;
+
+    const payrollList = (window.AlgorisePayroll && AlgorisePayroll.getRecords)
+      ? AlgorisePayroll.getRecords()
+      : safeReadJson('algorise_payroll_records_v3', []);
+    const payRec = payrollList.find(r => (r.empCode || '').toUpperCase() === code) || null;
+
+    const advList = safeReadJson('algorise_payroll_advances_v1', []).filter(a => (a.empCode || '').toUpperCase() === code);
+    const loanList = safeReadJson('algorise_payroll_loans_v1', []).filter(l => (l.empCode || '').toUpperCase() === code);
+    const canteenList = ((window.AlgoriseAttendance && AlgoriseAttendance.getCanteenLogs)
+      ? AlgoriseAttendance.getCanteenLogs()
+      : safeReadJson('algorise_canteen_logs_v1', [])).filter(c => (c.empCode || '').toUpperCase() === code);
+
+    return { emp, punches, todayMuster, payRec, advList, loanList, canteenList };
+  }
+
+  function ensureCardModalDom() {
+    if (document.getElementById('algoriseEmpHistoryModal')) return;
+    const style = document.createElement('style');
+    style.textContent = `
+      .algorise-emp-code-pill, [data-emp-code] { cursor: pointer; }
+      .algorise-emp-code-pill {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 12px;
+        background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+        transition: all .15s; text-decoration: none !important;
+      }
+      .algorise-emp-code-pill:hover { background: #2563eb; color: #ffffff !important; border-color: #1d4ed8; }
+      #algoriseEmpHistoryModal {
+        position: fixed; inset: 0; z-index: 100000; display: none;
+        background: rgba(15, 23, 42, 0.65); overflow-y: auto; padding: 24px 12px;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+      #algoriseEmpHistoryModal .alg-card-shell {
+        max-width: 820px; margin: 16px auto; background: #ffffff; border-radius: 16px;
+        box-shadow: 0 25px 60px rgba(0,0,0,0.35); overflow: hidden; color: #0f172a;
+      }
+      #algoriseEmpHistoryModal .alg-tab-btn {
+        border: none; background: transparent; padding: 8px 14px; font-size: 12px;
+        font-weight: 700; color: #64748b; border-bottom: 2px solid transparent; cursor: pointer;
+      }
+      #algoriseEmpHistoryModal .alg-tab-btn.active { color: #0f766e; border-bottom-color: #0f766e; }
+    `;
+    document.head.appendChild(style);
+
+    const wrap = document.createElement('div');
+    wrap.id = 'algoriseEmpHistoryModal';
+    wrap.innerHTML = `<div class="alg-card-shell" id="algEmpCardContent"></div>`;
+    wrap.addEventListener('click', function(e) {
+      if (e.target === wrap) closeEmployeeHistoryCard();
     });
+    document.body.appendChild(wrap);
+  }
 
-    // Also initialize when jQuery is ready (for compatibility)
-    if (typeof jQuery !== 'undefined') {
-        jQuery(document).ready(function() {
-            disableSelect2Globally();
+  function closeEmployeeHistoryCard() {
+    const m = document.getElementById('algoriseEmpHistoryModal');
+    if (m) m.style.display = 'none';
+  }
+
+  function openEmployeeHistoryCard(empCode) {
+    ensureCardModalDom();
+    const modal = document.getElementById('algoriseEmpHistoryModal');
+    const shell = document.getElementById('algEmpCardContent');
+    const snap = getFullEmployeeSnapshot(empCode);
+    const { emp, punches, todayMuster, payRec, advList, loanList, canteenList } = snap;
+    const canteenTot = canteenList.reduce((s, c) => s + Number(c.total || 0), 0);
+    const advTot = advList.filter(a => a.status === 'Approved').reduce((s, a) => s + Number(a.amount || 0), 0);
+    const initials = (emp.employee || 'OP').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('');
+
+    shell.innerHTML = `
+      <div style="background:linear-gradient(135deg,#0f766e 0%,#134e4a 100%);color:#fff;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+        <div style="display:flex;gap:14px;align-items:center;">
+          <div style="width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);">
+            ${esc(initials)}
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h5 style="margin:0;font-weight:800;font-size:18px;">${esc(emp.employee)}</h5>
+              <span style="background:#fef08a;color:#713f12;font-family:monospace;font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;">ID: ${esc(emp.code)}</span>
+              ${emp.aadhaarVerified
+                ? `<span style="background:#dcfce7;color:#15803d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;">Aadhaar Verified (${esc(emp.aadhaarMasked)})</span>`
+                : `<span style="background:rgba(255,255,255,0.16);color:#fed7aa;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;">Aadhaar Upload Pending</span>`}
+            </div>
+            <div style="font-size:12px;color:#ccfbf1;margin-top:4px;">
+              ${esc(emp.dept)} &bull; ${esc(emp.designation || 'Operator')} &bull; ${esc(emp.shift || 'Day Shift')}
+            </div>
+            <div style="font-size:11px;color:#99f6e4;margin-top:2px;font-family:monospace;">
+              UAN: ${esc(emp.uan || 'Verified')} &bull; ESIC: ${esc(emp.esicNo || 'N/A')}
+            </div>
+          </div>
+        </div>
+        <button type="button" id="algCloseCardBtn" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">Close &times;</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px 24px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
+          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Attendance / OT</div>
+          <div style="font-size:16px;font-weight:800;color:#0f172a;">${payRec ? payRec.presentDays + '/' + payRec.workingDays + 'd' : (todayMuster ? todayMuster.status : 'Present')}</div>
+          <div style="font-size:11px;color:#0f766e;">${payRec ? payRec.otHours + 'h 2x OT' : (todayMuster ? todayMuster.workedHours + 'h today' : 'Synced')}</div>
+        </div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
+          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Net Take-Home</div>
+          <div style="font-size:16px;font-weight:800;color:#15803d;">${payRec ? fmtInr(payRec.net) : fmtInr(emp.basic || 13500)}</div>
+          <div style="font-size:11px;color:#64748b;">Gross: ${payRec ? fmtInr(payRec.gross) : fmtInr(emp.basic)}</div>
+        </div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
+          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Kharchi &amp; Loans</div>
+          <div style="font-size:16px;font-weight:800;color:#b91c1c;">${fmtInr(advTot)}</div>
+          <div style="font-size:11px;color:#64748b;">Active Loans: ${loanList.filter(l => l.status === 'Active').length}</div>
+        </div>
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
+          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Canteen Account</div>
+          <div style="font-size:16px;font-weight:800;color:#d97706;">${fmtInr(canteenTot)}</div>
+          <div style="font-size:11px;color:#64748b;">${canteenList.length} Meal Coupon(s)</div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;padding:0 24px;border-bottom:1px solid #e2e8f0;background:#fff;overflow-x:auto;">
+        <button type="button" class="alg-tab-btn active" data-alg-tab="att">1. Attendance &amp; Punches (${punches.length})</button>
+        <button type="button" class="alg-tab-btn" data-alg-tab="pay">2. Payroll &amp; Statutory</button>
+        <button type="button" class="alg-tab-btn" data-alg-tab="adv">3. Advances &amp; Loans (${advList.length + loanList.length})</button>
+        <button type="button" class="alg-tab-btn" data-alg-tab="cnt">4. Canteen History (${canteenList.length})</button>
+      </div>
+
+      <div style="padding:18px 24px;max-height:420px;overflow-y:auto;">
+        <div id="algTab-att">
+          ${todayMuster ? `<div style="padding:10px 12px;border-radius:8px;background:#f0fdfa;border:1px solid #99f6e4;font-size:12px;margin-bottom:12px;">
+            <strong>Today's Muster (${esc(todayMuster.date)}):</strong> In <strong>${esc(todayMuster.inTime)}</strong> &rarr; Out <strong>${esc(todayMuster.outTime)}</strong> &bull; Worked <strong>${todayMuster.workedHours}h</strong> (+${todayMuster.otHours}h OT) &bull; Status: <strong>${esc(todayMuster.status)}</strong> (${esc(todayMuster.source)})
+          </div>` : ''}
+          ${punches.length ? `<table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Time</th><th style="padding:6px;">Type</th><th style="padding:6px;">Method / Node</th><th style="padding:6px;">Location</th></tr></thead>
+            <tbody>${punches.slice(0, 10).map(p => `<tr style="border-bottom:1px solid #f1f5f9;">
+              <td style="padding:6px;">${esc(p.time)}</td><td style="padding:6px;font-weight:700;">${esc(p.type)}</td>
+              <td style="padding:6px;">${esc(p.method)}</td><td style="padding:6px;color:#64748b;">${esc(p.location || 'JMFU2')}</td>
+            </tr>`).join('')}</tbody>
+          </table>` : `<div style="font-size:12px;color:#64748b;">No gate punch timestamps logged for ${esc(emp.code)} yet; present via Daily Muster.</div>`}
+        </div>
+
+        <div id="algTab-pay" style="display:none;">
+          ${payRec ? `<table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px;">Earned Basic + HRA (${payRec.presentDays}/${payRec.workingDays}d)</td><td style="padding:6px;text-align:right;font-weight:700;">${fmtInr(payRec.basic + payRec.hra)}</td></tr>
+            <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px;">2x Overtime (${payRec.otHours}h) + Bonus</td><td style="padding:6px;text-align:right;font-weight:700;">${fmtInr(payRec.otPay + payRec.bonus)}</td></tr>
+            <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:6px;font-weight:700;">Gross Earnings</td><td style="padding:6px;text-align:right;font-weight:800;color:#2563eb;">${fmtInr(payRec.gross)}</td></tr>
+            <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px;">EPF (12%) + ESIC (0.75%) + PT + LWF</td><td style="padding:6px;text-align:right;color:#dc2626;">- ${fmtInr(payRec.epf + payRec.esic + payRec.pt + (payRec.lwf || 0))}</td></tr>
+            <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px;">Saturday Kharchi / Advances</td><td style="padding:6px;text-align:right;color:#dc2626;">- ${fmtInr(payRec.advance)}</td></tr>
+            <tr style="border-bottom:1px solid #e2e8f0;background:#f0fdf4;"><td style="padding:8px;font-weight:800;">Net Payable Salary</td><td style="padding:8px;text-align:right;font-weight:800;color:#15803d;">${fmtInr(payRec.net)}</td></tr>
+          </table>
+          <div style="margin-top:10px;display:flex;gap:8px;"><a href="payroll.html" style="font-size:12px;font-weight:700;color:#0f766e;">Open Payroll &amp; Form XIX Payslip &rarr;</a></div>` : `<div style="font-size:12px;color:#64748b;">Monthly Base Basic configured at ${fmtInr(emp.basic)}.</div>`}
+        </div>
+
+        <div id="algTab-adv" style="display:none;font-size:12px;">
+          <h6 style="font-weight:700;margin-bottom:6px;">Advance / Saturday Kharchi History</h6>
+          ${advList.length ? `<ul style="padding-left:18px;margin-bottom:12px;">${advList.map(a => `<li><strong>${esc(a.date)}</strong>: ${fmtInr(a.amount)} — ${esc(a.reason)} (<strong>${esc(a.status)}</strong>)</li>`).join('')}</ul>` : '<div style="color:#64748b;margin-bottom:10px;">No advance salary vouchers recorded.</div>'}
+          <h6 style="font-weight:700;margin-bottom:6px;">Staff Welfare Loans</h6>
+          ${loanList.length ? `<ul style="padding-left:18px;">${loanList.map(l => `<li><strong>${esc(l.id)}</strong>: Principal ${fmtInr(l.amount)} (${l.paidEmis}/${l.tenureMonths} EMIs paid, Remaining: <strong>${fmtInr(l.remaining)}</strong>)</li>`).join('')}</ul>` : '<div style="color:#64748b;">No active staff loans.</div>'}
+        </div>
+
+        <div id="algTab-cnt" style="display:none;font-size:12px;">
+          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;background:#fffbeb;padding:10px;border-radius:8px;border:1px solid #fde68a;">
+            <strong>Quick Canteen Token:</strong>
+            <select id="algQuickMealSel" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+              <option value="Morning Chai & Snacks|15">Chai &amp; Snacks (₹15)</option>
+              <option value="Standard Lunch Thali|55">Lunch Thali (₹55)</option>
+              <option value="Night Shift Dinner Thali|55">Dinner Thali (₹55)</option>
+              <option value="Tea / Coffee Cup|10">Tea / Coffee (₹10)</option>
+            </select>
+            <button type="button" id="algIssueMealBtn" style="background:#0f766e;color:#fff;border:none;border-radius:6px;padding:5px 12px;font-weight:700;cursor:pointer;">Charge Token</button>
+          </div>
+          ${canteenList.length ? `<table style="width:100%;border-collapse:collapse;">
+            <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Token</th><th style="padding:6px;">Item</th><th style="padding:6px;">Date / Time</th><th style="padding:6px;text-align:right;">Total</th></tr></thead>
+            <tbody>${canteenList.map(c => `<tr style="border-bottom:1px solid #f1f5f9;">
+              <td style="padding:6px;font-weight:700;">${esc(c.id)}</td><td style="padding:6px;">${esc(c.item)} x${c.qty}</td>
+              <td style="padding:6px;">${esc(c.date)} ${esc(c.time)}</td><td style="padding:6px;text-align:right;font-weight:700;">${fmtInr(c.total)}</td>
+            </tr>`).join('')}</tbody>
+          </table>` : `<div style="color:#64748b;">No canteen meal tokens recorded yet.</div>`}
+        </div>
+      </div>`;
+
+    modal.style.display = 'block';
+    shell.querySelector('#algCloseCardBtn').onclick = closeEmployeeHistoryCard;
+    shell.querySelectorAll('.alg-tab-btn').forEach(b => {
+      b.onclick = function() {
+        shell.querySelectorAll('.alg-tab-btn').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        ['att', 'pay', 'adv', 'cnt'].forEach(t => {
+          const panel = shell.querySelector('#algTab-' + t);
+          if (panel) panel.style.display = (t === b.dataset.algTab) ? 'block' : 'none';
         });
-    }
-
-    function disableSelect2Globally() {
-        if (typeof jQuery !== 'undefined' && jQuery.fn.select2) {
-            console.log('Disabling select2 globally - using native dropdowns');
-            
-            // Destroy any existing select2 instances
-            jQuery('.select2-hidden-accessible').each(function() {
-                try {
-                    jQuery(this).select2('destroy');
-                    console.log('Destroyed select2 instance');
-                } catch(e) {
-                    console.log('Could not destroy select2:', e);
-                }
-            });
-            
-            // Prevent select2 from initializing anywhere
-            const originalSelect2 = jQuery.fn.select2;
-            jQuery.fn.select2 = function(options) {
-                // Always return the element without initializing select2
-                console.log('Select2 initialization blocked - using native dropdown');
-                return this;
-            };
+      };
+    });
+    const mealBtn = shell.querySelector('#algIssueMealBtn');
+    if (mealBtn) {
+      mealBtn.onclick = function() {
+        const val = shell.querySelector('#algQuickMealSel').value.split('|');
+        if (window.AlgoriseAttendance && AlgoriseAttendance.issueCanteenToken) {
+          AlgoriseAttendance.issueCanteenToken({ empCode: emp.code, employee: emp.employee, dept: emp.dept, item: val[0], unitPrice: Number(val[1]), qty: 1 });
+        } else {
+          const list = safeReadJson('algorise_canteen_logs_v1', []);
+          list.unshift({ id: 'CNT-' + Math.floor(600 + Math.random() * 399), empCode: emp.code, employee: emp.employee, dept: emp.dept, item: val[0], qty: 1, unitPrice: Number(val[1]), total: Number(val[1]), date: new Date().toISOString().slice(0, 10), time: 'Just now', issuedBy: 'Card Counter' });
+          localStorage.setItem('algorise_canteen_logs_v1', JSON.stringify(list));
         }
-
-        // Prevent zoom on input focus for iOS
-        const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-        if (isTouchDevice && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
-            const inputs = document.querySelectorAll('input, select, textarea');
-            inputs.forEach(function(input) {
-                const fontSize = window.getComputedStyle(input).fontSize;
-                if (parseFloat(fontSize) < 16) {
-                    input.style.fontSize = '16px';
-                }
-            });
-        }
+        openEmployeeHistoryCard(emp.code);
+        const tabBtn = document.querySelector('#algoriseEmpHistoryModal .alg-tab-btn[data-alg-tab="cnt"]');
+        if (tabBtn) tabBtn.click();
+      };
     }
+  }
 
-    // Export for manual initialization if needed
-    window.disableSelect2Globally = disableSelect2Globally;
+  function enhanceClickableEmployeeCodes() {
+    const pc = document.querySelector('.page-content') || document.querySelector('main');
+    if (!pc) return;
+    const roster = safeReadJson('algorise_employee_roster_v1', []);
+    const validIds = new Set(roster.map(e => String(e.code).toUpperCase()));
+
+    pc.querySelectorAll('td, small, strong, span').forEach(el => {
+      if (el.dataset.algEmpBound || el.closest('#algoriseEmpHistoryModal') || el.children.length > 0) return;
+      const txt = (el.textContent || '').trim();
+      if (/^EMP-\d{3}$/i.test(txt) || (validIds.has(txt.toUpperCase()) && /^[A-Z0-9-]{3,10}$/i.test(txt))) {
+        el.dataset.algEmpBound = '1';
+        el.setAttribute('data-emp-code', txt.toUpperCase());
+        el.classList.add('algorise-emp-code-pill');
+        el.title = 'Click to view full Employee History Card';
+      }
+    });
+  }
+
+  window.AlgoriseRBAC = { ROLE_TIERS, getSession, switchDeveloperPreviewRole };
+  window.AlgoriseEmployeeCard = { open: openEmployeeHistoryCard, close: closeEmployeeHistoryCard };
+
+  document.addEventListener('click', function(e) {
+    const target = e.target.closest('[data-emp-code]');
+    if (target) {
+      e.preventDefault();
+      e.stopPropagation();
+      openEmployeeHistoryCard(target.getAttribute('data-emp-code'));
+    }
+  });
+
+  function bootPortalEnhancements() {
+    disableSelect2Globally();
+    applyRbacAndNavbar();
+    ensureCardModalDom();
+    enhanceClickableEmployeeCodes();
+    const pc = document.querySelector('.page-content') || document.querySelector('main');
+    if (pc && typeof MutationObserver !== 'undefined') {
+      let timer = null;
+      const obs = new MutationObserver(function() {
+        clearTimeout(timer);
+        timer = setTimeout(enhanceClickableEmployeeCodes, 120);
+      });
+      obs.observe(pc, { childList: true, subtree: true });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', bootPortalEnhancements);
+  if (typeof jQuery !== 'undefined') {
+    jQuery(document).ready(disableSelect2Globally);
+  }
 })();

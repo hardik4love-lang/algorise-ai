@@ -1885,6 +1885,83 @@ const AlgorisePages = (function() {
     };
   }
 
+  // 23. canteen.html - Dedicated Canteen Token Counter & Mess Billing
+  function mountCanteenPage(root) {
+    function render() {
+      const logs = AlgoriseAttendance.getCanteenLogs();
+      const today = new Date().toISOString().slice(0, 10);
+      const todayMeals = logs.filter(l => l.date === today).reduce((s, l) => s + Number(l.qty || 1), 0);
+      const totalAmt = logs.reduce((s, l) => s + Number(l.total || 0), 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Factory Canteen Counter & Mess Coupon Ledger')}
+        ${kpiRowHtml([
+          { label: 'Meals / Tokens Today', value: todayMeals, color: '#0f766e', sub: 'Chai, Snacks & Thali' },
+          { label: 'Total Canteen Billing', value: fmtInr(totalAmt), color: '#d97706', sub: 'Auto-synced to Employee Card' },
+          { label: 'Active Meal Counters', value: '2 Active', color: '#2563eb', sub: 'Main Gate + Night Dyeing Mess' },
+          { label: 'Enrolled Staff', value: AlgoriseAttendance.getRoster().length + ' (Unit: 493)', color: '#15803d', sub: 'Click Emp Code for Card' }
+        ])}
+        <div class="card border-0 shadow-sm mb-4" style="border-radius:12px;">
+          <div class="card-body">
+            <h6 class="fw-bold mb-2">Issue Canteen Meal / Chai Token</h6>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Operator (Search / Select ID)</label>
+                <select id="cntEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+              </div>
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Menu Item</label>
+                <select id="cntMenuSel" class="form-select form-select-sm">
+                  <option value="Standard Lunch Thali|55">Standard Lunch Thali (₹55)</option>
+                  <option value="Night Shift Dinner Thali|55">Night Shift Dinner Thali (₹55)</option>
+                  <option value="Morning Chai & Snacks|15">Morning Chai &amp; Snacks (₹15)</option>
+                  <option value="Tea / Coffee Cup|10">Tea / Coffee Cup (₹10)</option>
+                  <option value="Special Tiffin Combo|75">Special Tiffin Combo (₹75)</option>
+                </select>
+              </div>
+              <div class="col-md-1"><label class="form-label small fw-semibold mb-1">Qty</label><input type="number" id="cntQtyIn" min="1" value="1" class="form-control form-control-sm"></div>
+              <div class="col-md-3 d-flex gap-2">
+                <button type="button" id="btnIssueCanteen" class="btn btn-sm btn-primary flex-grow-1">Issue Meal Token</button>
+                <button type="button" id="btnCsvCanteen" class="btn btn-sm btn-outline-success">CSV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Token ID</th><th>Emp Code</th><th>Employee Name</th><th>Department</th><th>Item</th><th>Qty</th><th>Total Charge</th><th>Date &amp; Time</th><th>Counter</th></tr>
+              </thead>
+              <tbody>
+                ${logs.map(l => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(l.id)}</td>
+                    <td><span class="algorise-emp-code-pill" data-emp-code="${esc(l.empCode)}">${esc(l.empCode)}</span></td>
+                    <td class="fw-semibold">${esc(l.employee)}</td>
+                    <td class="small">${esc(l.dept)}</td>
+                    <td class="small fw-semibold">${esc(l.item)}</td>
+                    <td>${l.qty}</td>
+                    <td class="fw-bold text-danger">${fmtInr(l.total)}</td>
+                    <td class="small">${esc(l.date)} ${esc(l.time)}</td>
+                    <td class="small text-muted">${esc(l.issuedBy)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#btnIssueCanteen').onclick = () => {
+        const empCode = root.querySelector('#cntEmpSel').value;
+        const [item, price] = root.querySelector('#cntMenuSel').value.split('|');
+        const qty = Number(root.querySelector('#cntQtyIn').value || 1);
+        const res = AlgoriseAttendance.issueCanteenToken({ empCode, item, unitPrice: Number(price), qty });
+        toast(`Issued ${res.item} x${res.qty} (${fmtInr(res.total)}) to ${res.employee} [${res.empCode}]`, 'success');
+        render();
+      };
+      root.querySelector('#btnCsvCanteen').onclick = () => downloadFile('Canteen_Meal_Ledger_JMFU2.csv', AlgoriseAttendance.generateCanteenCsv());
+    }
+    render();
+  }
+
   function autoMount() {
     const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
     const root = document.getElementById('algoriseDynamicRoot') || document.querySelector('.page-content');
@@ -1914,7 +1991,8 @@ const AlgorisePages = (function() {
       'employees.html': mountEmployeesDirectoryPage,
       'employee-master.html': mountEmployeesDirectoryPage,
       'employee-management.html': mountEmployeesDirectoryPage,
-      'employee-create.html': mountEmployeeCreatePage
+      'employee-create.html': mountEmployeeCreatePage,
+      'canteen.html': mountCanteenPage
     };
     const fn = map[page];
     if (fn) fn(root);

@@ -4165,7 +4165,7 @@ function renderPayrollTable() {
             <td>${idx + 1}</td>
             <td>
                 <strong>${r.name}</strong><br>
-                <small class="text-muted font-monospace">${r.empCode} &bull; ${r.dept} &bull; UAN: ${r.uan || 'Verified'}</small>
+                <small class="text-muted font-monospace"><span class="algorise-emp-code-pill" data-emp-code="${r.empCode}">${r.empCode}</span> &bull; ${r.dept} &bull; UAN: ${r.uan || 'Verified'}</small>
             </td>
             <td class="text-center font-monospace small">${r.presentDays}/${r.workingDays}d<br><span class="text-primary">${r.otHours}h OT</span></td>
             <td class="text-end font-mono">₹ ${r.gross.toLocaleString('en-IN')}</td>

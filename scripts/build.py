@@ -92,6 +92,7 @@ SURFACES = [
     "algorise-payroll/biometric-devices.html",
     "algorise-payroll/branches.html",
     "algorise-payroll/browser-extension.html",
+    "algorise-payroll/canteen.html",
     "algorise-payroll/cctv-sentinel.html",
     "algorise-payroll/companies.html",
     "algorise-payroll/company-features.html",

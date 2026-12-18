@@ -660,9 +660,26 @@
                 <div class="quick-fill-box" onclick="fillAuthorizedCredentials()" title="Click to fill authorized owner credentials">
                     <div class="quick-fill-text">
                         <i class="fa-solid fa-shield-halved text-emerald-600"></i>
-                        <span>Load Authorized ID: <strong>Anil Thakker (Super Admin)</strong></span>
+                        <span>Load Authorized ID: <strong>Anil Thakker (Client Admin)</strong></span>
                     </div>
                     <button type="button" class="quick-fill-btn">1-Click Fill</button>
+                </div>
+
+                <!-- 7-Tier Access Matrix (Developer on Top + 6 Client Logins) -->
+                <div style="margin-bottom:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
+                    <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#475569;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+                        <span>7-Level Portal Access Hierarchy</span>
+                        <span style="color:#0f766e;">Click tier to auto-fill</span>
+                    </div>
+                    <div style="display:flex;flex-wrap:wrap;gap:5px;">
+                        <button type="button" onclick="fillRoleLogin('developer')" style="border:1px solid #7c3aed;background:#f5f3ff;color:#5b21b6;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L0 Developer (Top)</button>
+                        <button type="button" onclick="fillRoleLogin('admin')" style="border:1px solid #0f766e;background:#f0fdfa;color:#0f766e;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L1 Admin</button>
+                        <button type="button" onclick="fillRoleLogin('manager')" style="border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L2 Manager</button>
+                        <button type="button" onclick="fillRoleLogin('incharge')" style="border:1px solid #0284c7;background:#f0f9ff;color:#0369a1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L3 In-Charge</button>
+                        <button type="button" onclick="fillRoleLogin('supervisor')" style="border:1px solid #d97706;background:#fffbeb;color:#b45309;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L4 Supervisor</button>
+                        <button type="button" onclick="fillRoleLogin('employee')" style="border:1px solid #16a34a;background:#f0fdf4;color:#15803d;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L5 Employee</button>
+                        <button type="button" onclick="fillRoleLogin('canteen')" style="border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L6 Canteen</button>
+                    </div>
                 </div>
 
                 <!-- Form -->
@@ -729,33 +746,110 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
-        // SHA-256 Hash of Anil@1234
+        // 7-Tier Hierarchy Accounts (Developer on top + 6 Client Roles)
         const AUTHORIZED_HASH = '4741a3cecb32cdc3de7b3b543873c608a0a95c6ed1318a6638d7deb9875c4737';
-        const AUTHORIZED_IDS = [
-            'anilraymanga@gmail.com',
-            'workspace@algorise-ai.com',
-            'anil',
-            'anilraymanga',
-            'admin'
+        const ROLE_ACCOUNTS = [
+            {
+                roleKey: 'developer',
+                roleLevel: 0,
+                roleLabel: 'Developer (Platform Root)',
+                ids: ['developer@algorise-ai.com', 'dev@algorise-ai.com', 'developer', 'dev'],
+                pass: 'Dev@2026',
+                name: 'Hardik Patel (Lead Developer)',
+                email: 'developer@algorise-ai.com',
+                empCode: 'EMP-001',
+                homePage: 'index.html'
+            },
+            {
+                roleKey: 'admin',
+                roleLevel: 1,
+                roleLabel: 'Client Admin',
+                ids: ['anilraymanga@gmail.com', 'workspace@algorise-ai.com', 'anil', 'anilraymanga', 'admin'],
+                pass: 'Anil@1234',
+                passHash: AUTHORIZED_HASH,
+                name: 'Anil Thakker',
+                email: 'Anilraymanga@gmail.com',
+                empCode: 'EMP-001',
+                homePage: 'index.html'
+            },
+            {
+                roleKey: 'manager',
+                roleLevel: 2,
+                roleLabel: 'Plant Manager',
+                ids: ['manager@algorise-ai.com', 'manager'],
+                pass: 'Manager@123',
+                name: 'Rajesh Sharma (Plant Manager)',
+                email: 'manager@algorise-ai.com',
+                empCode: 'EMP-002',
+                homePage: 'index.html'
+            },
+            {
+                roleKey: 'incharge',
+                roleLevel: 3,
+                roleLabel: 'Floor In-Charge',
+                ids: ['incharge@algorise-ai.com', 'incharge'],
+                pass: 'Incharge@123',
+                name: 'Aman Sanjay Pandey (In-Charge)',
+                email: 'incharge@algorise-ai.com',
+                empCode: 'EMP-005',
+                homePage: 'attendance.html'
+            },
+            {
+                roleKey: 'supervisor',
+                roleLevel: 4,
+                roleLabel: 'Shift Supervisor',
+                ids: ['supervisor@algorise-ai.com', 'supervisor'],
+                pass: 'Supervisor@123',
+                name: 'Diwakar Ray (Shift Supervisor)',
+                email: 'supervisor@algorise-ai.com',
+                empCode: 'EMP-007',
+                homePage: 'supervisor-payroll-sheet.html'
+            },
+            {
+                roleKey: 'employee',
+                roleLevel: 5,
+                roleLabel: 'Employee Self-Service',
+                ids: ['employee@algorise-ai.com', 'employee', '4829', 'emp-002'],
+                pass: 'Employee@123',
+                name: 'Dheeraj Kumar Singh (Employee)',
+                email: 'employee@algorise-ai.com',
+                empCode: 'EMP-002',
+                homePage: 'attendance-logs.html'
+            },
+            {
+                roleKey: 'canteen',
+                roleLevel: 6,
+                roleLabel: 'Canteen Operator',
+                ids: ['canteen@algorise-ai.com', 'canteen'],
+                pass: 'Canteen@123',
+                name: 'Maheshbhai Counter #1 (Canteen)',
+                email: 'canteen@algorise-ai.com',
+                empCode: 'EMP-006',
+                homePage: 'canteen.html'
+            }
         ];
 
-        // Auto-fill authorized credentials
-        function fillAuthorizedCredentials() {
-            document.getElementById('userId').value = 'Anilraymanga@gmail.com';
-            document.getElementById('password').value = 'Anil@1234';
+        function fillRoleLogin(roleKey) {
+            const acct = ROLE_ACCOUNTS.find(r => r.roleKey === roleKey) || ROLE_ACCOUNTS[1];
+            document.getElementById('userId').value = acct.email;
+            document.getElementById('password').value = acct.pass;
             const btn = document.getElementById('loginSubmitBtn');
             const btnText = document.getElementById('loginBtnText');
             if (btn) btn.disabled = false;
-            if (btnText) btnText.innerHTML = 'Sign In to Workspace <i class="fa-solid fa-arrow-right-to-bracket ms-1"></i>';
-            
+            if (btnText) btnText.innerHTML = 'Sign In as ' + acct.roleLabel + ' <i class="fa-solid fa-arrow-right-to-bracket ms-1"></i>';
             Swal.fire({
                 toast: true,
                 position: 'top-end',
                 icon: 'info',
-                title: 'Authorized owner credentials loaded',
+                title: `Loaded ${acct.roleLabel} (Level ${acct.roleLevel})`,
                 showConfirmButton: false,
                 timer: 1400
             });
+        }
+
+        // Auto-fill authorized credentials
+        function fillAuthorizedCredentials() {
+            fillRoleLogin('admin');
         }
 
         // Toggle password eye icon
@@ -811,51 +905,61 @@
                 }
                 const normalizedId = rawId.toLowerCase();
 
-                const isIdValid = AUTHORIZED_IDS.includes(normalizedId);
-
-                const isPasswordValid = (
-                    pwdHash === AUTHORIZED_HASH ||
-                    rawPassword === 'Anil@1234'
+                let matched = ROLE_ACCOUNTS.find(a =>
+                    a.ids.includes(normalizedId) &&
+                    ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
                 );
 
-                if (isIdValid && isPasswordValid) {
-                    // Create authenticated session
+                // Also allow any registered 4-digit Aadhaar Employee ID or EMP-XXX to log in as Level 5 Employee
+                if (!matched && (/^\d{4}$/.test(normalizedId) || /^emp-\d{3}$/.test(normalizedId)) && rawPassword === 'Employee@123') {
+                    const empAcct = ROLE_ACCOUNTS.find(a => a.roleKey === 'employee');
+                    matched = Object.assign({}, empAcct, {
+                        name: `Operator (${rawId.toUpperCase()})`,
+                        empCode: rawId.toUpperCase(),
+                        email: rawId.toUpperCase()
+                    });
+                }
+
+                if (matched) {
                     const sessionData = {
                         authenticated: true,
                         user: {
-                            name: 'Anil Thakker',
-                            email: 'Anilraymanga@gmail.com',
-                            role: 'Owner / Super Admin',
+                            name: matched.name,
+                            email: matched.email,
+                            role: matched.roleLabel,
+                            roleKey: matched.roleKey,
+                            roleLevel: matched.roleLevel,
+                            roleLabel: matched.roleLabel,
+                            empCode: matched.empCode,
+                            homePage: matched.homePage,
                             company: 'Process House HRMS',
                             branch: 'JMFU2 (17-33-37, TANTITHAIYA)',
                             phone: '9376068009',
                             avatar: 'assets/default-avatar.png'
                         },
-                        token: 'alg_sec_' + btoa(Date.now() + ':anilthakker:processhouse'),
+                        token: 'alg_sec_' + btoa(Date.now() + ':' + matched.roleKey + ':processhouse'),
                         expiresAt: Date.now() + (30 * 24 * 60 * 60 * 1000)
                     };
 
                     localStorage.setItem('algorise_session', JSON.stringify(sessionData));
                     sessionStorage.setItem('algorise_session', JSON.stringify(sessionData));
 
-                    // Show success
                     btnText.innerHTML = '<i class="fa-solid fa-check me-2"></i> Access Granted!';
                     btn.style.background = '#15803d';
 
                     Swal.fire({
                         icon: 'success',
-                        title: 'Welcome back, Anil Thakker!',
-                        text: 'Decrypting authorized factory telemetry for Process House HRMS...',
-                        timer: 1200,
+                        title: `Welcome, ${matched.name}!`,
+                        text: `Signed in with ${matched.roleLabel} (Tier L${matched.roleLevel}) access.`,
+                        timer: 1100,
                         showConfirmButton: false
                     }).then(() => {
-                        // Check if redirect query param exists
                         const urlParams = new URLSearchParams(window.location.search);
                         const redirectUrl = urlParams.get('redirect');
                         if (redirectUrl && redirectUrl.endsWith('.html') && !redirectUrl.includes('login')) {
                             window.location.href = decodeURIComponent(redirectUrl);
                         } else {
-                            window.location.href = 'index.html';
+                            window.location.href = matched.homePage || 'index.html';
                         }
                     });
 

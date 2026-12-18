@@ -15,6 +15,7 @@ const AlgoriseAttendance = (function() {
   const STORAGE_KEY_SETTINGS = 'algorise_att_settings_v1';
   const STORAGE_KEY_CREDITS = 'algorise_daily_credits_v1';
   const STORAGE_KEY_ROSTER = 'algorise_employee_roster_v1';
+  const STORAGE_KEY_CANTEEN = 'algorise_canteen_logs_v1';
   const COOLDOWN_MS = 60 * 1000;
 
   const ROSTER = [
@@ -804,6 +805,62 @@ const AlgoriseAttendance = (function() {
     return store[d];
   }
 
+  const DEFAULT_CANTEEN_LOGS = [
+    { id: 'CNT-501', empCode: 'EMP-002', employee: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', item: 'Standard Lunch Thali', qty: 1, unitPrice: 55, total: 55, date: '2026-12-18', time: '01:05 PM', issuedBy: 'Canteen Counter #1' },
+    { id: 'CNT-502', empCode: 'EMP-004', employee: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', item: 'Morning Chai & Snacks', qty: 2, unitPrice: 15, total: 30, date: '2026-12-18', time: '10:15 AM', issuedBy: 'Canteen Counter #1' },
+    { id: 'CNT-503', empCode: 'EMP-007', employee: 'DIWAKAR KUMAR MANTESH RAY', dept: 'FOLDING', item: 'Standard Lunch Thali', qty: 1, unitPrice: 55, total: 55, date: '2026-12-18', time: '01:20 PM', issuedBy: 'Canteen Counter #1' },
+    { id: 'CNT-504', empCode: 'EMP-010', employee: 'RAMAKANT SINGH NARVADA SINGH', dept: 'DYEING DEPT (RBC)', item: 'Night Shift Dinner Thali', qty: 1, unitPrice: 55, total: 55, date: '2026-12-17', time: '10:30 PM', issuedBy: 'Night Mess Desk' }
+  ];
+
+  function getCanteenLogs() {
+    const list = safeRead(STORAGE_KEY_CANTEEN, null);
+    if (list && Array.isArray(list)) return list;
+    safeWrite(STORAGE_KEY_CANTEEN, DEFAULT_CANTEEN_LOGS);
+    return DEFAULT_CANTEEN_LOGS.slice();
+  }
+
+  function getCanteenTotalForEmp(empCode) {
+    return getCanteenLogs()
+      .filter(l => l.empCode === empCode)
+      .reduce((s, l) => s + Number(l.total || 0), 0);
+  }
+
+  function issueCanteenToken(entry) {
+    const roster = getRoster();
+    const emp = roster.find(e => e.code === entry.empCode) || { code: entry.empCode, employee: entry.employee || 'OPERATOR', dept: 'PRODUCTION' };
+    const qty = Math.max(1, Number(entry.qty || 1));
+    const unitPrice = Math.max(1, Number(entry.unitPrice || 55));
+    const total = qty * unitPrice;
+    const now = new Date();
+    const rec = {
+      id: 'CNT-' + Math.floor(600 + Math.random() * 399),
+      empCode: emp.code,
+      employee: emp.employee,
+      dept: emp.dept,
+      item: entry.item || 'Standard Lunch Thali',
+      qty,
+      unitPrice,
+      total,
+      date: entry.date || todayIso(),
+      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
+      issuedBy: entry.issuedBy || 'Canteen Counter #1'
+    };
+    const list = getCanteenLogs();
+    list.unshift(rec);
+    safeWrite(STORAGE_KEY_CANTEEN, list);
+    try {
+      window.dispatchEvent(new CustomEvent('algorise:canteen', { detail: rec }));
+    } catch(e) {}
+    return rec;
+  }
+
+  function generateCanteenCsv() {
+    const rows = getCanteenLogs();
+    const hdr = 'Token ID,Emp Code,Employee Name,Department,Item,Qty,Unit Price,Total (INR),Date,Time,Counter';
+    const lines = rows.map(r => `${r.id},${r.empCode},"${r.employee}","${r.dept}","${r.item}",${r.qty},${r.unitPrice},${r.total},${r.date},${r.time},"${r.issuedBy}"`);
+    return [hdr, ...lines].join('\n');
+  }
+
   function generateDailyCreditCsv(dateStr) {
     const rows = getDailyCredits(dateStr);
     const header = 'Date,Emp Code,Employee Name,Department,Unique Machines,Day Credit,Base Daily Rate,2x OT Amount,Total Earned (INR)';
@@ -875,6 +932,10 @@ const AlgoriseAttendance = (function() {
     saveSettings,
     getDailyCredits,
     generateDailyCreditCsv,
+    getCanteenLogs,
+    getCanteenTotalForEmp,
+    issueCanteenToken,
+    generateCanteenCsv,
     getStats,
     playVoiceChime
   };
