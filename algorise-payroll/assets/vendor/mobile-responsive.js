@@ -189,6 +189,7 @@
     if (!isPageAllowed(roleKey, currentPage)) {
       const pc = document.querySelector('.page-content') || document.querySelector('main');
       if (pc) {
+        pc.dataset.algRbacBlocked = '1';
         pc.innerHTML = `
           <div class="card border-0 shadow-sm my-4" style="border-radius:14px;">
             <div class="card-body p-5 text-center">
@@ -432,13 +433,21 @@
     }
   }
 
+  function canAccessCurrentPage() {
+    const sess = getSession();
+    if (!sess) return true;
+    const roleKey = (sess.user && sess.user.roleKey) || 'admin';
+    const currentPage = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+    return isPageAllowed(roleKey, currentPage);
+  }
+
   function enhanceClickableEmployeeCodes() {
     const pc = document.querySelector('.page-content') || document.querySelector('main');
     if (!pc) return;
     const roster = safeReadJson('algorise_employee_roster_v1', []);
     const validIds = new Set(roster.map(e => String(e.code).toUpperCase()));
 
-    pc.querySelectorAll('td, small, strong, span').forEach(el => {
+    pc.querySelectorAll('td, div, small, strong, span').forEach(el => {
       if (el.dataset.algEmpBound || el.closest('#algoriseEmpHistoryModal') || el.children.length > 0) return;
       const txt = (el.textContent || '').trim();
       if (/^EMP-\d{3}$/i.test(txt) || (validIds.has(txt.toUpperCase()) && /^[A-Z0-9-]{3,10}$/i.test(txt))) {
@@ -450,7 +459,7 @@
     });
   }
 
-  window.AlgoriseRBAC = { ROLE_TIERS, getSession, switchDeveloperPreviewRole };
+  window.AlgoriseRBAC = { ROLE_TIERS, getSession, isPageAllowed, canAccessCurrentPage, switchDeveloperPreviewRole };
   window.AlgoriseEmployeeCard = { open: openEmployeeHistoryCard, close: closeEmployeeHistoryCard };
 
   document.addEventListener('click', function(e) {

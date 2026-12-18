@@ -273,7 +273,7 @@ const AlgorisePages = (function() {
                 ${filtered.map(p => `
                   <tr>
                     <td class="small fw-bold text-primary">${esc(p.id)}</td>
-                    <td><div class="fw-semibold">${esc(p.employee)}</div><div class="text-muted small">${esc(p.code)}</div></td>
+                    <td><div class="fw-semibold">${esc(p.employee)}</div><span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span></td>
                     <td class="small">${esc(p.dept)}</td>
                     <td class="small">${esc(p.time)}</td>
                     <td><span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span></td>
@@ -1963,9 +1963,12 @@ const AlgorisePages = (function() {
   }
 
   function autoMount() {
+    if (window.AlgoriseRBAC && typeof window.AlgoriseRBAC.canAccessCurrentPage === 'function' && !window.AlgoriseRBAC.canAccessCurrentPage()) {
+      return;
+    }
     const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
     const root = document.getElementById('algoriseDynamicRoot') || document.querySelector('.page-content');
-    if (!root) return;
+    if (!root || root.dataset.algRbacBlocked === '1') return;
 
     const map = {
       'attendance.html': mountAttendancePage,
