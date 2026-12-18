@@ -108,7 +108,7 @@
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
               <span>Aria Studio</span>
             </a>
-            <a href="/dashboard.html" class="inline-flex items-center px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors">Client Portal</a>
+            <a href="${path.startsWith("/hrms") ? "/algorise-payroll/index.html" : "/dashboard.html"}" class="inline-flex items-center px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors">Client Portal</a>
             <button type="button" id="algMobileNavBtn" aria-expanded="false" aria-controls="algMobileMenu" class="lg:hidden inline-flex items-center justify-center p-2 rounded-lg border ${
               dark ? "border-slate-700 text-slate-200 hover:bg-slate-800" : "border-slate-200 text-slate-700 hover:bg-slate-100"
             }" aria-label="Toggle navigation menu">

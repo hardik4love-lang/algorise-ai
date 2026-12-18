@@ -1589,175 +1589,9 @@
 
 
         <div class="page-content">
-
-            <div class="d-flex justify-content-between align-items-center flex-wrap grid-margin">
-
-    <div>
-
-        <h4 class="mb-3 mb-md-0">
-
-                    </h4>
-
-    </div>
-
+<div id="algoriseDynamicRoot"></div>
 </div>
-
-            
-
-    <section class="content">
-
-        <script>
-
-    setTimeout(function() {
-
-        let elementToHide = document.getElementById('message');
-
-        if (elementToHide) {
-
-            elementToHide.style.display = 'none';
-
-        }
-
-    }, 2000);
-
-</script>
-
-
-
-        <nav class="page-breadcrumb d-flex align-items-center justify-content-between">
-
-    <ol class="breadcrumb mb-0">
-
-        <li class="breadcrumb-item"><a href="index.html">Dashboard</a></li>
-
-        <li class="breadcrumb-item"><a href="attendance.html">Attendance Section</a></li>
-
-        <li class="breadcrumb-item active" aria-current="page">Employee Attendance Lists</li>
-
-    </ol>
-
-
-
-    
-
-</nav>
-
-        <div class="card">
-
-            <div class="card-header">
-
-                <h6 class="card-title mb-0">Attendance Report</h6>
-
-            </div>
-
-            <div class="card-body pb-0">
-
-                <form class="forms-sample" action="index.htmlattendance/export" method="get">
-
-                    <div class="row align-items-center">
-
-
-
-                                                    <div class="col-lg-3 col-md-6 mb-4">
-
-
-
-                                <select class="form-select" id="branch_id" name="branch_id">
-
-                                    <option selected disabled>Select Branch
-
-                                    </option>
-
-                                                                                                                        <option value="12"
-
-                                                >
-
-                                                JMFU2</option>
-
-                                                                                                            </select>
-
-                            </div>
-
-                        
-
-
-
-                        <div class="col-lg-3 col-md-6 mb-4">
-
-
-
-                            <select class="form-select" name="department_id" id="department_id">
-
-                                <option selected disabled> Select Department </option>
-
-
-
-                            </select>
-
-                        </div>
-
-
-
-                        <div class="col-lg-3 col-md-6 mb-4">
-
-
-
-                            <select class="form-select" name="employee_id" id="employee_id">
-
-                                <option selected disabled>Select Employee</option>
-
-                            </select>
-
-                        </div>
-
-                                                    <div class="col-lg-3 col-md-4 mb-4">
-
-                                <input type="text" class="form-control" id="attendance_date" name="attendance_date"
-
-                                       value=""/>
-
-                            </div>
-
-                                                <div class="col-lg-5 col-md-6 d-md-flex flex-wrap gap-2">
-
-                            <button type="submit" class="btn btn-secondary mb-2">CSV Export</button>
-
-                            <a href="monthly-report.html" class="btn btn-success mb-2">
-
-                                <i class="link-icon" data-feather="file-text" style="width: 14px; height: 14px;"></i> Basic Work Duration Report (.xls)
-
-                            </a>
-
-                            <a class="btn btn-primary mb-2"
-
-                               href="attendance-report.html">Reset</a>
-
-                        </div>
-
-
-
-                    </div>
-
-                </form>
-
-            </div>
-
-        </div>
-
-
-
-    </section>
-
-
-
-        </div>
-
-
-
-        <!-- partial -->
-
-        <!-- partial:partials/_footer.html -->
-
+<!-- partial:partials/_footer.html -->
 <footer class="footer d-flex flex-column flex-md-row align-items-center justify-content-between px-4 py-3 border-top small">
 
     <p class="text-muted mb-1 mb-md-0">Copyright © 2026 <a href="https://algorise-ai.com/" target="_blank">Algorise PeopleOS</a>.</p>
@@ -3333,6 +3167,10 @@ function hmAiAssistant() {
 </script>
 
 
+
+<script src="assets/vendor/attendance-core.js"></script>
+<script src="assets/vendor/payroll-core.js"></script>
+<script src="assets/vendor/hrms-pages.js"></script>
 </body>
 
 

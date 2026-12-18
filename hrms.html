@@ -44,6 +44,7 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <a href="/algorise-payroll/index.html" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition-colors">Open Full Client Portal &rarr;</a>
           <label for="hrmsWsInput" class="text-xs font-medium text-slate-300">Workspace:</label>
           <input id="hrmsWsInput" type="text" value="demo_process_house" class="rounded-lg border border-slate-700 bg-slate-800 text-white px-3 py-2 text-xs num w-44" />
           <button type="button" onclick="loadAllHrmsData()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Sync Workspace</button>
@@ -514,9 +515,28 @@
       save(st) {
         try { localStorage.setItem(this.key, JSON.stringify(st)); } catch(e) {}
       },
+      snapshotResponses() {
+        const st = this.get();
+        const val = st.items.reduce((a, b) => a + (b.current_qty * b.unit_cost_inr), 0);
+        const reo = st.items.filter(s => s.current_qty <= s.reorder_level).map(s => ({
+          sku: s.sku, current_qty: s.current_qty, unit: s.unit,
+          suggested_po_qty: Math.max(50, s.reorder_level * 2 - s.current_qty),
+          estimated_po_cost_inr: Math.max(50, s.reorder_level * 2 - s.current_qty) * s.unit_cost_inr
+        }));
+        return {
+          sum: { kpis: { active_employees: st.employees.length, cameras_online: st.cameras.length, stock_valuation_inr: val, last_payroll_run: st.last_payroll_run }, reorder_recommendations: reo, _offline_fallback: true },
+          empRes: { employees: st.employees },
+          camRes: { cameras: st.cameras },
+          punchRes: { punches: st.punches },
+          stkRes: { items: st.items },
+          mvRes: { movements: st.movements },
+          lvRes: { leaves: st.leaves },
+        };
+      },
       async request(path, opts = {}) {
         try {
-          return await AlgoriseShell.apiFetch(path, opts);
+          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Edge timeout")), 1500));
+          return await Promise.race([AlgoriseShell.apiFetch(path, opts), timeoutPromise]);
         } catch (err) {
           const st = this.get();
           const method = (opts.method || "GET").toUpperCase();
@@ -668,7 +688,113 @@
       return { frame: `kiosk_gate_${wsId()}_${document.getElementById("punchEmpSelect").value}_${Date.now()}`, confidence: 98.4 };
     }
 
+    function renderHrmsSnapshot(sum, empRes, camRes, punchRes, stkRes, mvRes, lvRes) {
+      if (sum._offline_fallback) {
+        document.getElementById("punchStatusOut").textContent = "Edge Local Mode Active (Unit JMFU2 Offline Store Synced)";
+      }
+
+      const k = sum.kpis || {};
+      document.getElementById("kpiHrmsStaff").textContent = String(k.active_employees ?? 0);
+      document.getElementById("kpiHrmsCams").textContent = String(k.cameras_online ?? 0);
+      document.getElementById("kpiHrmsStockVal").textContent = AlgoriseShell.fmtINR(k.stock_valuation_inr ?? 0);
+      document.getElementById("kpiHrmsPayroll").textContent = k.last_payroll_run
+        ? AlgoriseShell.fmtINR(k.last_payroll_run.net_total_inr)
+        : "Run Payroll";
+
+      const emps = empRes.employees || [];
+      const empOptions = emps.map((e) => `<option value="${AlgoriseShell.esc(e.emp_code)}">${AlgoriseShell.esc(e.emp_code)} — ${AlgoriseShell.esc(e.full_name)}</option>`).join("");
+      document.getElementById("punchEmpSelect").innerHTML = empOptions;
+      document.getElementById("lvEmpSelect").innerHTML = empOptions;
+
+      document.getElementById("employeesTableBody").innerHTML = emps.map((e) => `
+        <tr>
+          <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(e.emp_code)}</td>
+          <td class="font-medium text-slate-900">${AlgoriseShell.esc(e.full_name)}</td>
+          <td><div class="text-slate-900">${AlgoriseShell.esc(e.department)}</div><div class="text-[11px] text-slate-500">${AlgoriseShell.esc(e.designation)}</div></td>
+          <td class="text-slate-600">${AlgoriseShell.esc(e.shift_name)}</td>
+          <td class="text-right num font-semibold">${AlgoriseShell.fmtINR(e.monthly_basic_inr)}</td>
+          <td><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">${e.pf_applicable ? "EPF" : ""}${e.esic_applicable ? " + ESIC" : ""}</span></td>
+          <td class="num text-[11px] text-slate-500">${AlgoriseShell.esc(e.face_template_hash)}</td>
+        </tr>`).join("");
+
+      const cams = camRes.cameras || [];
+      document.getElementById("punchCamSelect").innerHTML = cams.map((c) => `<option value="${AlgoriseShell.esc(c.camera_id)}">${AlgoriseShell.esc(c.camera_id)} — ${AlgoriseShell.esc(c.label)}</option>`).join("");
+      document.getElementById("camerasGrid").innerHTML = cams.map((c) => `
+        <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-slate-900">${AlgoriseShell.esc(c.label)}</div>
+            <div class="text-[11px] text-slate-500 num">${AlgoriseShell.esc(c.camera_id)} · ${AlgoriseShell.esc(c.zone)}</div>
+          </div>
+          <button type="button" onclick="pingCamera('${AlgoriseShell.esc(c.camera_id)}')" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${AlgoriseShell.esc(c.status)} · Ping</button>
+        </div>`).join("");
+
+      const punches = punchRes.punches || [];
+      document.getElementById("punchesTableBody").innerHTML = punches.slice(0, 12).map((p) => `
+        <tr>
+          <td class="font-medium text-slate-900">${AlgoriseShell.esc(p.emp_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(p.emp_code)})</span></td>
+          <td><span class="px-2 py-0.5 rounded text-[10px] font-bold ${p.punch_type === "IN" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-800"}">${AlgoriseShell.esc(p.punch_type)}</span></td>
+          <td class="num text-slate-600">${AlgoriseShell.esc(p.camera_id)}</td>
+          <td class="num text-emerald-700 font-semibold">${Number(p.confidence_pct || 0).toFixed(1)}%</td>
+          <td class="num text-[11px] text-slate-500">${AlgoriseShell.esc(String(p.frame_sha256 || "").slice(0, 16))}…</td>
+        </tr>`).join("");
+
+      const items = stkRes.items || [];
+      const reo = sum.reorder_recommendations || [];
+      const reoBar = document.getElementById("stockReorderBar");
+      if (reoBar) {
+        if (reo.length) {
+          reoBar.classList.remove("hidden");
+          reoBar.innerHTML = `<strong>Purchase Reorder Advisory:</strong> ` + reo.map((r) => `${AlgoriseShell.esc(r.sku)} low (${r.current_qty} ${AlgoriseShell.esc(r.unit)}, suggest PO +${r.suggested_po_qty} ≈ ${AlgoriseShell.fmtINR(r.estimated_po_cost_inr)})`).join(" · ");
+        } else {
+          reoBar.classList.add("hidden");
+        }
+      }
+      document.getElementById("mvSkuSelect").innerHTML = items.map((s) => `<option value="${AlgoriseShell.esc(s.sku)}">${AlgoriseShell.esc(s.sku)} — ${AlgoriseShell.esc(s.item_name)} (${AlgoriseShell.esc(s.current_qty)} ${AlgoriseShell.esc(s.unit)})</option>`).join("");
+      document.getElementById("stockItemsBody").innerHTML = items.map((s) => {
+        const low = Number(s.current_qty) <= Number(s.reorder_level);
+        return `
+          <tr>
+            <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(s.sku)}</td>
+            <td class="font-medium text-slate-900">${AlgoriseShell.esc(s.item_name)}</td>
+            <td class="text-slate-600">${AlgoriseShell.esc(s.godown)}</td>
+            <td class="text-right num font-bold">${AlgoriseShell.esc(s.current_qty)} ${AlgoriseShell.esc(s.unit)}</td>
+            <td class="text-right num">${AlgoriseShell.fmtINR(s.unit_cost_inr)}</td>
+            <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${low ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${low ? "LOW STOCK" : "HEALTHY"}</span></td>
+          </tr>`;
+      }).join("");
+
+      const mvs = mvRes.movements || [];
+      document.getElementById("stockMovementsBody").innerHTML = mvs.slice(0, 10).map((m) => `
+        <tr>
+          <td><span class="px-2 py-0.5 rounded text-[10px] font-bold ${m.mv_type === "INWARD_GRN" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}">${m.mv_type === "INWARD_GRN" ? "GRN IN" : "GATEPASS"}</span></td>
+          <td class="num text-slate-800">${AlgoriseShell.esc(m.sku)}</td>
+          <td class="text-right num font-semibold">${AlgoriseShell.esc(m.qty)}</td>
+          <td class="num text-slate-600">${AlgoriseShell.esc(m.balance_after)}</td>
+        </tr>`).join("");
+
+      const leaves = lvRes.leaves || [];
+      document.getElementById("leavesTableBody").innerHTML = leaves.map((lv) => `
+        <tr>
+          <td class="font-medium text-slate-900">${AlgoriseShell.esc(lv.emp_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(lv.emp_code)})</span></td>
+          <td class="text-slate-700">${AlgoriseShell.esc(lv.leave_type)}</td>
+          <td class="num text-[11px] text-slate-600">${AlgoriseShell.esc(lv.from_date)} &rarr; ${AlgoriseShell.esc(lv.to_date)}</td>
+          <td class="text-right num">${AlgoriseShell.esc(lv.days_count)}</td>
+          <td class="text-slate-600">${AlgoriseShell.esc(lv.reason || "—")}</td>
+          <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            lv.status === "APPROVED" ? "bg-emerald-100 text-emerald-800" : lv.status === "REJECTED" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"
+          }">${AlgoriseShell.esc(lv.status)}</span></td>
+          <td class="whitespace-nowrap">
+            ${lv.status === "PENDING" ? `
+              <button type="button" onclick="decideLeave('${AlgoriseShell.esc(lv.leave_id)}', 'APPROVED')" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold mr-1">Approve</button>
+              <button type="button" onclick="decideLeave('${AlgoriseShell.esc(lv.leave_id)}', 'REJECTED')" class="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-semibold">Reject</button>
+            ` : "<span class='text-[11px] text-slate-400'>Finalized</span>"}
+          </td>
+        </tr>`).join("");
+    }
+
     async function loadAllHrmsData() {
+      const snap = HrmsLocalStore.snapshotResponses();
+      renderHrmsSnapshot(snap.sum, snap.empRes, snap.camRes, snap.punchRes, snap.stkRes, snap.mvRes, snap.lvRes);
       const w = wsId();
       try {
         const [sum, empRes, camRes, punchRes, stkRes, mvRes, lvRes] = await Promise.all([
@@ -680,107 +806,7 @@
           HrmsLocalStore.request(`/hrms/stock/movements?workspace_id=${encodeURIComponent(w)}`),
           HrmsLocalStore.request(`/hrms/leaves?workspace_id=${encodeURIComponent(w)}`),
         ]);
-        if (sum._offline_fallback) {
-          document.getElementById("punchStatusOut").textContent = "Edge Local Mode Active (Unit JMFU2 Offline Store Synced)";
-        }
-
-        const k = sum.kpis || {};
-        document.getElementById("kpiHrmsStaff").textContent = String(k.active_employees ?? 0);
-        document.getElementById("kpiHrmsCams").textContent = String(k.cameras_online ?? 0);
-        document.getElementById("kpiHrmsStockVal").textContent = AlgoriseShell.fmtINR(k.stock_valuation_inr ?? 0);
-        document.getElementById("kpiHrmsPayroll").textContent = k.last_payroll_run
-          ? AlgoriseShell.fmtINR(k.last_payroll_run.net_total_inr)
-          : "Run Payroll";
-
-        const emps = empRes.employees || [];
-        const empOptions = emps.map((e) => `<option value="${AlgoriseShell.esc(e.emp_code)}">${AlgoriseShell.esc(e.emp_code)} — ${AlgoriseShell.esc(e.full_name)}</option>`).join("");
-        document.getElementById("punchEmpSelect").innerHTML = empOptions;
-        document.getElementById("lvEmpSelect").innerHTML = empOptions;
-
-        document.getElementById("employeesTableBody").innerHTML = emps.map((e) => `
-          <tr>
-            <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(e.emp_code)}</td>
-            <td class="font-medium text-slate-900">${AlgoriseShell.esc(e.full_name)}</td>
-            <td><div class="text-slate-900">${AlgoriseShell.esc(e.department)}</div><div class="text-[11px] text-slate-500">${AlgoriseShell.esc(e.designation)}</div></td>
-            <td class="text-slate-600">${AlgoriseShell.esc(e.shift_name)}</td>
-            <td class="text-right num font-semibold">${AlgoriseShell.fmtINR(e.monthly_basic_inr)}</td>
-            <td><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">${e.pf_applicable ? "EPF" : ""}${e.esic_applicable ? " + ESIC" : ""}</span></td>
-            <td class="num text-[11px] text-slate-500">${AlgoriseShell.esc(e.face_template_hash)}</td>
-          </tr>`).join("");
-
-        const cams = camRes.cameras || [];
-        document.getElementById("punchCamSelect").innerHTML = cams.map((c) => `<option value="${AlgoriseShell.esc(c.camera_id)}">${AlgoriseShell.esc(c.camera_id)} — ${AlgoriseShell.esc(c.label)}</option>`).join("");
-        document.getElementById("camerasGrid").innerHTML = cams.map((c) => `
-          <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50 flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-bold text-slate-900">${AlgoriseShell.esc(c.label)}</div>
-              <div class="text-[11px] text-slate-500 num">${AlgoriseShell.esc(c.camera_id)} · ${AlgoriseShell.esc(c.zone)}</div>
-            </div>
-            <button type="button" onclick="pingCamera('${AlgoriseShell.esc(c.camera_id)}')" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">${AlgoriseShell.esc(c.status)} · Ping</button>
-          </div>`).join("");
-
-        const punches = punchRes.punches || [];
-        document.getElementById("punchesTableBody").innerHTML = punches.slice(0, 12).map((p) => `
-          <tr>
-            <td class="font-medium text-slate-900">${AlgoriseShell.esc(p.emp_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(p.emp_code)})</span></td>
-            <td><span class="px-2 py-0.5 rounded text-[10px] font-bold ${p.punch_type === "IN" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-800"}">${AlgoriseShell.esc(p.punch_type)}</span></td>
-            <td class="num text-slate-600">${AlgoriseShell.esc(p.camera_id)}</td>
-            <td class="num text-emerald-700 font-semibold">${Number(p.confidence_pct || 0).toFixed(1)}%</td>
-            <td class="num text-[11px] text-slate-500">${AlgoriseShell.esc(String(p.frame_sha256 || "").slice(0, 16))}…</td>
-          </tr>`).join("");
-
-        const items = stkRes.items || [];
-        const reo = sum.reorder_recommendations || [];
-        const reoBar = document.getElementById("stockReorderBar");
-        if (reoBar) {
-          if (reo.length) {
-            reoBar.classList.remove("hidden");
-            reoBar.innerHTML = `<strong>Purchase Reorder Advisory:</strong> ` + reo.map((r) => `${AlgoriseShell.esc(r.sku)} low (${r.current_qty} ${AlgoriseShell.esc(r.unit)}, suggest PO +${r.suggested_po_qty} ≈ ${AlgoriseShell.fmtINR(r.estimated_po_cost_inr)})`).join(" · ");
-          } else {
-            reoBar.classList.add("hidden");
-          }
-        }
-        document.getElementById("mvSkuSelect").innerHTML = items.map((s) => `<option value="${AlgoriseShell.esc(s.sku)}">${AlgoriseShell.esc(s.sku)} — ${AlgoriseShell.esc(s.item_name)} (${AlgoriseShell.esc(s.current_qty)} ${AlgoriseShell.esc(s.unit)})</option>`).join("");
-        document.getElementById("stockItemsBody").innerHTML = items.map((s) => {
-          const low = Number(s.current_qty) <= Number(s.reorder_level);
-          return `
-            <tr>
-              <td class="num font-semibold text-slate-900">${AlgoriseShell.esc(s.sku)}</td>
-              <td class="font-medium text-slate-900">${AlgoriseShell.esc(s.item_name)}</td>
-              <td class="text-slate-600">${AlgoriseShell.esc(s.godown)}</td>
-              <td class="text-right num font-bold">${AlgoriseShell.esc(s.current_qty)} ${AlgoriseShell.esc(s.unit)}</td>
-              <td class="text-right num">${AlgoriseShell.fmtINR(s.unit_cost_inr)}</td>
-              <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${low ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${low ? "LOW STOCK" : "HEALTHY"}</span></td>
-            </tr>`;
-        }).join("");
-
-        const mvs = mvRes.movements || [];
-        document.getElementById("stockMovementsBody").innerHTML = mvs.slice(0, 10).map((m) => `
-          <tr>
-            <td><span class="px-2 py-0.5 rounded text-[10px] font-bold ${m.mv_type === "INWARD_GRN" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}">${m.mv_type === "INWARD_GRN" ? "GRN IN" : "GATEPASS"}</span></td>
-            <td class="num text-slate-800">${AlgoriseShell.esc(m.sku)}</td>
-            <td class="text-right num font-semibold">${AlgoriseShell.esc(m.qty)}</td>
-            <td class="num text-slate-600">${AlgoriseShell.esc(m.balance_after)}</td>
-          </tr>`).join("");
-
-        const leaves = lvRes.leaves || [];
-        document.getElementById("leavesTableBody").innerHTML = leaves.map((lv) => `
-          <tr>
-            <td class="font-medium text-slate-900">${AlgoriseShell.esc(lv.emp_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(lv.emp_code)})</span></td>
-            <td class="text-slate-700">${AlgoriseShell.esc(lv.leave_type)}</td>
-            <td class="num text-[11px] text-slate-600">${AlgoriseShell.esc(lv.from_date)} &rarr; ${AlgoriseShell.esc(lv.to_date)}</td>
-            <td class="text-right num">${AlgoriseShell.esc(lv.days_count)}</td>
-            <td class="text-slate-600">${AlgoriseShell.esc(lv.reason || "—")}</td>
-            <td><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
-              lv.status === "APPROVED" ? "bg-emerald-100 text-emerald-800" : lv.status === "REJECTED" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"
-            }">${AlgoriseShell.esc(lv.status)}</span></td>
-            <td class="whitespace-nowrap">
-              ${lv.status === "PENDING" ? `
-                <button type="button" onclick="decideLeave('${AlgoriseShell.esc(lv.leave_id)}', 'APPROVED')" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold mr-1">Approve</button>
-                <button type="button" onclick="decideLeave('${AlgoriseShell.esc(lv.leave_id)}', 'REJECTED')" class="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-semibold">Reject</button>
-              ` : "<span class='text-[11px] text-slate-400'>Finalized</span>"}
-            </td>
-          </tr>`).join("");
+        renderHrmsSnapshot(sum, empRes, camRes, punchRes, stkRes, mvRes, lvRes);
       } catch (err) {
         document.getElementById("punchStatusOut").textContent = `Workspace sync error: ${err.message}`;
       }

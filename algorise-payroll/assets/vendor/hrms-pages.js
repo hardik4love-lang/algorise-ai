@@ -1,0 +1,1606 @@
+/**
+ * Algorise PeopleOS - Unified Controller for All Attendance & Payroll Modules
+ * Powers all 11 Attendance pages (non-CCTV) and 9 Payroll subpages with 100% live persistent calculations.
+ */
+
+const AlgorisePages = (function() {
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtInr(num) {
+    const n = Number(num || 0);
+    return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function toast(msg, type) {
+    let box = document.getElementById('algorisePageToast');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'algorisePageToast';
+      box.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:99999;padding:12px 18px;border-radius:10px;font-weight:600;font-size:13px;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);transition:opacity .2s;';
+      document.body.appendChild(box);
+    }
+    box.style.background = type === 'danger' ? '#dc2626' : type === 'warning' ? '#d97706' : '#0f766e';
+    box.textContent = msg;
+    box.style.opacity = '1';
+    clearTimeout(box._t);
+    box._t = setTimeout(() => { box.style.opacity = '0'; }, 3500);
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      bootstrap.Modal.getOrCreateInstance(el).show();
+    } else {
+      el.classList.add('show');
+      el.style.display = 'block';
+      el.style.background = 'rgba(15,23,42,0.55)';
+    }
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      const inst = bootstrap.Modal.getInstance(el);
+      if (inst) inst.hide();
+    } else {
+      el.classList.remove('show');
+      el.style.display = 'none';
+    }
+  }
+
+  function deptOptionsHtml(includeAll) {
+    const depts = ['RO PLANT', 'MAINTENANCE', 'SPOTTING', 'FOLDING', 'GREY LOADING', 'DYEING DEPT (RBC)', 'LABOUR', 'DRUM', 'JET', 'WASHING', 'BOILER & UTILITY', 'ADMINISTRATION'];
+    return (includeAll ? '<option value="ALL">All Departments (10+ Units)</option>' : '') +
+      depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  }
+
+  function empOptionsHtml() {
+    const roster = window.AlgoriseAttendance ? window.AlgoriseAttendance.getRoster() : [];
+    return roster.map(e => `<option value="${esc(e.code)}">${esc(e.code)} — ${esc(e.employee)} (${esc(e.dept)})</option>`).join('');
+  }
+
+  function kpiRowHtml(cards) {
+    return `<div class="row g-3 mb-4">${cards.map(c => `
+      <div class="col-6 col-md-3">
+        <div class="card border-0 shadow-sm h-100" style="border-radius:12px;">
+          <div class="card-body py-3 px-3">
+            <div class="text-muted small fw-semibold text-uppercase" style="font-size:11px;">${esc(c.label)}</div>
+            <div class="fs-4 fw-bold mt-1" style="color:${c.color || '#0f172a'};">${esc(c.value)}</div>
+            ${c.sub ? `<div class="text-muted" style="font-size:11px;">${esc(c.sub)}</div>` : ''}
+          </div>
+        </div>
+      </div>`).join('')}</div>`;
+  }
+
+  function breadcrumbHtml(title) {
+    return `<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+      <div>
+        <h4 class="fw-bold mb-0">${esc(title)}</h4>
+        <div class="text-muted small">Process House HRMS &bull; Unit JMFU2 (17-33-37, Tantithaiya, Surat)</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="attendance.html" class="btn btn-sm btn-outline-primary">Daily Muster</a>
+        <a href="payroll.html" class="btn btn-sm btn-outline-success">Payroll Console</a>
+      </div>
+    </div>`;
+  }
+
+  // 1. attendance.html - Daily Muster & Interactive Shift Attendance Register
+  function mountAttendancePage(root) {
+    let selectedDate = new Date().toISOString().slice(0, 10);
+    let deptFilter = 'ALL';
+    let searchQ = '';
+
+    function render() {
+      const rows = AlgoriseAttendance.getDailyMuster(selectedDate);
+      const filtered = rows.filter(r =>
+        (deptFilter === 'ALL' || r.dept === deptFilter) &&
+        (!searchQ || r.employee.toLowerCase().includes(searchQ) || r.code.toLowerCase().includes(searchQ) || r.dept.toLowerCase().includes(searchQ))
+      );
+      const presentCnt = rows.filter(r => r.status === 'Present').length;
+      const absentCnt = rows.filter(r => r.status === 'Absent').length;
+      const halfCnt = rows.filter(r => r.status === 'Half Day').length;
+      const totalOt = rows.reduce((s, r) => s + Number(r.otHours || 0), 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Daily Attendance Muster (Live Register)')}
+        ${kpiRowHtml([
+          { label: 'Present Operators', value: `${presentCnt} / ${rows.length} (Unit: 481 / 493)`, color: '#15803d', sub: 'Synced with Gate & Shifts' },
+          { label: 'Half Day / Short Shift', value: halfCnt, color: '#d97706', sub: 'Below 8.0h Full Shift' },
+          { label: 'Absent / Unmarked', value: absentCnt, color: '#dc2626', sub: 'Flagged for Supervisor Review' },
+          { label: 'Total 2x OT Hours Today', value: totalOt.toFixed(1) + ' hrs', color: '#0f766e', sub: 'Factories Act Sec 59 Ready' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Muster Date</label>
+                <input type="date" id="attDateIn" class="form-control form-control-sm" value="${esc(selectedDate)}">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Department</label>
+                <select id="attDeptSel" class="form-select form-select-sm">${deptOptionsHtml(true)}</select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Search Employee / Code</label>
+                <input type="text" id="attSearchIn" class="form-control form-control-sm" placeholder="Name or EMP-..." value="${esc(searchQ)}">
+              </div>
+              <div class="col-md-4 d-flex gap-2 flex-wrap justify-content-md-end">
+                <button type="button" id="btnBulkPresent" class="btn btn-sm btn-success">Bulk Mark Present</button>
+                <button type="button" id="btnExportMuster" class="btn btn-sm btn-outline-primary">Export CSV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Code</th><th>Employee Name</th><th>Department &amp; Shift</th>
+                  <th>Check-In</th><th>Check-Out</th><th>Worked / 2x OT</th>
+                  <th>Status</th><th>Source</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(r => `
+                  <tr data-code="${esc(r.code)}">
+                    <td class="fw-bold text-primary small">${esc(r.code)}</td>
+                    <td><div class="fw-semibold">${esc(r.employee)}</div><div class="text-muted small">${esc(r.designation)}</div></td>
+                    <td><div class="small fw-semibold">${esc(r.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(r.shift)}</div></td>
+                    <td><input type="time" class="form-control form-control-sm att-in" style="width:110px;" value="${r.inTime && r.inTime !== '-' ? esc(r.inTime) : ''}"></td>
+                    <td><input type="time" class="form-control form-control-sm att-out" style="width:110px;" value="${r.outTime && r.outTime !== '-' ? esc(r.outTime) : ''}"></td>
+                    <td class="small fw-semibold">${Number(r.workedHours || 0).toFixed(1)}h <span class="text-success">(+${Number(r.otHours || 0).toFixed(1)}h OT)</span></td>
+                    <td>
+                      <select class="form-select form-select-sm att-status" style="width:120px;">
+                        ${['Present', 'Half Day', 'Absent', 'Week Off', 'On Leave'].map(st => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                      </select>
+                    </td>
+                    <td class="small text-muted">${esc(r.source)}</td>
+                    <td><button type="button" class="btn btn-xs btn-sm btn-primary att-save-btn">Save</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#attDeptSel').value = deptFilter;
+      root.querySelector('#attDateIn').onchange = e => { selectedDate = e.target.value; render(); };
+      root.querySelector('#attDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#attSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#btnBulkPresent').onclick = () => {
+        const res = AlgoriseAttendance.bulkMarkPresent(deptFilter, selectedDate);
+        toast(`Marked ${res.updated} worker(s) Present for ${selectedDate}.`, 'success');
+        render();
+      };
+      root.querySelector('#btnExportMuster').onclick = () => {
+        const hdr = 'Date,Emp Code,Employee Name,Department,In Time,Out Time,Worked Hours,OT Hours,Status,Source';
+        const lines = filtered.map(r => `${selectedDate},${r.code},"${r.employee}","${r.dept}",${r.inTime},${r.outTime},${r.workedHours},${r.otHours},${r.status},"${r.source}"`);
+        downloadFile(`Daily_Muster_${selectedDate}.csv`, [hdr, ...lines].join('\n'));
+      };
+      root.querySelectorAll('.att-save-btn').forEach(btn => {
+        btn.onclick = () => {
+          const tr = btn.closest('tr');
+          const code = tr.dataset.code;
+          const inTime = tr.querySelector('.att-in').value || '-';
+          const outTime = tr.querySelector('.att-out').value || '-';
+          const status = tr.querySelector('.att-status').value;
+          AlgoriseAttendance.markMuster(code, { inTime, outTime, status, source: 'Supervisor Edit' }, selectedDate);
+          toast(`Saved attendance for ${code} (${status})`, 'success');
+          render();
+        };
+      });
+    }
+    render();
+  }
+
+  // 2. attendance-logs.html - Unified Biometric, QR, NFC, GPS & Manual Logs
+  function mountAttendanceLogsPage(root) {
+    let methodFilter = 'ALL';
+    let searchQ = '';
+
+    function render() {
+      const punches = AlgoriseAttendance.getPunches();
+      const filtered = punches.filter(p =>
+        (methodFilter === 'ALL' || (p.method || '').toLowerCase().includes(methodFilter.toLowerCase())) &&
+        (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ))
+      );
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Attendance Punch Logs (Biometric, QR, NFC, GPS & Manual)')}
+        ${kpiRowHtml([
+          { label: 'Total Verified Punches', value: punches.length, color: '#0f172a', sub: 'Immutable SHA-256 Trail' },
+          { label: 'Queued Offline', value: AlgoriseAttendance.getOfflineQueue().length, color: '#d97706', sub: 'Auto-syncs on reconnect' },
+          { label: 'Check-In Events', value: punches.filter(p => p.type === 'CHECK_IN').length, color: '#15803d', sub: 'Shift Start Gate Scans' },
+          { label: 'Check-Out Events', value: punches.filter(p => p.type === 'CHECK_OUT').length, color: '#2563eb', sub: 'Shift End Gate Scans' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Punch Source Filter</label>
+                <select id="logMethodSel" class="form-select form-select-sm">
+                  <option value="ALL">All Methods</option>
+                  <option value="ZKTeco">ZKTeco / Biometric</option>
+                  <option value="QR">QR Scanner</option>
+                  <option value="NFC">NFC Tap</option>
+                  <option value="GPS">GPS Geofence</option>
+                  <option value="Manual">Manual Override</option>
+                  <option value="Face">Face Kiosk</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Search Employee / Code</label>
+                <input type="text" id="logSearchIn" class="form-control form-control-sm" placeholder="Search operator..." value="${esc(searchQ)}">
+              </div>
+              <div class="col-md-5 d-flex gap-2 justify-content-md-end flex-wrap">
+                <button type="button" id="btnAddManualLog" class="btn btn-sm btn-primary">+ Add Manual Attendance</button>
+                <button type="button" id="btnSyncOffline" class="btn btn-sm btn-outline-warning">Sync Offline Queue</button>
+                <button type="button" id="btnExportLogs" class="btn btn-sm btn-outline-success">Export CSV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Punch ID</th><th>Employee</th><th>Department</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
+              </thead>
+              <tbody>
+                ${filtered.map(p => `
+                  <tr>
+                    <td class="small fw-bold text-primary">${esc(p.id)}</td>
+                    <td><div class="fw-semibold">${esc(p.employee)}</div><div class="text-muted small">${esc(p.code)}</div></td>
+                    <td class="small">${esc(p.dept)}</td>
+                    <td class="small">${esc(p.time)}</td>
+                    <td><span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span></td>
+                    <td class="small fw-semibold">${esc(p.method)}</td>
+                    <td class="small text-muted">${esc(p.location || 'JMFU2 Gate 1')}</td>
+                    <td class="small font-monospace text-muted">${esc(String(p.sha256 || '').slice(0, 12))}...</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="manualLogModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Record Manual Attendance Punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('manualLogModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="manEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Punch Type</label><select id="manTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Gate / Location</label><input id="manLocIn" class="form-control form-control-sm" value="HR Admin Office (JMFU2)"></div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('manualLogModal')">Cancel</button>
+              <button type="button" id="btnSaveManualPunch" class="btn btn-sm btn-primary">Record Punch</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#logMethodSel').value = methodFilter;
+      root.querySelector('#logMethodSel').onchange = e => { methodFilter = e.target.value; render(); };
+      root.querySelector('#logSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#btnAddManualLog').onclick = () => openModal('manualLogModal');
+      root.querySelector('#btnSyncOffline').onclick = () => {
+        const res = AlgoriseAttendance.syncOfflineQueue();
+        toast(`Synced ${res.synced} queued punch(es).`, 'success');
+        render();
+      };
+      root.querySelector('#btnExportLogs').onclick = () => downloadFile('Attendance_Logs_JMFU2.csv', AlgoriseAttendance.generateLogsCsv());
+      root.querySelector('#btnSaveManualPunch').onclick = () => {
+        const code = root.querySelector('#manEmpSel').value;
+        const type = root.querySelector('#manTypeSel').value;
+        const location = root.querySelector('#manLocIn').value;
+        AlgoriseAttendance.recordPunch({ code, type, method: 'Manual Supervisor Override', location, bypassCooldown: true });
+        closeModal('manualLogModal');
+        toast(`Manual ${type} recorded for ${code}`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 3. attendance-report.html - Full Attendance Summary Table & Report Export
+  function mountAttendanceReportPage(root) {
+    let deptFilter = 'ALL';
+    let monthFilter = '2026-12';
+
+    function render() {
+      const matrix = AlgoriseAttendance.getMonthlyMatrix(monthFilter, deptFilter);
+      const totPresent = matrix.reduce((s, r) => s + r.presentDays, 0);
+      const totAbsent = matrix.reduce((s, r) => s + r.absentDays, 0);
+      const totOt = matrix.reduce((s, r) => s + r.otHours, 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Attendance Summary Report')}
+        ${kpiRowHtml([
+          { label: 'Operators Included', value: matrix.length, color: '#0f172a', sub: `Unit Period: ${monthFilter}` },
+          { label: 'Aggregate Present Days', value: totPresent.toFixed(1), color: '#15803d', sub: 'Full + Half Day Equivalent' },
+          { label: 'Aggregate Absent Days', value: totAbsent, color: '#dc2626', sub: 'Loss of Pay (LOP) Days' },
+          { label: 'Cumulative 2x OT Hours', value: totOt.toFixed(1) + ' hrs', color: '#0f766e', sub: 'Synced to Payroll' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Month</label>
+                <input type="month" id="repMonthIn" class="form-control form-control-sm" value="${esc(monthFilter)}">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Department</label>
+                <select id="repDeptSel" class="form-select form-select-sm">${deptOptionsHtml(true)}</select>
+              </div>
+              <div class="col-md-5 d-flex gap-2 justify-content-md-end flex-wrap">
+                <button type="button" id="btnPrintRep" class="btn btn-sm btn-outline-secondary" onclick="window.print()">Print Report</button>
+                <button type="button" id="btnCsvRep" class="btn btn-sm btn-success">Export Report CSV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp Code</th><th>Employee Name</th><th>Department</th><th>Present</th><th>Half Day</th><th>Absent</th><th>Week Off</th><th>Payable Days</th><th>2x OT Hours</th><th>Attendance %</th></tr>
+              </thead>
+              <tbody>
+                ${matrix.map(r => {
+                  const pct = ((r.presentDays + r.weekOffs) / r.daysInMonth * 100).toFixed(1);
+                  return `<tr>
+                    <td class="fw-bold text-primary small">${esc(r.code)}</td>
+                    <td class="fw-semibold">${esc(r.employee)}</td>
+                    <td class="small">${esc(r.dept)}</td>
+                    <td class="text-success fw-bold">${r.presentDays}</td>
+                    <td class="text-warning">${r.halfDays}</td>
+                    <td class="text-danger fw-bold">${r.absentDays}</td>
+                    <td>${r.weekOffs}</td>
+                    <td class="fw-bold">${r.payableDays} / ${r.daysInMonth}</td>
+                    <td class="fw-bold text-primary">${r.otHours} hrs</td>
+                    <td><span class="badge ${Number(pct) >= 90 ? 'bg-success' : 'bg-warning text-dark'}">${pct}%</span></td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#repDeptSel').value = deptFilter;
+      root.querySelector('#repMonthIn').onchange = e => { monthFilter = e.target.value || '2026-12'; render(); };
+      root.querySelector('#repDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#btnCsvRep').onclick = () => downloadFile(`Attendance_Report_${monthFilter}.csv`, AlgoriseAttendance.generateMonthlyCsv(monthFilter, deptFilter));
+    }
+    render();
+  }
+
+  // 4. monthly-report.html - Interactive 31-Day Muster & Form 28 Grid
+  function mountMonthlyReportPage(root) {
+    let yearMonth = '2026-12';
+    let deptFilter = 'ALL';
+
+    function render() {
+      const matrix = AlgoriseAttendance.getMonthlyMatrix(yearMonth, deptFilter);
+      const daysInMonth = matrix[0] ? matrix[0].daysInMonth : 31;
+      const dayCols = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+
+      root.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div>
+            <h1 class="text-lg font-extrabold text-slate-900">Monthly Status Report &amp; Form 28 Muster</h1>
+            <p class="text-xs text-slate-500">Live 31-day attendance grid synced with Daily Muster, QR, NFC, ZKTeco ADMS &amp; GPS logs</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="month" id="monMonthIn" value="${esc(yearMonth)}" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+            <select id="monDeptSel" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold">${deptOptionsHtml(true)}</select>
+            <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Print Form 28</button>
+            <button type="button" id="btnExportMon" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">Export Muster CSV</button>
+          </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px] text-left border-collapse">
+              <thead class="bg-slate-100 text-slate-700 font-bold">
+                <tr>
+                  <th class="p-2 border border-slate-200 sticky left-0 bg-slate-100 z-10 min-w-[180px]">Operator</th>
+                  <th class="p-2 border border-slate-200">Dept</th>
+                  ${dayCols.map(d => `<th class="p-1 border border-slate-200 text-center min-w-[24px]">${d}</th>`).join('')}
+                  <th class="p-2 border border-slate-200 text-center bg-emerald-50">P</th>
+                  <th class="p-2 border border-slate-200 text-center bg-rose-50">A</th>
+                  <th class="p-2 border border-slate-200 text-center bg-blue-50">OT</th>
+                  <th class="p-2 border border-slate-200 text-center font-extrabold">Payable</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${matrix.map(r => `
+                  <tr class="hover:bg-slate-50">
+                    <td class="p-2 border border-slate-200 sticky left-0 bg-white font-semibold text-slate-900">
+                      ${esc(r.employee)} <span class="text-[10px] text-blue-600 font-mono">(${esc(r.code)})</span>
+                    </td>
+                    <td class="p-2 border border-slate-200 text-slate-600 whitespace-nowrap">${esc(r.dept)}</td>
+                    ${r.days.map(m => {
+                      const cls = m === 'P' ? 'text-emerald-700 bg-emerald-50 font-bold' :
+                                  m === 'A' ? 'text-rose-700 bg-rose-50 font-bold' :
+                                  m === 'HD' ? 'text-amber-700 bg-amber-50 font-bold' :
+                                  'text-blue-700 bg-blue-50';
+                      return `<td class="p-1 border border-slate-200 text-center ${cls}">${m}</td>`;
+                    }).join('')}
+                    <td class="p-2 border border-slate-200 text-center font-bold text-emerald-700">${r.presentDays}</td>
+                    <td class="p-2 border border-slate-200 text-center font-bold text-rose-700">${r.absentDays}</td>
+                    <td class="p-2 border border-slate-200 text-center font-bold text-blue-700">${r.otHours}h</td>
+                    <td class="p-2 border border-slate-200 text-center font-extrabold text-slate-900">${r.payableDays}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#monDeptSel').value = deptFilter;
+      root.querySelector('#monMonthIn').onchange = e => { yearMonth = e.target.value || '2026-12'; render(); };
+      root.querySelector('#monDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#btnExportMon').onclick = () => downloadFile(`Monthly_Form28_${yearMonth}.csv`, AlgoriseAttendance.generateMonthlyCsv(yearMonth, deptFilter));
+    }
+    render();
+  }
+
+  // 5. biometric-devices.html - ZKTeco / eSSL / Matrix ADMS Device Fleet + Live Sync
+  function mountBiometricDevicesPage(root) {
+    function render() {
+      const devices = AlgoriseAttendance.getDevices();
+      const pendingTot = devices.reduce((s, d) => s + Number(d.pendingLogs || 0), 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Biometric Hardware Devices (ZKTeco ADMS / eSSL / Matrix)')}
+        ${kpiRowHtml([
+          { label: 'Active Terminals', value: `${devices.length} ONLINE`, color: '#15803d', sub: 'TCP/IP ADMS Protocol Active' },
+          { label: 'Queued Gate Logs', value: pendingTot, color: '#d97706', sub: 'Ready to Pull into Muster' },
+          { label: 'Enrolled Plant Staff', value: '493', color: '#0f172a', sub: 'Synced across JMFU2 Gates' },
+          { label: 'ADMS Server Endpoint', value: '/iclock/cdata', color: '#0f766e', sub: 'Push Mode Enabled' }
+        ])}
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="small text-muted">Click <strong>Sync Device</strong> on any terminal to ingest live punches into Attendance Logs &amp; Daily Muster.</div>
+          <div class="d-flex gap-2">
+            <button type="button" id="btnSyncAllDev" class="btn btn-sm btn-success">Sync All Terminals</button>
+            <button type="button" id="btnAddDev" class="btn btn-sm btn-primary">+ Register Terminal</button>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Device ID</th><th>Terminal Name &amp; Brand</th><th>Serial Number</th><th>Local IP</th><th>Users</th><th>Pending Logs</th><th>Last Sync</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                ${devices.map(d => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(d.id)}</td>
+                    <td><div class="fw-semibold">${esc(d.name)}</div><div class="text-muted small">${esc(d.brand)} &bull; ${esc(d.branch)}</div></td>
+                    <td class="font-monospace small">${esc(d.serial)}</td>
+                    <td class="font-monospace small">${esc(d.ip)}</td>
+                    <td class="fw-semibold">${d.users}</td>
+                    <td><span class="badge ${d.pendingLogs > 0 ? 'bg-warning text-dark' : 'bg-secondary'}">${d.pendingLogs} queued</span></td>
+                    <td class="small">${esc(d.lastSync)}</td>
+                    <td><span class="badge bg-success">${esc(d.status)}</span></td>
+                    <td><button type="button" class="btn btn-sm btn-outline-primary dev-sync-btn" data-id="${esc(d.id)}">Sync Now</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="addDevModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Add Biometric ADMS Terminal</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('addDevModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Device Name</label><input id="devNameIn" class="form-control form-control-sm" placeholder="e.g. Jet Dyeing Gate eSSL F22"></div>
+              <div class="row g-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Brand / Protocol</label><select id="devBrandSel" class="form-select form-select-sm"><option>ZKTeco ADMS</option><option>eSSL Push SDK</option><option>Matrix Cosec</option></select></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Serial Number</label><input id="devSerialIn" class="form-control form-control-sm" placeholder="BJK19480099"></div>
+              </div>
+              <div class="mt-2"><label class="form-label small fw-semibold">LAN IP Address</label><input id="devIpIn" class="form-control form-control-sm" value="192.168.1.228"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('addDevModal')">Cancel</button>
+              <button type="button" id="btnSaveDev" class="btn btn-sm btn-primary">Register Device</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelectorAll('.dev-sync-btn').forEach(btn => {
+        btn.onclick = () => {
+          const res = AlgoriseAttendance.syncDevice(btn.dataset.id);
+          toast(`Pulled ${res.synced} biometric punches from ${res.device.name}`, 'success');
+          render();
+        };
+      });
+      root.querySelector('#btnSyncAllDev').onclick = () => {
+        let tot = 0;
+        AlgoriseAttendance.getDevices().forEach(d => { tot += AlgoriseAttendance.syncDevice(d.id).synced; });
+        toast(`Synced all terminals (${tot} biometric punches recorded).`, 'success');
+        render();
+      };
+      root.querySelector('#btnAddDev').onclick = () => openModal('addDevModal');
+      root.querySelector('#btnSaveDev').onclick = () => {
+        AlgoriseAttendance.addDevice({
+          name: root.querySelector('#devNameIn').value || 'New Gate Terminal',
+          brand: root.querySelector('#devBrandSel').value,
+          serial: root.querySelector('#devSerialIn').value,
+          ip: root.querySelector('#devIpIn').value
+        });
+        closeModal('addDevModal');
+        toast('New biometric device registered.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 6. qr.html - QR Attendance Stations + Live Scan Punch Simulator
+  function mountQrPage(root) {
+    function qrSvg(token) {
+      let cells = '';
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 7; c++) {
+          const ch = token.charCodeAt((r * 7 + c) % token.length);
+          const corner = (r < 2 && c < 2) || (r < 2 && c > 4) || (r > 4 && c < 2);
+          if (corner || (ch + r * 3 + c) % 2 === 0) {
+            cells += `<rect x="${c * 10 + 5}" y="${r * 10 + 5}" width="8" height="8" rx="1" fill="#0f172a"/>`;
+          }
+        }
+      }
+      return `<svg width="80" height="80" viewBox="0 0 80 80" style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;">${cells}</svg>`;
+    }
+
+    function render() {
+      const stations = AlgoriseAttendance.getQrStations();
+      root.innerHTML = `
+        ${breadcrumbHtml('QR Code Gate Attendance Stations')}
+        <div class="card border-0 shadow-sm mb-4" style="border-radius:12px;">
+          <div class="card-body">
+            <h6 class="fw-bold mb-2">Live QR Gate Punch Action</h6>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">QR Station</label>
+                <select id="qrStationSel" class="form-select form-select-sm">${stations.map(s => `<option value="${esc(s.id)}">${esc(s.title)} (${esc(s.token)})</option>`).join('')}</select>
+              </div>
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Operator</label>
+                <select id="qrEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+              </div>
+              <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Type</label>
+                <select id="qrTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select>
+              </div>
+              <div class="col-md-2"><button type="button" id="btnQrPunch" class="btn btn-sm btn-success w-100">Record QR Scan</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="row g-3">
+          ${stations.map(s => `
+            <div class="col-md-6">
+              <div class="card border-0 shadow-sm h-100" style="border-radius:12px;">
+                <div class="card-body d-flex align-items-center gap-3">
+                  ${qrSvg(s.token)}
+                  <div class="flex-grow-1">
+                    <div class="d-flex justify-content-between align-items-center">
+                      <h6 class="fw-bold mb-1">${esc(s.title)}</h6>
+                      <span class="badge bg-success">${esc(s.status)}</span>
+                    </div>
+                    <div class="small text-muted">${esc(s.branch)} &bull; ${esc(s.dept)}</div>
+                    <div class="small font-monospace text-primary mt-1">${esc(s.token)}</div>
+                    <div class="small fw-semibold mt-1">Scans Today: <span class="text-success">${s.scansToday}</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>`).join('')}
+        </div>`;
+
+      root.querySelector('#btnQrPunch').onclick = () => {
+        const res = AlgoriseAttendance.triggerQrPunch(
+          root.querySelector('#qrStationSel').value,
+          root.querySelector('#qrEmpSel').value,
+          root.querySelector('#qrTypeSel').value
+        );
+        toast(`QR ${res.type} recorded for ${res.employee} & synced to Daily Muster.`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 7. nfc.html - NFC Card Gate Readers + Tap Simulator
+  function mountNfcPage(root) {
+    function render() {
+      const tags = AlgoriseAttendance.getNfcTags();
+      root.innerHTML = `
+        ${breadcrumbHtml('NFC Badge Gate Readers')}
+        <div class="card border-0 shadow-sm mb-4" style="border-radius:12px;">
+          <div class="card-body">
+            <h6 class="fw-bold mb-2">Tap Operator NFC Smart Card</h6>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">NFC Reader Node</label>
+                <select id="nfcTagSel" class="form-select form-select-sm">${tags.map(t => `<option value="${esc(t.id)}">${esc(t.title)} [${esc(t.uid)}]</option>`).join('')}</select>
+              </div>
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Operator</label>
+                <select id="nfcEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+              </div>
+              <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Type</label>
+                <select id="nfcTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select>
+              </div>
+              <div class="col-md-2"><button type="button" id="btnNfcPunch" class="btn btn-sm btn-primary w-100">Tap NFC Badge</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Reader ID</th><th>Reader Title</th><th>Hardware UID</th><th>Department Scope</th><th>Last Operator</th><th>Taps Today</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                ${tags.map(t => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(t.id)}</td>
+                    <td class="fw-semibold">${esc(t.title)}<div class="text-muted small">${esc(t.branch)}</div></td>
+                    <td class="font-monospace small">${esc(t.uid)}</td>
+                    <td class="small">${esc(t.dept)}</td>
+                    <td class="small fw-semibold">${esc(t.lastEmp)}</td>
+                    <td class="fw-bold text-success">${t.tapsToday}</td>
+                    <td><span class="badge bg-success">${esc(t.status)}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#btnNfcPunch').onclick = () => {
+        const res = AlgoriseAttendance.triggerNfcPunch(
+          root.querySelector('#nfcTagSel').value,
+          root.querySelector('#nfcEmpSel').value,
+          root.querySelector('#nfcTypeSel').value
+        );
+        toast(`NFC tap (${res.type}) recorded for ${res.employee}.`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 8. location-logs.html - GPS Geofence Telemetry & Field Punch
+  function mountLocationLogsPage(root) {
+    function render() {
+      const logs = AlgoriseAttendance.getGpsLogs();
+      root.innerHTML = `
+        ${breadcrumbHtml('GPS & Geofence Attendance Logs')}
+        ${kpiRowHtml([
+          { label: 'Plant Geofence Center', value: '21.1489, 72.9712', color: '#0f172a', sub: 'Plot 17-33-37, Tantithaiya' },
+          { label: 'Allowed Geofence Radius', value: '250 Meters', color: '#0f766e', sub: 'Configurable in Settings' },
+          { label: 'Verified Inside Geofence', value: logs.filter(l => (l.geofence || '').includes('Inside')).length, color: '#15803d', sub: 'Matched Field & Gate Punches' },
+          { label: 'Total GPS Events', value: logs.length, color: '#2563eb', sub: 'Live Mobile PWA Feed' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Operator</label><select id="gpsEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Latitude</label><input id="gpsLatIn" class="form-control form-control-sm" value="21.1490"></div>
+              <div class="col-md-2"><label class="form-label small fw-semibold mb-1">Longitude</label><input id="gpsLngIn" class="form-control form-control-sm" value="72.9711"></div>
+              <div class="col-md-4 d-flex gap-2">
+                <button type="button" id="btnGpsPunch" class="btn btn-sm btn-primary">Record GPS Check-In</button>
+                <button type="button" id="btnExportGps" class="btn btn-sm btn-outline-success">Export CSV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Log ID</th><th>Employee</th><th>Department</th><th>Time</th><th>Coordinates</th><th>Distance</th><th>Geofence Status</th><th>Address</th></tr>
+              </thead>
+              <tbody>
+                ${logs.map(l => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(l.id)}</td>
+                    <td class="fw-semibold">${esc(l.employee)}<div class="text-muted small">${esc(l.empCode)}</div></td>
+                    <td class="small">${esc(l.dept)}</td>
+                    <td class="small">${esc(l.time)}</td>
+                    <td class="font-monospace small">${esc(l.lat)}, ${esc(l.lng)}</td>
+                    <td class="fw-bold">${l.distanceM}m</td>
+                    <td><span class="badge ${(l.geofence || '').includes('Inside') ? 'bg-success' : 'bg-danger'}">${esc(l.geofence)}</span></td>
+                    <td class="small text-muted">${esc(l.address)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#btnGpsPunch').onclick = () => {
+        const rec = AlgoriseAttendance.recordGpsPunch({
+          empCode: root.querySelector('#gpsEmpSel').value,
+          lat: root.querySelector('#gpsLatIn').value,
+          lng: root.querySelector('#gpsLngIn').value,
+          address: 'GIDC Tantithaiya, Surat'
+        });
+        toast(`GPS Punch verified (${rec.geofence}) for ${rec.employee}`, 'success');
+        render();
+      };
+      root.querySelector('#btnExportGps').onclick = () => {
+        const hdr = 'Log ID,Emp Code,Employee,Department,Time,Lat,Lng,Distance (m),Geofence,Address';
+        const lines = AlgoriseAttendance.getGpsLogs().map(l => `${l.id},${l.empCode},"${l.employee}","${l.dept}",${l.time},${l.lat},${l.lng},${l.distanceM},"${l.geofence}","${l.address}"`);
+        downloadFile('GPS_Location_Logs_JMFU2.csv', [hdr, ...lines].join('\n'));
+      };
+    }
+    render();
+  }
+
+  // 9. office-times.html - Shifts & Factory Working Hours
+  function mountOfficeTimesPage(root) {
+    function render() {
+      const shifts = AlgoriseAttendance.getShifts();
+      root.innerHTML = `
+        ${breadcrumbHtml('Shift Timings & Office Schedules')}
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="small text-muted">Active production shifts governing Check-In grace limits, half-day cutoffs, and Sec 59 overtime rules.</div>
+          <button type="button" id="btnAddShift" class="btn btn-sm btn-primary">+ Create Shift Rule</button>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>ID</th><th>Shift Name</th><th>Start Time</th><th>End Time</th><th>Shift Hours</th><th>Grace Period</th><th>OT Starts After</th><th>Week Off</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                ${shifts.map(s => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(s.id)}</td>
+                    <td class="fw-semibold">${esc(s.name)}</td>
+                    <td class="fw-bold">${esc(s.inTime)}</td>
+                    <td class="fw-bold">${esc(s.outTime)}</td>
+                    <td>${s.workingHours} hrs</td>
+                    <td>${s.graceMins} mins</td>
+                    <td>${s.otAfterHours} hrs (2.0x)</td>
+                    <td>${esc(s.weekOff)}</td>
+                    <td><span class="badge bg-success">${s.active ? 'Active' : 'Inactive'}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="shiftModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Add Production Shift</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('shiftModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Shift Title</label><input id="shNameIn" class="form-control form-control-sm" placeholder="e.g. Evening Spotting Shift"></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6"><label class="form-label small fw-semibold">In Time</label><input type="time" id="shIn" class="form-control form-control-sm" value="14:00"></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Out Time</label><input type="time" id="shOut" class="form-control form-control-sm" value="22:00"></div>
+              </div>
+              <div class="row g-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Grace Mins</label><input type="number" id="shGrace" class="form-control form-control-sm" value="15"></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Week Off</label><input id="shOff" class="form-control form-control-sm" value="Sunday"></div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('shiftModal')">Cancel</button>
+              <button type="button" id="btnSaveShift" class="btn btn-sm btn-primary">Save Shift</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#btnAddShift').onclick = () => openModal('shiftModal');
+      root.querySelector('#btnSaveShift').onclick = () => {
+        AlgoriseAttendance.saveShift({
+          name: root.querySelector('#shNameIn').value || 'Custom Factory Shift',
+          inTime: root.querySelector('#shIn').value,
+          outTime: root.querySelector('#shOut').value,
+          graceMins: Number(root.querySelector('#shGrace').value || 15),
+          weekOff: root.querySelector('#shOff').value || 'Sunday',
+          workingHours: 8.0
+        });
+        closeModal('shiftModal');
+        toast('Shift schedule saved.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 10. attendance-settings.html - Rules & Threshold Configurator
+  function mountAttendanceSettingsPage(root) {
+    const cfg = AlgoriseAttendance.getSettings();
+    root.innerHTML = `
+      ${breadcrumbHtml('Attendance Policy & Threshold Settings')}
+      <div class="card border-0 shadow-sm" style="border-radius:12px;">
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-4"><label class="form-label small fw-semibold">Grace Period (Minutes)</label><input type="number" id="setGrace" class="form-control form-control-sm" value="${cfg.graceMinutes}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Full Day Hours</label><input type="number" step="0.5" id="setFull" class="form-control form-control-sm" value="${cfg.fullDayHours}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Half Day Cutoff Hours</label><input type="number" step="0.5" id="setHalf" class="form-control form-control-sm" value="${cfg.halfDayThresholdHours}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Overtime Multiplier (Factories Act)</label><input type="number" step="0.1" id="setOt" class="form-control form-control-sm" value="${cfg.otMultiplier}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Geofence Radius (Meters)</label><input type="number" id="setRad" class="form-control form-control-sm" value="${cfg.geofenceRadiusM}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Anti-Duplicate Cooldown (Seconds)</label><input type="number" id="setCool" class="form-control form-control-sm" value="${cfg.cooldownSeconds}"></div>
+            <div class="col-12 d-flex gap-3 flex-wrap pt-2">
+              <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="setQr" ${cfg.allowQrCheckin ? 'checked' : ''}><label class="form-check-label small fw-semibold">Allow QR Gate Check-In</label></div>
+              <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="setNfc" ${cfg.allowNfcCheckin ? 'checked' : ''}><label class="form-check-label small fw-semibold">Allow NFC Card Tap</label></div>
+              <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="setGps" ${cfg.allowGpsCheckin ? 'checked' : ''}><label class="form-check-label small fw-semibold">Allow GPS Mobile Check-In</label></div>
+            </div>
+            <div class="col-12 pt-2">
+              <button type="button" id="btnSaveAttCfg" class="btn btn-primary btn-sm">Save Attendance Policy</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    root.querySelector('#btnSaveAttCfg').onclick = () => {
+      AlgoriseAttendance.saveSettings({
+        graceMinutes: Number(root.querySelector('#setGrace').value),
+        fullDayHours: Number(root.querySelector('#setFull').value),
+        halfDayThresholdHours: Number(root.querySelector('#setHalf').value),
+        otMultiplier: Number(root.querySelector('#setOt').value),
+        geofenceRadiusM: Number(root.querySelector('#setRad').value),
+        cooldownSeconds: Number(root.querySelector('#setCool').value),
+        allowQrCheckin: root.querySelector('#setQr').checked,
+        allowNfcCheckin: root.querySelector('#setNfc').checked,
+        allowGpsCheckin: root.querySelector('#setGps').checked
+      });
+      toast('Attendance policy & thresholds updated.', 'success');
+    };
+  }
+
+  // 11. daily-credit.html - Live Machine Allocation & Daily Wage Credits (Zero zeros!)
+  function mountDailyCreditPage(root) {
+    let selectedDate = new Date().toISOString().slice(0, 10);
+    let deptFilter = 'ALL';
+
+    function render() {
+      const rows = AlgoriseAttendance.getDailyCredits(selectedDate).filter(r => deptFilter === 'ALL' || r.dept === deptFilter);
+      const totMachines = rows.reduce((s, r) => s + r.uniqueMachines, 0);
+      const totCredits = rows.reduce((s, r) => s + r.dayCredit, 0);
+      const totAmt = rows.reduce((s, r) => s + r.totalAmount, 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Daily Machine & Wage Credit Summary')}
+        ${kpiRowHtml([
+          { label: 'Active Machine Allocations', value: totMachines, color: '#0f172a', sub: 'RBC, Jet, Drum & Folding' },
+          { label: 'Total Day Credits', value: totCredits.toFixed(2), color: '#15803d', sub: 'Live Synced from Muster' },
+          { label: 'Daily Direct Wage Cost', value: fmtInr(totAmt), color: '#0f766e', sub: 'Includes 2x OT Incentive' },
+          { label: 'Date / Branch', value: selectedDate, color: '#2563eb', sub: 'Unit JMFU2 Surat' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body row g-2 align-items-end">
+            <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Date</label><input type="date" id="crdDate" class="form-control form-control-sm" value="${esc(selectedDate)}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Department</label><select id="crdDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+            <div class="col-md-5 d-flex justify-content-md-end"><button type="button" id="btnExportCrd" class="btn btn-sm btn-success">Export Daily Credit CSV</button></div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp Code</th><th>Employee</th><th>Department</th><th>Unique Machines</th><th>Day Credit</th><th>Daily Rate</th><th>2x OT Bonus</th><th>Total Amount</th></tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(r.code)}</td>
+                    <td class="fw-semibold">${esc(r.employee)}</td>
+                    <td class="small">${esc(r.dept)}</td>
+                    <td class="fw-bold">${r.uniqueMachines}</td>
+                    <td><span class="badge ${r.dayCredit > 0 ? 'bg-success' : 'bg-danger'}">${r.dayCredit.toFixed(2)}</span></td>
+                    <td>${fmtInr(r.dailyRate)}</td>
+                    <td class="text-primary fw-semibold">${fmtInr(r.otBonus)}</td>
+                    <td class="fw-bold text-success">${fmtInr(r.totalAmount)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#crdDept').value = deptFilter;
+      root.querySelector('#crdDate').onchange = e => { selectedDate = e.target.value; render(); };
+      root.querySelector('#crdDept').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#btnExportCrd').onclick = () => downloadFile(`Daily_Credit_${selectedDate}.csv`, AlgoriseAttendance.generateDailyCreditCsv(selectedDate));
+    }
+    render();
+  }
+
+  // 12. advance-salaries.html - Saturday Kharchi & Advance Salary Management
+  function mountAdvanceSalariesPage(root) {
+    function render() {
+      const list = AlgorisePayroll.getAdvances();
+      const totApproved = list.filter(a => a.status === 'Approved').reduce((s, a) => s + a.amount, 0);
+      const totPending = list.filter(a => a.status === 'Pending').reduce((s, a) => s + a.amount, 0);
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Saturday Kharchi & Advance Salary Ledger')}
+        ${kpiRowHtml([
+          { label: 'Approved Kharchi Recovery', value: fmtInr(totApproved), color: '#0f766e', sub: 'Auto-deducted in Payroll' },
+          { label: 'Pending Requests', value: fmtInr(totPending), color: '#d97706', sub: 'Awaiting Approval' },
+          { label: 'Total Advance Vouchers', value: list.length, color: '#0f172a', sub: 'December 2026 Cycle' },
+          { label: 'Deduction Engine Sync', value: '100% Live', color: '#15803d', sub: 'Linked to payroll.html' }
+        ])}
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="small text-muted">Approving an advance automatically updates that worker's deduction &amp; Net Salary across the Payroll Console.</div>
+          <div class="d-flex gap-2">
+            <button type="button" id="btnAddAdv" class="btn btn-sm btn-primary">+ Give Advance / Kharchi</button>
+            <button type="button" id="btnCsvAdv" class="btn btn-sm btn-outline-success">Export CSV</button>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>ID</th><th>Employee</th><th>Department</th><th>Date</th><th>Recovery Month</th><th>Reason</th><th>Amount</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                ${list.map(a => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(a.id)}</td>
+                    <td class="fw-semibold">${esc(a.name)}<div class="text-muted small">${esc(a.empCode)}</div></td>
+                    <td class="small">${esc(a.dept)}</td>
+                    <td class="small">${esc(a.date)}</td>
+                    <td class="small">${esc(a.recoveryMonth)}</td>
+                    <td class="small text-muted">${esc(a.reason)}</td>
+                    <td class="fw-bold">${fmtInr(a.amount)}</td>
+                    <td><span class="badge ${a.status === 'Approved' ? 'bg-success' : a.status === 'Rejected' ? 'bg-danger' : 'bg-warning text-dark'}">${esc(a.status)}</span></td>
+                    <td>
+                      ${a.status !== 'Approved' ? `<button type="button" class="btn btn-xs btn-sm btn-success adv-act" data-id="${esc(a.id)}" data-st="Approved">Approve</button>` : ''}
+                      ${a.status === 'Pending' ? `<button type="button" class="btn btn-xs btn-sm btn-outline-danger adv-act" data-id="${esc(a.id)}" data-st="Rejected">Reject</button>` : ''}
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="advModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Issue Saturday Kharchi / Advance Salary</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('advModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="advEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Advance Amount (₹)</label><input type="number" id="advAmtIn" class="form-control form-control-sm" value="1000"></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Reason / Voucher Note</label><input id="advReasonIn" class="form-control form-control-sm" value="Saturday Kharchi Weekly Draw"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('advModal')">Cancel</button>
+              <button type="button" id="btnSaveAdv" class="btn btn-sm btn-primary">Approve &amp; Deduct in Payroll</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#btnAddAdv').onclick = () => openModal('advModal');
+      root.querySelector('#btnSaveAdv').onclick = () => {
+        AlgorisePayroll.addAdvance({
+          empCode: root.querySelector('#advEmpSel').value,
+          amount: Number(root.querySelector('#advAmtIn').value || 500),
+          reason: root.querySelector('#advReasonIn').value,
+          status: 'Approved'
+        });
+        closeModal('advModal');
+        toast('Advance saved & synced to Payroll Net Salary!', 'success');
+        render();
+      };
+      root.querySelectorAll('.adv-act').forEach(b => {
+        b.onclick = () => {
+          AlgorisePayroll.updateAdvanceStatus(b.dataset.id, b.dataset.st);
+          toast(`Advance ${b.dataset.id} marked ${b.dataset.st} & Payroll recalculated.`, 'success');
+          render();
+        };
+      });
+      root.querySelector('#btnCsvAdv').onclick = () => {
+        const hdr = 'ID,Emp Code,Employee,Department,Date,Recovery Month,Reason,Amount,Status';
+        const lines = AlgorisePayroll.getAdvances().map(a => `${a.id},${a.empCode},"${a.name}","${a.dept}",${a.date},"${a.recoveryMonth}","${a.reason}",${a.amount},${a.status}`);
+        downloadFile('Advance_Salary_Kharchi.csv', [hdr, ...lines].join('\n'));
+      };
+    }
+    render();
+  }
+
+  // 13. tax-report.html - Section 115BAC Income Tax & Form 16 Part B Register
+  function mountTaxReportPage(root) {
+    let fy = '2026-27';
+    let deptFilter = 'ALL';
+
+    function render() {
+      const rows = AlgorisePayroll.getTaxReport(fy).filter(r => deptFilter === 'ALL' || r.dept === deptFilter);
+      const totAnnualGross = rows.reduce((s, r) => s + r.annualGross, 0);
+      const totAnnualTax = rows.reduce((s, r) => s + r.annualTax, 0);
+      const exemptCnt = rows.filter(r => r.annualTax === 0).length;
+
+      root.innerHTML = `
+        ${breadcrumbHtml('TDS & Income Tax Report (Section 115BAC + Form 16)')}
+        ${kpiRowHtml([
+          { label: 'Annualized Payroll Taxable Base', value: fmtInr(totAnnualGross), color: '#0f172a', sub: `FY ${fy} New Regime` },
+          { label: 'Standard Deduction u/s 16(ia)', value: '₹75,000', color: '#2563eb', sub: 'Applied Automatically' },
+          { label: 'Rebate u/s 87A Exempt Staff', value: `${exemptCnt} / ${rows.length}`, color: '#15803d', sub: 'Net Taxable <= ₹12,00,000' },
+          { label: 'Annual TDS Liability + 4% Cess', value: fmtInr(totAnnualTax), color: '#b91c1c', sub: 'Form 24Q Ready' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body row g-2 align-items-end">
+            <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Fiscal Year</label>
+              <select id="taxFySel" class="form-select form-select-sm"><option value="2026-27">FY 2026-27 (AY 2027-28)</option><option value="2025-26">FY 2025-26 (AY 2026-27)</option></select>
+            </div>
+            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Department</label><select id="taxDeptSel" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+            <div class="col-md-5 d-flex justify-content-md-end gap-2">
+              <button type="button" id="btnCsvTax" class="btn btn-sm btn-success">Export Tax CSV</button>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp Code</th><th>Employee &amp; PAN</th><th>Department</th><th>Annual Gross</th><th>Std Deduction</th><th>Taxable Income</th><th>Sec 87A Rebate</th><th>Annual Tax</th><th>Monthly TDS</th><th>Form 16</th></tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(r.empCode)}</td>
+                    <td><div class="fw-semibold">${esc(r.name)}</div><div class="font-monospace small text-muted">${esc(r.pan)}</div></td>
+                    <td class="small">${esc(r.dept)}</td>
+                    <td>${fmtInr(r.annualGross)}</td>
+                    <td>${fmtInr(r.stdDeduction)}</td>
+                    <td class="fw-semibold">${fmtInr(r.taxableIncome)}</td>
+                    <td class="text-success">${fmtInr(r.rebate87A)}</td>
+                    <td class="fw-bold ${r.annualTax > 0 ? 'text-danger' : 'text-success'}">${fmtInr(r.annualTax)}</td>
+                    <td class="fw-bold">${fmtInr(r.monthlyTds)}</td>
+                    <td><button type="button" class="btn btn-xs btn-sm btn-outline-primary form16-btn" data-code="${esc(r.empCode)}">Download Form 16</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="form16Modal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Form 16 Certificate Preview</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('form16Modal')"></button></div>
+            <div class="modal-body" id="form16Body"></div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('form16Modal')">Close</button>
+              <button type="button" class="btn btn-sm btn-primary" onclick="window.print()">Print / Save Form 16 PDF</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#taxFySel').value = fy;
+      root.querySelector('#taxDeptSel').value = deptFilter;
+      root.querySelector('#taxFySel').onchange = e => { fy = e.target.value; render(); };
+      root.querySelector('#taxDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#btnCsvTax').onclick = () => downloadFile(`Tax_Report_115BAC_${fy}.csv`, AlgorisePayroll.generateTaxReportCsv(fy));
+      root.querySelectorAll('.form16-btn').forEach(btn => {
+        btn.onclick = () => {
+          const row = AlgorisePayroll.getTaxReport(fy).find(x => x.empCode === btn.dataset.code);
+          if (!row) return;
+          root.querySelector('#form16Body').innerHTML = AlgorisePayroll.generateForm16Html(row);
+          openModal('form16Modal');
+        };
+      });
+    }
+    render();
+  }
+
+  // 14. employee-salaries.html - Editable Salary Master
+  function mountEmployeeSalariesPage(root) {
+    function render() {
+      const records = AlgorisePayroll.getRecords();
+      const sum = AlgorisePayroll.getSummary();
+      root.innerHTML = `
+        ${breadcrumbHtml('Employee Salary Structures & Statutory Masters')}
+        ${kpiRowHtml([
+          { label: 'Active Pay Structures', value: records.length, color: '#0f172a', sub: 'Configured Staff Masters' },
+          { label: 'Total Monthly Gross', value: fmtInr(sum.gross), color: '#0f766e', sub: 'Basic + HRA + 2x OT + Bonus' },
+          { label: 'EPF + ESIC + PT Withheld', value: fmtInr(sum.epf + sum.esic + sum.pt + sum.lwf), color: '#2563eb', sub: '100% Statutory Compliant' },
+          { label: 'Monthly Net Take-Home', value: fmtInr(sum.net), color: '#15803d', sub: 'NEFT / Bank CMS Ready' }
+        ])}
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp Code</th><th>Employee Name</th><th>Department</th><th>Base Basic</th><th>Base HRA</th><th>PF / ESIC</th><th>Gross Pay</th><th>Net Take-Home</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                ${records.map(r => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(r.empCode)}</td>
+                    <td class="fw-semibold">${esc(r.name)}<div class="text-muted small">UAN: ${esc(r.uan)}</div></td>
+                    <td class="small">${esc(r.dept)}</td>
+                    <td class="fw-semibold">${fmtInr(r.baseBasic)}</td>
+                    <td>${fmtInr(r.baseHra)}</td>
+                    <td><span class="badge bg-light text-dark border">${r.pfEligible !== false ? 'EPF 12%' : 'No EPF'} | ${r.esicEligible !== false ? 'ESIC' : 'No ESIC'}</span></td>
+                    <td class="fw-semibold text-primary">${fmtInr(r.gross)}</td>
+                    <td class="fw-bold text-success">${fmtInr(r.net)}</td>
+                    <td><button type="button" class="btn btn-xs btn-sm btn-outline-primary edit-sal-btn" data-code="${esc(r.empCode)}">Edit Structure</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="editSalModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Edit Salary Structure</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('editSalModal')"></button></div>
+            <div class="modal-body">
+              <input type="hidden" id="esCode">
+              <div class="mb-2 fw-bold text-primary" id="esName"></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="esBasic" class="form-control form-control-sm"></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Monthly HRA (₹)</label><input type="number" id="esHra" class="form-control form-control-sm"></div>
+              </div>
+              <div class="d-flex gap-3 mt-2">
+                <div class="form-check form-switch"><input type="checkbox" id="esPf" class="form-check-input"><label class="form-check-label small fw-semibold">EPF Applicable</label></div>
+                <div class="form-check form-switch"><input type="checkbox" id="esEsic" class="form-check-input"><label class="form-check-label small fw-semibold">ESIC Applicable</label></div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('editSalModal')">Cancel</button>
+              <button type="button" id="btnSaveSal" class="btn btn-sm btn-primary">Save &amp; Recalculate</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelectorAll('.edit-sal-btn').forEach(b => {
+        b.onclick = () => {
+          const rec = AlgorisePayroll.getRecords().find(x => x.empCode === b.dataset.code);
+          if (!rec) return;
+          root.querySelector('#esCode').value = rec.empCode;
+          root.querySelector('#esName').textContent = `${rec.name} (${rec.empCode})`;
+          root.querySelector('#esBasic').value = rec.baseBasic;
+          root.querySelector('#esHra').value = rec.baseHra;
+          root.querySelector('#esPf').checked = rec.pfEligible !== false;
+          root.querySelector('#esEsic').checked = rec.esicEligible !== false;
+          openModal('editSalModal');
+        };
+      });
+      root.querySelector('#btnSaveSal').onclick = () => {
+        AlgorisePayroll.updateSalaryStructure(
+          root.querySelector('#esCode').value,
+          root.querySelector('#esBasic').value,
+          root.querySelector('#esHra').value,
+          root.querySelector('#esPf').checked,
+          root.querySelector('#esEsic').checked
+        );
+        closeModal('editSalModal');
+        toast('Salary structure updated & recalculated!', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 15. supervisor-payroll-sheet.html - Accurate Monthly Payroll Spreadsheet (Zero Rs 0.00s!)
+  function mountSupervisorSheetPage(root) {
+    let deptFilter = 'ALL';
+    function render() {
+      const records = AlgorisePayroll.getRecords().filter(r => deptFilter === 'ALL' || r.dept === deptFilter);
+      const sum = records.reduce((a, r) => ({
+        gross: a.gross + r.gross, ded: a.ded + r.deductions, net: a.net + r.net
+      }), { gross: 0, ded: 0, net: 0 });
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Supervisor Monthly Payroll Sheet (Verified Register)')}
+        ${kpiRowHtml([
+          { label: 'Operators in Sheet', value: records.length, color: '#0f172a', sub: 'Unit JMFU2 December 2026' },
+          { label: 'Total Gross Earnings', value: fmtInr(sum.gross), color: '#2563eb', sub: 'Basic + HRA + 2x OT + Bonus' },
+          { label: 'Total Statutory + Kharchi', value: fmtInr(sum.ded), color: '#dc2626', sub: 'EPF + ESIC + PT + LWF + Adv' },
+          { label: 'Net Wage Disbursement', value: fmtInr(sum.net), color: '#15803d', sub: '100% Formula Checked' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body row g-2 align-items-end">
+            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Filter Department</label><select id="supDeptSel" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+            <div class="col-md-8 d-flex justify-content-md-end gap-2">
+              <button type="button" onclick="window.print()" class="btn btn-sm btn-outline-secondary">Print Sheet</button>
+              <button type="button" id="btnExportSupCsv" class="btn btn-sm btn-success">Download Payroll Sheet CSV</button>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp Code</th><th>Employee Name</th><th>Department</th><th>Days / OT</th><th>Earned Basic + HRA</th><th>OT + Bonus</th><th>Gross Salary</th><th>Deductions</th><th>Net Salary</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                ${records.map(r => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(r.empCode)}</td>
+                    <td class="fw-semibold">${esc(r.name)}</td>
+                    <td class="small">${esc(r.dept)}</td>
+                    <td class="small">${r.presentDays}/${r.workingDays}d <span class="text-primary">(${r.otHours}h OT)</span></td>
+                    <td>${fmtInr(r.basic + r.hra)}</td>
+                    <td>${fmtInr(r.otPay + r.bonus)}</td>
+                    <td class="fw-semibold text-primary">${fmtInr(r.gross)}</td>
+                    <td class="text-danger">${fmtInr(r.deductions)}<div class="text-muted" style="font-size:10px;">EPF ${r.epf} | ESIC ${r.esic} | PT ${r.pt} | Adv ${r.advance}</div></td>
+                    <td class="fw-bold text-success">${fmtInr(r.net)}</td>
+                    <td><span class="badge bg-success">${esc(r.status)}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      root.querySelector('#supDeptSel').value = deptFilter;
+      root.querySelector('#supDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#btnExportSupCsv').onclick = () => downloadFile('Supervisor_Payroll_Sheet_JMFU2.csv', AlgorisePayroll.generateSupervisorSheetCsv(records));
+    }
+    render();
+  }
+
+  // 16. employee-loans.html - Staff Loans & EMI Ledger
+  function mountEmployeeLoansPage(root) {
+    function render() {
+      const loans = AlgorisePayroll.getLoans();
+      const totOut = loans.reduce((s, l) => s + l.remaining, 0);
+      root.innerHTML = `
+        ${breadcrumbHtml('Employee Loans & EMI Deductions')}
+        ${kpiRowHtml([
+          { label: 'Active Staff Loans', value: loans.filter(l => l.status === 'Active').length, color: '#0f172a', sub: 'Interest-Free Welfare Loans' },
+          { label: 'Total Outstanding Principal', value: fmtInr(totOut), color: '#b91c1c', sub: 'Remaining EMI Balance' },
+          { label: 'Monthly EMI Recovery', value: fmtInr(loans.filter(l => l.status === 'Active').reduce((s, l) => s + l.emi, 0)), color: '#0f766e', sub: 'Payroll Auto-Deduction' },
+          { label: 'Closed Loans', value: loans.filter(l => l.status === 'Closed').length, color: '#15803d', sub: '100% Settled' }
+        ])}
+        <div class="d-flex justify-content-end mb-3">
+          <button type="button" id="btnAddLoan" class="btn btn-sm btn-primary">+ Sanction Staff Loan</button>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light"><tr><th>Loan ID</th><th>Employee</th><th>Principal</th><th>Tenure / EMI</th><th>Paid EMIs</th><th>Remaining</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                ${loans.map(l => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(l.id)}</td>
+                    <td class="fw-semibold">${esc(l.name)}<div class="text-muted small">${esc(l.empCode)} &bull; ${esc(l.reason)}</div></td>
+                    <td class="fw-bold">${fmtInr(l.amount)}</td>
+                    <td class="small">${l.tenureMonths}m @ ${fmtInr(l.emi)}/mo</td>
+                    <td>${l.paidEmis} / ${l.tenureMonths}</td>
+                    <td class="fw-bold ${l.remaining > 0 ? 'text-danger' : 'text-success'}">${fmtInr(l.remaining)}</td>
+                    <td><span class="badge ${l.status === 'Active' ? 'bg-primary' : 'bg-success'}">${esc(l.status)}</span></td>
+                    <td>${l.status === 'Active' ? `<button type="button" class="btn btn-xs btn-sm btn-outline-success loan-emi-btn" data-id="${esc(l.id)}">Record EMI</button>` : 'Settled'}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="loanModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Sanction Staff Welfare Loan</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('loanModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="lnEmp" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Loan Amount (₹)</label><input type="number" id="lnAmt" class="form-control form-control-sm" value="10000"></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Tenure (Months)</label><input type="number" id="lnTen" class="form-control form-control-sm" value="10"></div>
+              </div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Purpose</label><input id="lnReason" class="form-control form-control-sm" value="Medical / Housing Advance Loan"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('loanModal')">Cancel</button>
+              <button type="button" id="btnSaveLoan" class="btn btn-sm btn-primary">Sanction Loan</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#btnAddLoan').onclick = () => openModal('loanModal');
+      root.querySelectorAll('.loan-emi-btn').forEach(b => {
+        b.onclick = () => {
+          AlgorisePayroll.recordEmiPayment(b.dataset.id);
+          toast('EMI installment posted.', 'success');
+          render();
+        };
+      });
+      root.querySelector('#btnSaveLoan').onclick = () => {
+        const empSel = root.querySelector('#lnEmp');
+        const label = empSel.options[empSel.selectedIndex].text.split('—')[1] || empSel.value;
+        AlgorisePayroll.addLoan({
+          empCode: empSel.value,
+          name: label.trim().split('(')[0].trim(),
+          amount: Number(root.querySelector('#lnAmt').value || 10000),
+          tenureMonths: Number(root.querySelector('#lnTen').value || 10),
+          reason: root.querySelector('#lnReason').value
+        });
+        closeModal('loanModal');
+        toast('New staff loan sanctioned.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 17. reimbursements.html
+  function mountReimbursementsPage(root) {
+    function render() {
+      const list = AlgorisePayroll.getReimbursements();
+      root.innerHTML = `
+        ${breadcrumbHtml('Employee Expense Reimbursements')}
+        <div class="d-flex justify-content-end mb-3">
+          <button type="button" id="btnAddRmb" class="btn btn-sm btn-primary">+ Submit Reimbursement Claim</button>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light"><tr><th>Claim ID</th><th>Employee</th><th>Category &amp; Bill No</th><th>Date</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                ${list.map(r => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(r.id)}</td>
+                    <td class="fw-semibold">${esc(r.name)}<div class="text-muted small">${esc(r.empCode)} &bull; ${esc(r.dept)}</div></td>
+                    <td>${esc(r.category)} <span class="badge bg-light text-dark">${esc(r.billNo)}</span></td>
+                    <td class="small">${esc(r.date)}</td>
+                    <td class="fw-bold">${fmtInr(r.amount)}</td>
+                    <td><span class="badge ${r.status === 'Approved' ? 'bg-success' : r.status === 'Rejected' ? 'bg-danger' : 'bg-warning text-dark'}">${esc(r.status)}</span></td>
+                    <td>${r.status === 'Pending' ? `<button type="button" class="btn btn-xs btn-sm btn-success rmb-btn" data-id="${esc(r.id)}" data-st="Approved">Approve</button> <button type="button" class="btn btn-xs btn-sm btn-outline-danger rmb-btn" data-id="${esc(r.id)}" data-st="Rejected">Reject</button>` : 'Finalized'}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="rmbModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Add Reimbursement Claim</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('rmbModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="rmbEmp" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Expense Category</label><input id="rmbCat" class="form-control form-control-sm" value="Plant Spare / Utility Expense"></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Amount (₹)</label><input type="number" id="rmbAmt" class="form-control form-control-sm" value="750"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('rmbModal')">Cancel</button>
+              <button type="button" id="btnSaveRmb" class="btn btn-sm btn-primary">Submit Claim</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#btnAddRmb').onclick = () => openModal('rmbModal');
+      root.querySelectorAll('.rmb-btn').forEach(b => {
+        b.onclick = () => { AlgorisePayroll.updateReimbursement(b.dataset.id, b.dataset.st); toast(`Claim ${b.dataset.id} ${b.dataset.st}.`, 'success'); render(); };
+      });
+      root.querySelector('#btnSaveRmb').onclick = () => {
+        const sel = root.querySelector('#rmbEmp');
+        const label = sel.options[sel.selectedIndex].text.split('—')[1] || sel.value;
+        AlgorisePayroll.addReimbursement({
+          empCode: sel.value,
+          name: label.trim().split('(')[0].trim(),
+          category: root.querySelector('#rmbCat').value,
+          amount: Number(root.querySelector('#rmbAmt').value || 500)
+        });
+        closeModal('rmbModal');
+        toast('Reimbursement claim submitted.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 18. tadas.html - Travel & Daily Allowances
+  function mountTadasPage(root) {
+    function render() {
+      const list = AlgorisePayroll.getTadas();
+      root.innerHTML = `
+        ${breadcrumbHtml('Travel & Daily Allowances (TADA)')}
+        <div class="d-flex justify-content-end mb-3">
+          <button type="button" id="btnAddTada" class="btn btn-sm btn-primary">+ Log Travel Allowance (TADA)</button>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light"><tr><th>TADA ID</th><th>Employee</th><th>Travel Route</th><th>Mode</th><th>Date</th><th>Allowance</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                ${list.map(t => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(t.id)}</td>
+                    <td class="fw-semibold">${esc(t.name)}<div class="text-muted small">${esc(t.empCode)}</div></td>
+                    <td class="small fw-semibold">${esc(t.route)}</td>
+                    <td class="small">${esc(t.travelMode)}</td>
+                    <td class="small">${esc(t.date)}</td>
+                    <td class="fw-bold">${fmtInr(t.allowance)}</td>
+                    <td><span class="badge ${t.status === 'Approved' ? 'bg-success' : t.status === 'Rejected' ? 'bg-danger' : 'bg-warning text-dark'}">${esc(t.status)}</span></td>
+                    <td>${t.status === 'Pending' ? `<button type="button" class="btn btn-xs btn-sm btn-success td-btn" data-id="${esc(t.id)}" data-st="Approved">Approve</button> <button type="button" class="btn btn-xs btn-sm btn-outline-danger td-btn" data-id="${esc(t.id)}" data-st="Rejected">Reject</button>` : 'Finalized'}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="tadaModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Log TADA Claim</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('tadaModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="tdEmp" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Route / Destination</label><input id="tdRoute" class="form-control form-control-sm" value="Tantithaiya -> Ring Road Textile Market"></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Allowance (₹)</label><input type="number" id="tdAmt" class="form-control form-control-sm" value="650"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('tadaModal')">Cancel</button>
+              <button type="button" id="btnSaveTd" class="btn btn-sm btn-primary">Submit TADA</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#btnAddTada').onclick = () => openModal('tadaModal');
+      root.querySelectorAll('.td-btn').forEach(b => {
+        b.onclick = () => { AlgorisePayroll.updateTada(b.dataset.id, b.dataset.st); toast(`TADA ${b.dataset.id} ${b.dataset.st}.`, 'success'); render(); };
+      });
+      root.querySelector('#btnSaveTd').onclick = () => {
+        const sel = root.querySelector('#tdEmp');
+        const label = sel.options[sel.selectedIndex].text.split('—')[1] || sel.value;
+        AlgorisePayroll.addTada({
+          empCode: sel.value,
+          name: label.trim().split('(')[0].trim(),
+          route: root.querySelector('#tdRoute').value,
+          allowance: Number(root.querySelector('#tdAmt').value || 500)
+        });
+        closeModal('tadaModal');
+        toast('TADA travel claim submitted.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 19. salary-components.html - Statutory Earnings & Deductions Rules
+  function mountSalaryComponentsPage(root) {
+    function render() {
+      const comps = AlgorisePayroll.getSalaryComponents();
+      root.innerHTML = `
+        ${breadcrumbHtml('Salary Components & Statutory Payroll Rules')}
+        <div class="d-flex justify-content-end mb-3">
+          <button type="button" id="btnAddComp" class="btn btn-sm btn-primary">+ Add Custom Component</button>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light"><tr><th>Code</th><th>Component Name</th><th>Type</th><th>Formula / Basis</th><th>Configured Value</th><th>Statutory Mapping</th><th>Status</th></tr></thead>
+              <tbody>
+                ${comps.map(c => `
+                  <tr>
+                    <td class="fw-bold text-primary small">${esc(c.id)}</td>
+                    <td class="fw-semibold">${esc(c.name)}</td>
+                    <td><span class="badge ${c.type === 'Earning' ? 'bg-success' : 'bg-danger'}">${esc(c.type)}</span></td>
+                    <td class="small">${esc(c.calcMode)}</td>
+                    <td class="fw-bold">${esc(c.value)}</td>
+                    <td class="small text-muted">${esc(c.statutory)}</td>
+                    <td><span class="badge bg-success">${c.active ? 'Active' : 'Inactive'}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="compModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Add Salary Component</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('compModal')"></button></div>
+            <div class="modal-body">
+              <div class="mb-2"><label class="form-label small fw-semibold">Name</label><input id="cmpName" class="form-control form-control-sm" placeholder="e.g. Night Shift Allowance"></div>
+              <div class="row g-2">
+                <div class="col-6"><label class="form-label small fw-semibold">Type</label><select id="cmpType" class="form-select form-select-sm"><option>Earning</option><option>Deduction</option></select></div>
+                <div class="col-6"><label class="form-label small fw-semibold">Value / Rule</label><input id="cmpVal" class="form-control form-control-sm" value="₹100 / Shift"></div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('compModal')">Cancel</button>
+              <button type="button" id="btnSaveCmp" class="btn btn-sm btn-primary">Save Component</button>
+            </div>
+          </div></div>
+        </div>`;
+      root.querySelector('#btnAddComp').onclick = () => openModal('compModal');
+      root.querySelector('#btnSaveCmp').onclick = () => {
+        AlgorisePayroll.saveSalaryComponent({
+          name: root.querySelector('#cmpName').value || 'Shift Allowance',
+          type: root.querySelector('#cmpType').value,
+          calcMode: 'Attendance Linked',
+          value: root.querySelector('#cmpVal').value,
+          statutory: 'Included in Gross'
+        });
+        closeModal('compModal');
+        toast('Salary component added.', 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 20. payroll-management.html - Payroll Control Hub & Statutory Filings
+  function mountPayrollManagementPage(root) {
+    function render() {
+      const sum = AlgorisePayroll.getSummary();
+      root.innerHTML = `
+        ${breadcrumbHtml('Payroll Control Center & Compliance Hub')}
+        ${kpiRowHtml([
+          { label: 'Active Pay Cycle Staff', value: sum.count, color: '#0f172a', sub: 'December 2026 Processed' },
+          { label: 'Gross Wage Liability', value: fmtInr(sum.gross), color: '#2563eb', sub: 'Includes 2x OT Sec 59' },
+          { label: 'EPF + ESIC + PT + LWF + Adv', value: fmtInr(sum.epf + sum.esic + sum.pt + sum.lwf + sum.advance), color: '#d97706', sub: 'Auto-synced with Kharchi' },
+          { label: 'Net Disbursement', value: fmtInr(sum.net), color: '#15803d', sub: 'HDFC NEFT CMS Ready' }
+        ])}
+        <div class="row g-3 mb-4">
+          <div class="col-md-6">
+            <div class="card border-0 shadow-sm h-100" style="border-radius:12px;">
+              <div class="card-body">
+                <h6 class="fw-bold mb-2">Statutory Compliance Exports (1-Click)</h6>
+                <p class="small text-muted">Zero-error files generated directly from the live Payroll &amp; Attendance registers.</p>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" id="pmEcr" class="btn btn-sm btn-primary">EPFO ECR 2.0 (.txt)</button>
+                  <button type="button" id="pmEsic" class="btn btn-sm btn-info text-white">ESIC Return (.csv)</button>
+                  <button type="button" id="pmBank" class="btn btn-sm btn-success">HDFC CMS NEFT (.csv)</button>
+                  <button type="button" id="pmTally" class="btn btn-sm btn-dark">Tally Prime (.xml)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card border-0 shadow-sm h-100" style="border-radius:12px;">
+              <div class="card-body">
+                <h6 class="fw-bold mb-2">Connected Payroll Modules</h6>
+                <div class="d-flex flex-wrap gap-2">
+                  <a href="payroll.html" class="btn btn-sm btn-outline-primary">Full Payroll &amp; Payslips</a>
+                  <a href="advance-salaries.html" class="btn btn-sm btn-outline-success">Kharchi / Advances</a>
+                  <a href="employee-salaries.html" class="btn btn-sm btn-outline-secondary">Salary Masters</a>
+                  <a href="tax-report.html" class="btn btn-sm btn-outline-danger">Form 16 / Sec 115BAC</a>
+                  <a href="supervisor-payroll-sheet.html" class="btn btn-sm btn-outline-dark">Supervisor Payroll Sheet</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      root.querySelector('#pmEcr').onclick = () => downloadFile('EPFO_ECR_2_0_Dec2026.txt', AlgorisePayroll.generateEpfoEcrTxt(), 'text/plain');
+      root.querySelector('#pmEsic').onclick = () => downloadFile('ESIC_Contribution_Dec2026.csv', AlgorisePayroll.generateEsicCsv());
+      root.querySelector('#pmBank').onclick = () => downloadFile('HDFC_Bank_CMS_NEFT_Dec2026.csv', AlgorisePayroll.generateBankCmsCsv());
+      root.querySelector('#pmTally').onclick = () => downloadFile('Tally_Payroll_Voucher_Dec2026.xml', AlgorisePayroll.generateTallyXml(), 'application/xml');
+    }
+    render();
+  }
+
+  function autoMount() {
+    const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
+    const root = document.getElementById('algoriseDynamicRoot') || document.querySelector('.page-content');
+    if (!root) return;
+
+    const map = {
+      'attendance.html': mountAttendancePage,
+      'attendance-logs.html': mountAttendanceLogsPage,
+      'attendance-report.html': mountAttendanceReportPage,
+      'monthly-report.html': mountMonthlyReportPage,
+      'attendance-settings.html': mountAttendanceSettingsPage,
+      'biometric-devices.html': mountBiometricDevicesPage,
+      'qr.html': mountQrPage,
+      'nfc.html': mountNfcPage,
+      'office-times.html': mountOfficeTimesPage,
+      'daily-credit.html': mountDailyCreditPage,
+      'location-logs.html': mountLocationLogsPage,
+      'advance-salaries.html': mountAdvanceSalariesPage,
+      'tax-report.html': mountTaxReportPage,
+      'employee-salaries.html': mountEmployeeSalariesPage,
+      'employee-loans.html': mountEmployeeLoansPage,
+      'reimbursements.html': mountReimbursementsPage,
+      'tadas.html': mountTadasPage,
+      'salary-components.html': mountSalaryComponentsPage,
+      'supervisor-payroll-sheet.html': mountSupervisorSheetPage,
+      'payroll-management.html': mountPayrollManagementPage
+    };
+    const fn = map[page];
+    if (fn) fn(root);
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', autoMount);
+    } else {
+      autoMount();
+    }
+  }
+
+  return { closeModal, openModal, autoMount };
+})();
+
+if (typeof window !== 'undefined') {
+  window.AlgorisePages = AlgorisePages;
+}

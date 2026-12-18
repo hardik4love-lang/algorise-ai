@@ -6,10 +6,30 @@
  * - Gujarat Professional Tax (GHN-35-PFT-2022: Exempt <= 12,000, Rs. 200 > 12,000)
  * - Gujarat Labour Welfare Fund (LWF Rs. 6 EE / Rs. 12 ER half-yearly in June & December)
  * - Factories Act Sec 59 (2.0x OT multiplier) + Textile Taka Piece-Rate Floor & Saturday Kharchi
+ * - Income Tax Act Sec 115BAC (FY 2025-26 / 2026-27 Slabs, Rs 75k Std Ded, Sec 87A, 4% Cess) + Form 16
  */
 
 const AlgorisePayroll = (function() {
   const STORAGE_KEY_PAYROLL = 'algorise_payroll_records_v2';
+  const STORAGE_KEY_ADVANCES = 'algorise_payroll_advances_v1';
+  const STORAGE_KEY_LOANS = 'algorise_payroll_loans_v1';
+  const STORAGE_KEY_REIMBURSE = 'algorise_payroll_reimbursements_v1';
+  const STORAGE_KEY_TADA = 'algorise_payroll_tadas_v1';
+  const STORAGE_KEY_COMPONENTS = 'algorise_payroll_components_v1';
+
+  function safeRead(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) return JSON.parse(raw);
+    } catch(e) {}
+    return typeof fallback === 'function' ? fallback() : JSON.parse(JSON.stringify(fallback));
+  }
+
+  function safeWrite(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch(e) {}
+  }
 
   function computeRecord(cfg) {
     const workingDays = Number(cfg.workingDays || 26);
@@ -58,8 +78,10 @@ const AlgorisePayroll = (function() {
     const lwf = (monthNum === 6 || monthNum === 12) ? 6 : 0;
     const erLwf = (monthNum === 6 || monthNum === 12) ? 12 : 0;
 
-    const advance = Number(cfg.advance || 0); // Saturday Kharchi / Advance recovery
-    const deductions = epf + esic + pt + lwf + advance;
+    const advance = Number(cfg.advance || 0);
+    const loanEmi = Number(cfg.loanEmi || 0);
+    const tds = Number(cfg.tds || 0);
+    const deductions = epf + esic + pt + lwf + advance + loanEmi + tds;
     const net = Math.max(0, gross - deductions);
 
     return {
@@ -69,6 +91,7 @@ const AlgorisePayroll = (function() {
       dept: cfg.dept || 'FOLDING',
       designation: cfg.designation || 'Operator',
       age: Number(cfg.age || 32),
+      pan: cfg.pan || 'ABCPR' + String(1000 + Math.floor(Math.random() * 8999)) + 'K',
       uan: cfg.uan || ('10123456' + Math.floor(1000 + Math.random() * 9000)),
       esicNo: cfg.esicNo || ('371234' + Math.floor(1000 + Math.random() * 9000)),
       reasonCode: lopDays > 0 && presentDays === 0 ? '1' : '0',
@@ -82,6 +105,7 @@ const AlgorisePayroll = (function() {
       takas,
       basic: earnedBasic,
       baseBasic,
+      baseHra,
       hra: earnedHra,
       otPay,
       bonus,
@@ -98,8 +122,12 @@ const AlgorisePayroll = (function() {
       lwf,
       erLwf,
       advance,
+      loanEmi,
+      tds,
       deductions,
       net,
+      pfEligible,
+      esicEligible: cfg.esicEligible !== false,
       status: cfg.status || 'Paid',
       paidOn: cfg.paidOn || '15 Dec 2026',
       paidBy: cfg.paidBy || 'Anil Thakker (HDFC NEFT)',
@@ -110,12 +138,54 @@ const AlgorisePayroll = (function() {
   }
 
   const DEFAULT_PAYROLL = [
-    computeRecord({ id: 'PAY-2026-1001', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', designation: 'Department Head', age: 36, uan: '101234567801', esicNo: '3710004401', workingDays: 26, presentDays: 26, otHours: 18, baseBasic: 16000, baseHra: 3200, bonus: 1500, advance: 0, bankAcc: 'HDFC Bank •••• 4012', accountNo: '50100040129811', ifsc: 'HDFC0001204', monthNumber: 12 }),
-    computeRecord({ id: 'PAY-2026-1002', empCode: 'EMP-004', name: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', designation: 'Maintenance Lead', age: 31, uan: '101234567802', esicNo: '3710004402', workingDays: 26, presentDays: 25, otHours: 12, baseBasic: 14500, baseHra: 2900, bonus: 1000, advance: 1000, bankAcc: 'SBI •••• 8821', accountNo: '30112288210044', ifsc: 'SBIN0000488', monthNumber: 12 }),
-    computeRecord({ id: 'PAY-2026-1003', empCode: 'EMP-005', name: 'AMAN SANJAY PANDEY', dept: 'SPOTTING', designation: 'Section Incharge', age: 29, uan: '101234567803', esicNo: '3710004403', workingDays: 26, presentDays: 26, otHours: 14, baseBasic: 14000, baseHra: 2800, bonus: 1200, advance: 0, bankAcc: 'Bank of Baroda •••• 1092', accountNo: '02990100010921', ifsc: 'BARB0SURAT0', monthNumber: 12 }),
-    computeRecord({ id: 'PAY-2026-1004', empCode: 'EMP-007', name: 'DIWAKAR KUMAR MANTESH RAY', dept: 'FOLDING', designation: 'Folding Dress Helper', age: 26, uan: '101234567804', esicNo: '3710004404', workingDays: 26, presentDays: 25, otHours: 16, baseBasic: 11500, baseHra: 2300, bonus: 800, advance: 1000, bankAcc: 'Canara Bank •••• 7731', accountNo: '11220077318802', ifsc: 'CNRB0001122', monthNumber: 12 }),
-    computeRecord({ id: 'PAY-2026-1005', empCode: 'EMP-008', name: 'SUMAN KUMAR UMESH MEHTO', dept: 'FOLDING', designation: 'Folding Dress Helper', age: 24, uan: '101234567805', esicNo: '3710004405', workingDays: 26, presentDays: 24, otHours: 10, baseBasic: 9500, baseHra: 1900, bonus: 400, advance: 1000, bankAcc: 'Bank of Baroda •••• 9923', accountNo: '02990100099234', ifsc: 'BARB0SURAT0', monthNumber: 12 }),
-    computeRecord({ id: 'PAY-2026-1006', empCode: 'EMP-010', name: 'RAMAKANT SINGH NARVADA SINGH', dept: 'DYEING DEPT (RBC)', designation: 'Senior Master (Age 59)', age: 59, uan: '101234567806', esicNo: '3710004406', workingDays: 26, presentDays: 26, otHours: 24, baseBasic: 13500, baseHra: 2700, bonus: 1000, advance: 1500, bankAcc: 'Axis Bank •••• 5518', accountNo: '91201005518223', ifsc: 'UTIB0000124', monthNumber: 12 })
+    computeRecord({ id: 'PAY-2026-1001', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', designation: 'Department Head', age: 36, pan: 'ABCPD4012K', uan: '101234567801', esicNo: '3710004401', workingDays: 26, presentDays: 26, otHours: 18, baseBasic: 16000, baseHra: 3200, bonus: 1500, advance: 0, bankAcc: 'HDFC Bank •••• 4012', accountNo: '50100040129811', ifsc: 'HDFC0001204', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1002', empCode: 'EMP-004', name: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', designation: 'Maintenance Lead', age: 31, pan: 'ABCPN8821M', uan: '101234567802', esicNo: '3710004402', workingDays: 26, presentDays: 25, otHours: 12, baseBasic: 14500, baseHra: 2900, bonus: 1000, advance: 1000, bankAcc: 'SBI •••• 8821', accountNo: '30112288210044', ifsc: 'SBIN0000488', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1003', empCode: 'EMP-005', name: 'AMAN SANJAY PANDEY', dept: 'SPOTTING', designation: 'Section Incharge', age: 29, pan: 'ABCPA1092P', uan: '101234567803', esicNo: '3710004403', workingDays: 26, presentDays: 26, otHours: 14, baseBasic: 14000, baseHra: 2800, bonus: 1200, advance: 0, bankAcc: 'Bank of Baroda •••• 1092', accountNo: '02990100010921', ifsc: 'BARB0SURAT0', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1004', empCode: 'EMP-007', name: 'DIWAKAR KUMAR MANTESH RAY', dept: 'FOLDING', designation: 'Folding Dress Helper', age: 26, pan: 'ABCPR7731Q', uan: '101234567804', esicNo: '3710004404', workingDays: 26, presentDays: 25, otHours: 16, baseBasic: 11500, baseHra: 2300, bonus: 800, advance: 1000, bankAcc: 'Canara Bank •••• 7731', accountNo: '11220077318802', ifsc: 'CNRB0001122', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1005', empCode: 'EMP-008', name: 'SUMAN KUMAR UMESH MEHTO', dept: 'FOLDING', designation: 'Folding Dress Helper', age: 24, pan: 'ABCPM9923L', uan: '101234567805', esicNo: '3710004405', workingDays: 26, presentDays: 24, otHours: 10, baseBasic: 9500, baseHra: 1900, bonus: 400, advance: 1000, bankAcc: 'Bank of Baroda •••• 9923', accountNo: '02990100099234', ifsc: 'BARB0SURAT0', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1006', empCode: 'EMP-010', name: 'RAMAKANT SINGH NARVADA SINGH', dept: 'DYEING DEPT (RBC)', designation: 'Senior Master (Age 59)', age: 59, pan: 'ABCPS5518R', uan: '101234567806', esicNo: '3710004406', workingDays: 26, presentDays: 26, otHours: 24, baseBasic: 13500, baseHra: 2700, bonus: 1000, advance: 1500, bankAcc: 'Axis Bank •••• 5518', accountNo: '91201005518223', ifsc: 'UTIB0000124', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1007', empCode: 'EMP-001', name: 'ANIL JETHMAL RAYMANGA', dept: 'ADMINISTRATION', designation: 'Managing Director', age: 44, pan: 'AAAPR1101C', uan: '101234567800', esicNo: '', workingDays: 26, presentDays: 26, otHours: 0, baseBasic: 95000, baseHra: 19000, bonus: 10000, advance: 0, pfEligible: true, esicEligible: false, bankAcc: 'HDFC Bank •••• 1101', accountNo: '50100011018899', ifsc: 'HDFC0001204', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1008', empCode: 'EMP-003', name: 'RAVI SHANKAR SHARMA', dept: 'JET', designation: 'Jet Operator', age: 34, pan: 'ABCPS7807H', uan: '101234567807', esicNo: '3710004407', workingDays: 26, presentDays: 26, otHours: 20, baseBasic: 15200, baseHra: 3040, bonus: 1200, advance: 500, bankAcc: 'ICICI Bank •••• 3120', accountNo: '00240100312011', ifsc: 'ICIC0000024', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1009', empCode: 'EMP-012', name: 'SONU KAUSHAL KISHOR', dept: 'FOLDING', designation: 'Senior Folder', age: 30, pan: 'ABCPK1204B', uan: '101234567811', esicNo: '3710004411', workingDays: 26, presentDays: 26, otHours: 14, baseBasic: 12400, baseHra: 2480, bonus: 900, advance: 500, bankAcc: 'SBI •••• 6209', accountNo: '30112262098871', ifsc: 'SBIN0000488', monthNumber: 12 }),
+    computeRecord({ id: 'PAY-2026-1010', empCode: 'EMP-015', name: 'RAMESH PATEL', dept: 'GREY LOADING', designation: 'Beam Loader Lead', age: 37, pan: 'ABCPP4414D', uan: '101234567814', esicNo: '3710004414', workingDays: 26, presentDays: 25, otHours: 16, baseBasic: 13200, baseHra: 2640, bonus: 1000, advance: 0, bankAcc: 'HDFC Bank •••• 9144', accountNo: '50100091447710', ifsc: 'HDFC0001204', monthNumber: 12 })
+  ];
+
+  const DEFAULT_ADVANCES = [
+    { id: 'ADV-101', empCode: 'EMP-004', name: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', amount: 1000, date: '2026-12-12', recoveryMonth: 'December 2026', reason: 'Saturday Kharchi Weekly Draw', status: 'Approved' },
+    { id: 'ADV-102', empCode: 'EMP-007', name: 'DIWAKAR KUMAR MANTESH RAY', dept: 'FOLDING', amount: 1000, date: '2026-12-12', recoveryMonth: 'December 2026', reason: 'Saturday Kharchi Weekly Draw', status: 'Approved' },
+    { id: 'ADV-103', empCode: 'EMP-008', name: 'SUMAN KUMAR UMESH MEHTO', dept: 'FOLDING', amount: 1000, date: '2026-12-12', recoveryMonth: 'December 2026', reason: 'Saturday Kharchi Weekly Draw', status: 'Approved' },
+    { id: 'ADV-104', empCode: 'EMP-010', name: 'RAMAKANT SINGH NARVADA SINGH', dept: 'DYEING DEPT (RBC)', amount: 1500, date: '2026-12-14', recoveryMonth: 'December 2026', reason: 'Medical & Domestic Advance', status: 'Approved' },
+    { id: 'ADV-105', empCode: 'EMP-003', name: 'RAVI SHANKAR SHARMA', dept: 'JET', amount: 500, date: '2026-12-15', recoveryMonth: 'December 2026', reason: 'Saturday Kharchi', status: 'Approved' },
+    { id: 'ADV-106', empCode: 'EMP-012', name: 'SONU KAUSHAL KISHOR', dept: 'FOLDING', amount: 500, date: '2026-12-16', recoveryMonth: 'December 2026', reason: 'Festival Advance Request', status: 'Pending' }
+  ];
+
+  const DEFAULT_LOANS = [
+    { id: 'LN-401', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', amount: 24000, tenureMonths: 12, emi: 2000, paidEmis: 5, remaining: 14000, reason: 'Two-Wheeler Factory Commute Loan', status: 'Active' },
+    { id: 'LN-402', empCode: 'EMP-010', name: 'RAMAKANT SINGH NARVADA SINGH', dept: 'DYEING DEPT (RBC)', amount: 15000, tenureMonths: 10, emi: 1500, paidEmis: 6, remaining: 6000, reason: 'Family Housing Repair', status: 'Active' },
+    { id: 'LN-403', empCode: 'EMP-015', name: 'RAMESH PATEL', dept: 'GREY LOADING', amount: 10000, tenureMonths: 5, emi: 2000, paidEmis: 5, remaining: 0, reason: 'Emergency Personal Loan', status: 'Closed' }
+  ];
+
+  const DEFAULT_REIMBURSEMENTS = [
+    { id: 'RMB-201', empCode: 'EMP-004', name: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', category: 'Spare Parts Purchase', amount: 1450, date: '2026-12-10', billNo: 'BILL-8841', status: 'Approved' },
+    { id: 'RMB-202', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', category: 'RO TDS Chemical Kit', amount: 850, date: '2026-12-13', billNo: 'BILL-9021', status: 'Pending' },
+    { id: 'RMB-203', empCode: 'EMP-005', name: 'AMAN SANJAY PANDEY', dept: 'SPOTTING', category: 'Safety Gear & Gloves', amount: 620, date: '2026-12-14', billNo: 'BILL-9110', status: 'Approved' }
+  ];
+
+  const DEFAULT_TADA = [
+    { id: 'TADA-301', empCode: 'EMP-015', name: 'RAMESH PATEL', dept: 'GREY LOADING', route: 'Tantithaiya -> Pandesara Market Mill', travelMode: 'Tempo / Transport Escort', allowance: 950, date: '2026-12-11', status: 'Approved' },
+    { id: 'TADA-302', empCode: 'EMP-001', name: 'ANIL JETHMAL RAYMANGA', dept: 'ADMINISTRATION', route: 'Surat -> Ahmedabad Textile Board', travelMode: 'Car / Highway Toll', allowance: 3200, date: '2026-12-14', status: 'Approved' },
+    { id: 'TADA-303', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', route: 'GIDC Sachin Spare Sourcing', travelMode: 'Two-Wheeler Mileage', allowance: 480, date: '2026-12-16', status: 'Pending' }
+  ];
+
+  const DEFAULT_COMPONENTS = [
+    { id: 'CMP-01', name: 'Basic Salary', type: 'Earning', calcMode: 'Fixed / Attendance Prorated', value: '50% - 75% of CTC', statutory: 'EPF + LWF Base', active: true },
+    { id: 'CMP-02', name: 'House Rent Allowance (HRA)', type: 'Earning', calcMode: 'Percentage of Basic', value: '20% of Basic', statutory: 'Tax Exempt (Sec 10)', active: true },
+    { id: 'CMP-03', name: 'Factories Act Sec 59 Overtime', type: 'Earning', calcMode: 'Hourly Rate x 2.0', value: '200% Wage Multiplier', statutory: 'OT Register Form 28', active: true },
+    { id: 'CMP-04', name: 'EPF Employee Contribution', type: 'Deduction', calcMode: '12% on Basic (Max 15,000)', value: '12% (Age 58+ EPS=0)', statutory: 'EPFO ECR 2.0', active: true },
+    { id: 'CMP-05', name: 'ESIC Employee Contribution', type: 'Deduction', calcMode: '0.75% if Gross <= 21,000', value: '0.75% (Exempt <=176/d)', statutory: 'ESIC Portal CSV', active: true },
+    { id: 'CMP-06', name: 'Gujarat Professional Tax', type: 'Deduction', calcMode: 'GHN-35-PFT-2022 Slab', value: 'Rs 0 <=12k | Rs 200 >12k', statutory: 'Form 5PT Surat', active: true },
+    { id: 'CMP-07', name: 'Gujarat Labour Welfare Fund', type: 'Deduction', calcMode: 'Half-Yearly (Jun & Dec)', value: 'Rs 6 EE / Rs 12 ER', statutory: 'GLWF Return', active: true },
+    { id: 'CMP-08', name: 'Saturday Kharchi Recovery', type: 'Deduction', calcMode: 'Weekly Advance Ledger', value: 'Actual Disbursed', statutory: 'Internal Register', active: true }
   ];
 
   function getRecords() {
@@ -123,12 +193,12 @@ const AlgorisePayroll = (function() {
       const data = localStorage.getItem(STORAGE_KEY_PAYROLL);
       if (data) return JSON.parse(data);
     } catch(e) {}
-    localStorage.setItem(STORAGE_KEY_PAYROLL, JSON.stringify(DEFAULT_PAYROLL));
-    return DEFAULT_PAYROLL;
+    safeWrite(STORAGE_KEY_PAYROLL, DEFAULT_PAYROLL);
+    return DEFAULT_PAYROLL.slice();
   }
 
   function saveRecords(records) {
-    localStorage.setItem(STORAGE_KEY_PAYROLL, JSON.stringify(records));
+    safeWrite(STORAGE_KEY_PAYROLL, records);
   }
 
   function addOrUpdateRecord(cfg) {
@@ -139,6 +209,299 @@ const AlgorisePayroll = (function() {
     else list.unshift(rec);
     saveRecords(list);
     return rec;
+  }
+
+  function recalculateAdvancesIntoPayroll() {
+    const advs = getAdvances();
+    const list = getRecords();
+    list.forEach((rec, i) => {
+      const empAdv = advs
+        .filter(a => a.empCode === rec.empCode && (a.status === 'Approved' || a.status === 'Disbursed'))
+        .reduce((sum, a) => sum + Number(a.amount || 0), 0);
+      list[i] = computeRecord(Object.assign({}, rec, { advance: empAdv }));
+    });
+    saveRecords(list);
+    return list;
+  }
+
+  function getAdvances() {
+    const list = safeRead(STORAGE_KEY_ADVANCES, null);
+    if (list && list.length) return list;
+    safeWrite(STORAGE_KEY_ADVANCES, DEFAULT_ADVANCES);
+    return DEFAULT_ADVANCES.slice();
+  }
+
+  function addAdvance(entry) {
+    const list = getAdvances();
+    const records = getRecords();
+    const emp = records.find(r => r.empCode === entry.empCode);
+    const item = {
+      id: 'ADV-' + Math.floor(200 + Math.random() * 799),
+      empCode: entry.empCode,
+      name: entry.name || (emp ? emp.name : entry.empCode),
+      dept: entry.dept || (emp ? emp.dept : 'PRODUCTION'),
+      amount: Number(entry.amount || 0),
+      date: entry.date || new Date().toISOString().slice(0, 10),
+      recoveryMonth: entry.recoveryMonth || 'December 2026',
+      reason: entry.reason || 'Saturday Kharchi',
+      status: entry.status || 'Approved'
+    };
+    list.unshift(item);
+    safeWrite(STORAGE_KEY_ADVANCES, list);
+    recalculateAdvancesIntoPayroll();
+    return item;
+  }
+
+  function updateAdvanceStatus(id, status) {
+    const list = getAdvances();
+    const row = list.find(x => x.id === id);
+    if (row) {
+      row.status = status;
+      safeWrite(STORAGE_KEY_ADVANCES, list);
+      recalculateAdvancesIntoPayroll();
+    }
+    return list;
+  }
+
+  function getLoans() {
+    const list = safeRead(STORAGE_KEY_LOANS, null);
+    if (list && list.length) return list;
+    safeWrite(STORAGE_KEY_LOANS, DEFAULT_LOANS);
+    return DEFAULT_LOANS.slice();
+  }
+
+  function addLoan(entry) {
+    const list = getLoans();
+    const amount = Number(entry.amount || 10000);
+    const tenure = Math.max(1, Number(entry.tenureMonths || 10));
+    const emi = Number(entry.emi || Math.round(amount / tenure));
+    const item = {
+      id: 'LN-' + Math.floor(500 + Math.random() * 499),
+      empCode: entry.empCode,
+      name: entry.name || entry.empCode,
+      dept: entry.dept || 'PRODUCTION',
+      amount,
+      tenureMonths: tenure,
+      emi,
+      paidEmis: 0,
+      remaining: amount,
+      reason: entry.reason || 'Staff Loan',
+      status: 'Active'
+    };
+    list.unshift(item);
+    safeWrite(STORAGE_KEY_LOANS, list);
+    return item;
+  }
+
+  function recordEmiPayment(id) {
+    const list = getLoans();
+    const item = list.find(l => l.id === id);
+    if (item && item.remaining > 0) {
+      item.paidEmis += 1;
+      item.remaining = Math.max(0, item.remaining - item.emi);
+      if (item.remaining === 0) item.status = 'Closed';
+      safeWrite(STORAGE_KEY_LOANS, list);
+    }
+    return list;
+  }
+
+  function getReimbursements() {
+    const list = safeRead(STORAGE_KEY_REIMBURSE, null);
+    if (list && list.length) return list;
+    safeWrite(STORAGE_KEY_REIMBURSE, DEFAULT_REIMBURSEMENTS);
+    return DEFAULT_REIMBURSEMENTS.slice();
+  }
+
+  function addReimbursement(entry) {
+    const list = getReimbursements();
+    const item = {
+      id: 'RMB-' + Math.floor(300 + Math.random() * 699),
+      empCode: entry.empCode,
+      name: entry.name || entry.empCode,
+      dept: entry.dept || 'OPERATIONS',
+      category: entry.category || 'Material Expense',
+      amount: Number(entry.amount || 0),
+      date: entry.date || new Date().toISOString().slice(0, 10),
+      billNo: entry.billNo || ('BILL-' + Math.floor(1000 + Math.random() * 8999)),
+      status: 'Pending'
+    };
+    list.unshift(item);
+    safeWrite(STORAGE_KEY_REIMBURSE, list);
+    return item;
+  }
+
+  function updateReimbursement(id, status) {
+    const list = getReimbursements();
+    const item = list.find(x => x.id === id);
+    if (item) {
+      item.status = status;
+      safeWrite(STORAGE_KEY_REIMBURSE, list);
+    }
+    return list;
+  }
+
+  function getTadas() {
+    const list = safeRead(STORAGE_KEY_TADA, null);
+    if (list && list.length) return list;
+    safeWrite(STORAGE_KEY_TADA, DEFAULT_TADA);
+    return DEFAULT_TADA.slice();
+  }
+
+  function addTada(entry) {
+    const list = getTadas();
+    const item = {
+      id: 'TADA-' + Math.floor(400 + Math.random() * 599),
+      empCode: entry.empCode,
+      name: entry.name || entry.empCode,
+      dept: entry.dept || 'OPERATIONS',
+      route: entry.route || 'Surat Local Duty',
+      travelMode: entry.travelMode || 'Two-Wheeler / Public',
+      allowance: Number(entry.allowance || 0),
+      date: entry.date || new Date().toISOString().slice(0, 10),
+      status: 'Pending'
+    };
+    list.unshift(item);
+    safeWrite(STORAGE_KEY_TADA, list);
+    return item;
+  }
+
+  function updateTada(id, status) {
+    const list = getTadas();
+    const item = list.find(x => x.id === id);
+    if (item) {
+      item.status = status;
+      safeWrite(STORAGE_KEY_TADA, list);
+    }
+    return list;
+  }
+
+  function getSalaryComponents() {
+    const list = safeRead(STORAGE_KEY_COMPONENTS, null);
+    if (list && list.length) return list;
+    safeWrite(STORAGE_KEY_COMPONENTS, DEFAULT_COMPONENTS);
+    return DEFAULT_COMPONENTS.slice();
+  }
+
+  function saveSalaryComponent(comp) {
+    const list = getSalaryComponents();
+    const idx = comp.id ? list.findIndex(c => c.id === comp.id) : -1;
+    if (idx !== -1) {
+      list[idx] = Object.assign({}, list[idx], comp);
+    } else {
+      list.push(Object.assign({ id: 'CMP-' + String(list.length + 1).padStart(2, '0'), active: true }, comp));
+    }
+    safeWrite(STORAGE_KEY_COMPONENTS, list);
+    return list;
+  }
+
+  function updateSalaryStructure(empCode, baseBasic, baseHra, pfEligible, esicEligible) {
+    const list = getRecords();
+    const idx = list.findIndex(r => r.empCode === empCode);
+    if (idx === -1) return null;
+    list[idx] = computeRecord(Object.assign({}, list[idx], {
+      baseBasic: Number(baseBasic),
+      baseHra: Number(baseHra),
+      pfEligible: pfEligible !== false,
+      esicEligible: esicEligible !== false
+    }));
+    saveRecords(list);
+    return list[idx];
+  }
+
+  // Indian Income Tax Act Section 115BAC (New Regime FY 2025-26 / 2026-27)
+  function computeAnnualTax115BAC(annualGross) {
+    const gross = Math.max(0, Number(annualGross || 0));
+    const stdDeduction = Math.min(gross, 75000);
+    const taxableIncome = Math.max(0, gross - stdDeduction);
+
+    // FY 2025-26 / 2026-27 New Regime Slabs:
+    // 0 - 4,00,000: Nil
+    // 4,00,001 - 8,00,000: 5%
+    // 8,00,001 - 12,00,000: 10%
+    // 12,00,001 - 16,00,000: 15%
+    // 16,00,001 - 20,00,000: 20%
+    // 20,00,001 - 24,00,000: 25%
+    // Above 24,00,000: 30%
+    let slabTax = 0;
+    if (taxableIncome > 2400000) slabTax += (taxableIncome - 2400000) * 0.30;
+    if (taxableIncome > 2000000) slabTax += (Math.min(taxableIncome, 2400000) - 2000000) * 0.25;
+    if (taxableIncome > 1600000) slabTax += (Math.min(taxableIncome, 2000000) - 1600000) * 0.20;
+    if (taxableIncome > 1200000) slabTax += (Math.min(taxableIncome, 1600000) - 1200000) * 0.15;
+    if (taxableIncome > 800000) slabTax += (Math.min(taxableIncome, 1200000) - 800000) * 0.10;
+    if (taxableIncome > 400000) slabTax += (Math.min(taxableIncome, 800000) - 400000) * 0.05;
+
+    // Section 87A Rebate up to Rs. 12,00,000 taxable income (max Rs. 60,000 rebate)
+    let rebate87A = 0;
+    if (taxableIncome <= 1200000) {
+      rebate87A = slabTax;
+      slabTax = 0;
+    }
+
+    const cess = Math.round(slabTax * 0.04);
+    const annualTax = Math.round(slabTax + cess);
+    const monthlyTds = Math.round(annualTax / 12);
+
+    return {
+      annualGross: Math.round(gross),
+      stdDeduction,
+      taxableIncome: Math.round(taxableIncome),
+      slabTax: Math.round(slabTax),
+      rebate87A: Math.round(rebate87A),
+      cess,
+      annualTax,
+      monthlyTds
+    };
+  }
+
+  function getTaxReport(fy) {
+    const records = getRecords();
+    return records.map(r => {
+      const annualGross = Math.round(r.gross * 12);
+      const calc = computeAnnualTax115BAC(annualGross);
+      return {
+        fy: fy || '2026-27',
+        empCode: r.empCode,
+        name: r.name,
+        dept: r.dept,
+        pan: r.pan || 'VERIFIED-PAN',
+        monthlyGross: r.gross,
+        annualGross: calc.annualGross,
+        stdDeduction: calc.stdDeduction,
+        taxableIncome: calc.taxableIncome,
+        rebate87A: calc.rebate87A,
+        annualTax: calc.annualTax,
+        monthlyTds: calc.monthlyTds,
+        regime: 'New Regime (Sec 115BAC)'
+      };
+    });
+  }
+
+  function generateForm16Html(row) {
+    return `
+      <div style="font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 12px;">
+        <div style="border-bottom: 2px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between;">
+          <div>
+            <h4 style="margin:0; font-weight:800; color:#1e3a8a;">FORM NO. 16 (PART B SUMMARY)</h4>
+            <div style="font-size:11px; color:#64748b;">Certificate under section 203 of the Income-tax Act, 1961 &bull; AY 2027-28</div>
+          </div>
+          <div style="text-align:right; font-size:11px;">
+            <div><strong>Employer TAN:</strong> SRTP12345E</div>
+            <div><strong>Financial Year:</strong> ${row.fy || '2026-27'}</div>
+          </div>
+        </div>
+        <div style="background:#f8fafc; padding:10px; border-radius:6px; margin-bottom:12px; font-size:12px;">
+          <strong>Employee:</strong> ${row.name} (${row.empCode}) &bull; <strong>Department:</strong> ${row.dept} &bull; <strong>PAN:</strong> ${row.pan}
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:12px;">
+          <tr style="background:#eff6ff;"><th style="padding:7px; text-align:left;">Tax Computation Head (Sec 115BAC New Regime)</th><th style="padding:7px; text-align:right;">Amount (₹)</th></tr>
+          <tr><td style="padding:6px; border-bottom:1px solid #e2e8f0;">1. Gross Annual Salary (Sec 17(1))</td><td style="padding:6px; text-align:right; border-bottom:1px solid #e2e8f0;">₹ ${row.annualGross.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:6px; border-bottom:1px solid #e2e8f0;">2. Less: Standard Deduction u/s 16(ia)</td><td style="padding:6px; text-align:right; border-bottom:1px solid #e2e8f0;">- ₹ ${row.stdDeduction.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:6px; border-bottom:1px solid #e2e8f0;">3. Net Taxable Salary Income</td><td style="padding:6px; text-align:right; border-bottom:1px solid #e2e8f0;">₹ ${row.taxableIncome.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:6px; border-bottom:1px solid #e2e8f0;">4. Rebate under Section 87A (&le; ₹12L)</td><td style="padding:6px; text-align:right; border-bottom:1px solid #e2e8f0; color:#15803d;">₹ ${row.rebate87A.toLocaleString('en-IN')} (Exempt)</td></tr>
+          <tr style="font-weight:700; background:#f8fafc;"><td style="padding:7px;">5. Total Tax Payable + 4% Health &amp; Education Cess</td><td style="padding:7px; text-align:right; color:${row.annualTax > 0 ? '#b91c1c' : '#15803d'};">₹ ${row.annualTax.toLocaleString('en-IN')} (₹ ${row.monthlyTds.toLocaleString('en-IN')}/mo)</td></tr>
+        </table>
+        <div style="font-size:11px; color:#64748b;">Verified by Process House HRMS Unit JMFU2 Surat &bull; Deductor: Anil Thakker</div>
+      </div>`;
   }
 
   function sanitizeEpfoName(raw) {
@@ -184,6 +547,42 @@ const AlgorisePayroll = (function() {
       rows.push(`"${r.accountNo}",${r.net.toFixed(2)},"${sanitizeEpfoName(r.name)}","${r.ifsc}","SAL-JMFU2-${String(idx+1).padStart(4, '0')}","Salary ${r.month}"`);
     });
     return rows.join('\n');
+  }
+
+  function generateSupervisorSheetCsv(records) {
+    const list = records || getRecords();
+    const rows = ['Emp Code,Employee Name,Department,Working Days,Present Days,OT Hours,Basic Earned,HRA,OT 2x Pay,Bonus,Gross Salary,EPF,ESIC,PT,LWF,Advance/Kharchi,Total Deductions,Net Payable,Status'];
+    list.forEach(r => {
+      rows.push([
+        r.empCode,
+        `"${r.name}"`,
+        `"${r.dept}"`,
+        r.workingDays,
+        r.presentDays,
+        r.otHours,
+        r.basic.toFixed(2),
+        r.hra.toFixed(2),
+        r.otPay.toFixed(2),
+        r.bonus.toFixed(2),
+        r.gross.toFixed(2),
+        r.epf.toFixed(2),
+        r.esic.toFixed(2),
+        r.pt.toFixed(2),
+        (r.lwf || 0).toFixed(2),
+        r.advance.toFixed(2),
+        r.deductions.toFixed(2),
+        r.net.toFixed(2),
+        r.status
+      ].join(','));
+    });
+    return rows.join('\n');
+  }
+
+  function generateTaxReportCsv(fy) {
+    const rows = getTaxReport(fy);
+    const header = 'FY,Emp Code,Employee Name,Department,PAN,Annual Gross,Standard Deduction,Taxable Income,Sec 87A Rebate,Annual Tax,Monthly TDS,Regime';
+    const lines = rows.map(r => `${r.fy},${r.empCode},"${r.name}","${r.dept}",${r.pan},${r.annualGross},${r.stdDeduction},${r.taxableIncome},${r.rebate87A},${r.annualTax},${r.monthlyTds},"${r.regime}"`);
+    return [header, ...lines].join('\n');
   }
 
   function generateTallyXml(records) {
@@ -355,9 +754,30 @@ const AlgorisePayroll = (function() {
     addOrUpdateRecord,
     markAsPaid,
     getSummary,
+    getAdvances,
+    addAdvance,
+    updateAdvanceStatus,
+    recalculateAdvancesIntoPayroll,
+    getLoans,
+    addLoan,
+    recordEmiPayment,
+    getReimbursements,
+    addReimbursement,
+    updateReimbursement,
+    getTadas,
+    addTada,
+    updateTada,
+    getSalaryComponents,
+    saveSalaryComponent,
+    updateSalaryStructure,
+    computeAnnualTax115BAC,
+    getTaxReport,
+    generateForm16Html,
     generateEpfoEcrTxt,
     generateEsicCsv,
     generateBankCmsCsv,
+    generateSupervisorSheetCsv,
+    generateTaxReportCsv,
     generateTallyXml,
     generatePayslipHtml
   };
