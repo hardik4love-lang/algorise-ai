@@ -361,24 +361,32 @@
       <form onsubmit="submitNewEmployee(event)" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="empCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Emp Code</label>
-            <input id="empCodeIn" type="text" required placeholder="EMP-108" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <label for="empAadhaarIn" class="block text-xs font-medium text-slate-600 mb-1">12-Digit Aadhaar Number *</label>
+            <input id="empAadhaarIn" type="text" maxlength="14" required placeholder="XXXX XXXX 4829" oninput="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
+          <div>
+            <label for="empCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Employee ID (Last 4 Digits)</label>
+            <input id="empCodeIn" type="text" readonly required placeholder="Auto (Last 4)" class="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs num font-bold text-emerald-700" />
+          </div>
+        </div>
+        <div>
+          <label for="empAadhaarFileIn" class="block text-xs font-medium text-slate-600 mb-1">Upload Aadhaar Card (Image / PDF) *</label>
+          <input id="empAadhaarFileIn" type="file" accept="image/*,.pdf" required onchange="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="empNameIn" class="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
             <input id="empNameIn" type="text" required placeholder="Kiran Solanki" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="empDeptIn" class="block text-xs font-medium text-slate-600 mb-1">Department</label>
             <input id="empDeptIn" type="text" required value="Dyeing &amp; Finishing" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
+        </div>
           <div>
             <label for="empDesigIn" class="block text-xs font-medium text-slate-600 mb-1">Designation</label>
             <input id="empDesigIn" type="text" required value="Shift Operator" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
-        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="empBasicIn" class="block text-xs font-medium text-slate-600 mb-1">Monthly Basic (₹)</label>
@@ -859,14 +867,42 @@
       loadAllHrmsData();
     }
 
+    function syncEmpIdFromAadhaar() {
+      const numIn = document.getElementById("empAadhaarIn");
+      const codeIn = document.getElementById("empCodeIn");
+      const fileIn = document.getElementById("empAadhaarFileIn");
+      let digits = String(numIn.value || "").replace(/\D+/g, "");
+      if (!digits && fileIn && fileIn.files && fileIn.files[0]) {
+        const m = fileIn.files[0].name.match(/(\d{12})/);
+        if (m) digits = m[1];
+      }
+      numIn.value = digits.slice(0, 12).replace(/(\d{4})(?=\d)/g, "$1 ");
+      codeIn.value = digits.length >= 4 ? digits.slice(-4) : "";
+    }
+
     async function submitNewEmployee(e) {
       e.preventDefault();
+      syncEmpIdFromAadhaar();
+      const digits = String(document.getElementById("empAadhaarIn").value || "").replace(/\D+/g, "");
+      const fileEl = document.getElementById("empAadhaarFileIn");
+      if (!/^\d{12}$/.test(digits)) {
+        document.getElementById("punchStatusOut").textContent = "Aadhaar validation error: enter a 12-digit Aadhaar number (last 4 digits become Employee ID).";
+        return;
+      }
+      if (!fileEl || !fileEl.files || !fileEl.files[0]) {
+        document.getElementById("punchStatusOut").textContent = "Aadhaar card upload is mandatory.";
+        return;
+      }
+      const last4 = digits.slice(-4);
+      document.getElementById("empCodeIn").value = last4;
       await HrmsLocalStore.request("/hrms/employees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workspace_id: wsId(),
-          emp_code: document.getElementById("empCodeIn").value.trim(),
+          emp_code: last4,
+          aadhaar_masked: `XXXX-XXXX-${last4}`,
+          aadhaar_file: fileEl.files[0].name,
           full_name: document.getElementById("empNameIn").value.trim(),
           department: document.getElementById("empDeptIn").value.trim(),
           designation: document.getElementById("empDesigIn").value.trim(),

@@ -14,6 +14,7 @@ const AlgoriseAttendance = (function() {
   const STORAGE_KEY_SHIFTS = 'algorise_office_shifts_v1';
   const STORAGE_KEY_SETTINGS = 'algorise_att_settings_v1';
   const STORAGE_KEY_CREDITS = 'algorise_daily_credits_v1';
+  const STORAGE_KEY_ROSTER = 'algorise_employee_roster_v1';
   const COOLDOWN_MS = 60 * 1000;
 
   const ROSTER = [
@@ -115,12 +116,152 @@ const AlgoriseAttendance = (function() {
   }
 
   function getRoster() {
-    return ROSTER.slice();
+    const saved = safeRead(STORAGE_KEY_ROSTER, null);
+    if (saved && Array.isArray(saved) && saved.length) return saved;
+    const seeded = ROSTER.map(e => Object.assign({
+      aadhaarLast4: '',
+      aadhaarMasked: '',
+      aadhaarVerified: false,
+      aadhaarFileName: '',
+      aadhaarFileType: '',
+      aadhaarDataUrl: '',
+      aadhaarUploadedAt: ''
+    }, e));
+    safeWrite(STORAGE_KEY_ROSTER, seeded);
+    return seeded;
+  }
+
+  function saveRoster(list) {
+    safeWrite(STORAGE_KEY_ROSTER, list);
+    return list;
+  }
+
+  function parseAadhaarInput(raw) {
+    const digits = String(raw || '').replace(/\D+/g, '');
+    const valid = /^\d{12}$/.test(digits);
+    const last4 = digits.length >= 4 ? digits.slice(-4) : '';
+    return {
+      valid,
+      digits,
+      last4,
+      masked: last4 ? ('XXXX-XXXX-' + last4) : ''
+    };
+  }
+
+  function migrateCodeAcrossStore(oldCode, empObj) {
+    const newCode = empObj.code;
+    const today = todayIso();
+    const musterStore = safeRead(STORAGE_KEY_MUSTER, {});
+    Object.keys(musterStore).forEach(d => {
+      const list = musterStore[d] || [];
+      let found = false;
+      list.forEach(r => {
+        if (r.code === oldCode || r.code === newCode) {
+          r.code = newCode;
+          r.employee = empObj.employee;
+          r.dept = empObj.dept;
+          r.designation = empObj.designation;
+          r.shift = empObj.shift;
+          r.id = 'MUST-' + d + '-' + newCode;
+          found = true;
+        }
+      });
+      if (!found && d === today) {
+        list.unshift({
+          id: 'MUST-' + d + '-' + newCode,
+          date: d,
+          code: newCode,
+          employee: empObj.employee,
+          dept: empObj.dept,
+          designation: empObj.designation,
+          shift: empObj.shift,
+          inTime: '08:30',
+          outTime: '19:00',
+          workedHours: 10.5,
+          otHours: 2.5,
+          status: 'Present',
+          source: 'Aadhaar Onboarding'
+        });
+      }
+    });
+    safeWrite(STORAGE_KEY_MUSTER, musterStore);
+
+    if (oldCode && oldCode !== newCode) {
+      const punches = getPunches();
+      punches.forEach(p => { if (p.code === oldCode) p.code = newCode; });
+      safeWrite(STORAGE_KEY_PUNCHES, punches);
+    }
+
+    // Force regenerate daily credits cache for today so new employee appears cleanly
+    const creditsStore = safeRead(STORAGE_KEY_CREDITS, {});
+    delete creditsStore[today];
+    safeWrite(STORAGE_KEY_CREDITS, creditsStore);
+  }
+
+  function upsertEmployeeWithAadhaar(payload) {
+    const parsed = parseAadhaarInput(payload.aadhaarNumber || payload.aadhaarDigits);
+    if (!parsed.valid) {
+      return { error: 'INVALID_AADHAAR', message: 'Enter a valid 12-digit Aadhaar number (last 4 digits become the Employee ID).' };
+    }
+    if (!payload.fileName) {
+      return { error: 'AADHAAR_FILE_REQUIRED', message: 'Uploading the employee Aadhaar card image or PDF is mandatory.' };
+    }
+
+    const newCode = parsed.last4;
+    const roster = getRoster();
+    const prevCode = payload.existingCode || '';
+    const conflict = roster.find(e => e.code === newCode && e.code !== prevCode);
+    if (conflict) {
+      return {
+        error: 'DUPLICATE_EMP_ID',
+        message: `Employee ID ${newCode} (Aadhaar last 4 digits) is already assigned to ${conflict.employee}.`
+      };
+    }
+
+    const existingIdx = prevCode ? roster.findIndex(e => e.code === prevCode) : -1;
+    const prev = existingIdx !== -1 ? roster[existingIdx] : {};
+
+    const record = {
+      code: newCode,
+      employee: String(payload.employee || prev.employee || 'NEW OPERATOR').trim().toUpperCase(),
+      dept: String(payload.dept || prev.dept || 'FOLDING').trim().toUpperCase(),
+      designation: String(payload.designation || prev.designation || 'Operator').trim(),
+      shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',
+      basic: Number(payload.basic || prev.basic || 13500),
+      age: Number(payload.age || prev.age || 30),
+      uan: payload.uan || prev.uan || ('10123456' + newCode),
+      esicNo: payload.esicNo !== undefined ? payload.esicNo : (prev.esicNo || ('371000' + newCode)),
+      machines: Number(payload.machines || prev.machines || 2),
+      aadhaarLast4: newCode,
+      aadhaarMasked: parsed.masked,
+      aadhaarVerified: true,
+      aadhaarFileName: payload.fileName,
+      aadhaarFileType: payload.fileType || 'image/jpeg',
+      aadhaarDataUrl: payload.fileDataUrl || prev.aadhaarDataUrl || '',
+      aadhaarUploadedAt: new Date().toISOString().slice(0, 10),
+      aadhaarSha256: simpleDigestHex(parsed.digits + '|' + payload.fileName)
+    };
+
+    if (existingIdx !== -1) {
+      roster[existingIdx] = record;
+    } else {
+      roster.unshift(record);
+    }
+    saveRoster(roster);
+    migrateCodeAcrossStore(prevCode || newCode, record);
+
+    if (typeof window !== 'undefined' && window.AlgorisePayroll && typeof window.AlgorisePayroll.syncEmployeeFromRoster === 'function') {
+      window.AlgorisePayroll.syncEmployeeFromRoster(record, prevCode);
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('algorise:roster', { detail: record }));
+    } catch(e) {}
+    return record;
   }
 
   function buildDefaultMuster(dateStr) {
     const d = dateStr || todayIso();
-    return ROSTER.map((emp, idx) => {
+    return getRoster().map((emp, idx) => {
       const isNight = emp.shift.includes('Night');
       const isAbsent = idx === 10; // EMP-011 absent sample by default so ratios are realistic
       const inT = isAbsent ? '-' : (isNight ? '19:26' : (idx === 0 ? '09:24' : '08:22'));
@@ -290,7 +431,7 @@ const AlgoriseAttendance = (function() {
 
   function recordPunch(punchData) {
     const code = punchData.code || ('EMP-' + Math.floor(100 + Math.random() * 900));
-    const rosterEmp = ROSTER.find(e => e.code === code);
+    const rosterEmp = getRoster().find(e => e.code === code);
     if (!punchData.bypassCooldown) {
       const cd = checkCooldown(code);
       if (cd.blocked) {
@@ -365,7 +506,7 @@ const AlgoriseAttendance = (function() {
     const muster = getDailyMuster(todayIso());
     const todayDay = new Date().getDate();
 
-    return ROSTER
+    return getRoster()
       .filter(emp => !deptFilter || deptFilter === 'ALL' || emp.dept === deptFilter)
       .map((emp, rIdx) => {
         const todayMuster = muster.find(m => m.code === emp.code);
@@ -470,9 +611,10 @@ const AlgoriseAttendance = (function() {
     const list = getDevices();
     const dev = list.find(d => d.id === devId || d.serial === devId);
     if (!dev) return { synced: 0, device: null };
+    const roster = getRoster();
     const count = Math.max(1, Number(dev.pendingLogs || 2));
     for (let i = 0; i < count; i++) {
-      const emp = ROSTER[(i + Math.floor(Math.random() * 6)) % ROSTER.length];
+      const emp = roster[(i + Math.floor(Math.random() * 6)) % roster.length];
       recordPunch({
         code: emp.code,
         employee: emp.employee,
@@ -500,7 +642,8 @@ const AlgoriseAttendance = (function() {
   function triggerQrPunch(stationId, empCode, type) {
     const stations = getQrStations();
     const st = stations.find(s => s.id === stationId) || stations[0];
-    const emp = ROSTER.find(e => e.code === empCode) || ROSTER[1];
+    const roster = getRoster();
+    const emp = roster.find(e => e.code === empCode) || roster[1];
     st.scansToday = Number(st.scansToday || 0) + 1;
     safeWrite(STORAGE_KEY_QR, stations);
     return recordPunch({
@@ -524,7 +667,8 @@ const AlgoriseAttendance = (function() {
   function triggerNfcPunch(tagId, empCode, type) {
     const tags = getNfcTags();
     const tag = tags.find(t => t.id === tagId) || tags[0];
-    const emp = ROSTER.find(e => e.code === empCode) || ROSTER[2];
+    const roster = getRoster();
+    const emp = roster.find(e => e.code === empCode) || roster[2];
     tag.tapsToday = Number(tag.tapsToday || 0) + 1;
     tag.lastEmp = emp.employee;
     safeWrite(STORAGE_KEY_NFC, tags);
@@ -548,7 +692,8 @@ const AlgoriseAttendance = (function() {
 
   function recordGpsPunch(entry) {
     const list = getGpsLogs();
-    const emp = ROSTER.find(e => e.code === entry.empCode) || ROSTER[0];
+    const roster = getRoster();
+    const emp = roster.find(e => e.code === entry.empCode) || roster[0];
     const lat = Number(entry.lat || 21.1489);
     const lng = Number(entry.lng || 72.9712);
     const dist = Math.round(Math.hypot((lat - 21.1489) * 111000, (lng - 72.9712) * 103000));
@@ -632,7 +777,7 @@ const AlgoriseAttendance = (function() {
     const store = safeRead(STORAGE_KEY_CREDITS, {});
     if (!store[d] || !store[d].length) {
       const muster = getDailyMuster(d);
-      store[d] = ROSTER.map((emp, idx) => {
+      store[d] = getRoster().map((emp, idx) => {
         const m = muster.find(x => x.code === emp.code);
         const present = m ? m.status !== 'Absent' : true;
         const machines = present ? Math.max(1, emp.machines || 1) : 0;
@@ -699,6 +844,9 @@ const AlgoriseAttendance = (function() {
 
   return {
     getRoster,
+    saveRoster,
+    parseAadhaarInput,
+    upsertEmployeeWithAadhaar,
     getPunches,
     getOfflineQueue,
     syncOfflineQueue,

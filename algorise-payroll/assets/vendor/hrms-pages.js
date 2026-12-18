@@ -47,6 +47,8 @@ const AlgorisePages = (function() {
   function openModal(id) {
     const el = document.getElementById(id);
     if (!el) return;
+    const content = el.querySelector('.modal-content');
+    if (content) content.style.backgroundColor = '#ffffff';
     if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
       bootstrap.Modal.getOrCreateInstance(el).show();
     } else {
@@ -1559,6 +1561,330 @@ const AlgorisePages = (function() {
     render();
   }
 
+  // Shared Aadhaar KYC File Reader + Last-4 Auto-ID Binder
+  function bindAadhaarUploader(cfg) {
+    const { root, fileId, numId, codeId, previewId, state } = cfg;
+    const fileEl = root.querySelector('#' + fileId);
+    const numEl = root.querySelector('#' + numId);
+    const codeEl = root.querySelector('#' + codeId);
+    const previewEl = root.querySelector('#' + previewId);
+
+    function syncIdFromNumber() {
+      const parsed = AlgoriseAttendance.parseAadhaarInput(numEl.value);
+      const spaced = parsed.digits.slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
+      if (numEl.value !== spaced && parsed.digits.length <= 12) numEl.value = spaced;
+      state.aadhaarDigits = parsed.digits;
+      state.last4 = parsed.last4;
+      if (parsed.last4) {
+        codeEl.value = parsed.last4;
+        codeEl.classList.remove('text-muted');
+        codeEl.classList.add('text-success', 'fw-bold');
+      } else {
+        codeEl.value = '';
+      }
+    }
+
+    if (numEl) numEl.oninput = syncIdFromNumber;
+
+    if (fileEl) {
+      fileEl.onchange = function() {
+        const f = fileEl.files && fileEl.files[0];
+        if (!f) return;
+        state.fileName = f.name;
+        state.fileType = f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+
+        // Auto-extract 12 digits if present in filename and number input is empty
+        const match12 = f.name.match(/(\d{12})/);
+        if (match12 && numEl && !numEl.value.trim()) {
+          numEl.value = match12[1];
+          syncIdFromNumber();
+        }
+
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+          const dataUrl = ev.target.result;
+          if (state.fileType.startsWith('image/')) {
+            const img = new Image();
+            img.onload = function() {
+              const maxW = 720;
+              const scale = Math.min(1, maxW / (img.width || maxW));
+              const c = document.createElement('canvas');
+              c.width = Math.round((img.width || 400) * scale);
+              c.height = Math.round((img.height || 260) * scale);
+              c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+              state.fileDataUrl = c.toDataURL('image/jpeg', 0.72);
+              if (previewEl) {
+                previewEl.innerHTML = `<div class="d-flex align-items-center gap-2 p-2 rounded border bg-light">
+                  <img src="${state.fileDataUrl}" style="height:48px;width:72px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">
+                  <div class="small"><strong class="text-success">Aadhaar Attached:</strong> ${esc(f.name)}</div>
+                </div>`;
+              }
+            };
+            img.src = dataUrl;
+          } else {
+            state.fileDataUrl = dataUrl.length <= 450000 ? dataUrl : '';
+            if (previewEl) {
+              previewEl.innerHTML = `<div class="p-2 rounded border bg-light small"><strong class="text-success">PDF Aadhaar Attached:</strong> ${esc(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)</div>`;
+            }
+          }
+        };
+        reader.readAsDataURL(f);
+      };
+    }
+    return { syncIdFromNumber };
+  }
+
+  // 21. employees.html / employee-master.html / employee-management.html
+  function mountEmployeesDirectoryPage(root) {
+    let deptFilter = 'ALL';
+    let searchQ = '';
+    let uploadState = {};
+
+    function render() {
+      const roster = AlgoriseAttendance.getRoster();
+      const filtered = roster.filter(e =>
+        (deptFilter === 'ALL' || e.dept === deptFilter) &&
+        (!searchQ || e.employee.toLowerCase().includes(searchQ) || e.code.toLowerCase().includes(searchQ) || e.dept.toLowerCase().includes(searchQ))
+      );
+      const verifiedCnt = roster.filter(e => e.aadhaarVerified).length;
+      const pendingCnt = roster.length - verifiedCnt;
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Employee Directory & Mandatory Aadhaar KYC Registry')}
+        ${kpiRowHtml([
+          { label: 'Active Staff Roster', value: `${roster.length} (Unit: 493)`, color: '#0f172a', sub: 'Synced Attendance + Payroll' },
+          { label: 'Aadhaar KYC Verified', value: verifiedCnt, color: '#15803d', sub: 'Last-4 Digit Emp ID Locked' },
+          { label: 'Pending Aadhaar Upload', value: pendingCnt, color: pendingCnt > 0 ? '#d97706' : '#15803d', sub: 'Upload Required per Policy' },
+          { label: 'Employee ID Policy', value: 'Aadhaar Last 4', color: '#2563eb', sub: 'Unique 4-Digit Operator ID' }
+        ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body row g-2 align-items-end">
+            <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Department</label><select id="empDirDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Search Name or 4-Digit Emp ID</label><input id="empDirSearch" class="form-control form-control-sm" placeholder="Search operator or ID..." value="${esc(searchQ)}"></div>
+            <div class="col-md-5 d-flex justify-content-md-end gap-2 flex-wrap">
+              <button type="button" id="btnNewEmpModal" class="btn btn-sm btn-primary">+ Upload Aadhaar &amp; Add Employee</button>
+              <a href="employee-create.html" class="btn btn-sm btn-outline-success">Full Onboarding Form</a>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Emp ID (Last 4)</th><th>Employee Name</th><th>Department &amp; Shift</th><th>Monthly Basic</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                ${filtered.map(e => `
+                  <tr>
+                    <td>
+                      <span class="badge ${e.aadhaarVerified ? 'bg-primary' : 'bg-secondary'} fs-6 px-2 py-1 font-monospace">${esc(e.code)}</span>
+                    </td>
+                    <td><div class="fw-semibold">${esc(e.employee)}</div><div class="text-muted small">${esc(e.designation)} &bull; UAN: ${esc(e.uan)}</div></td>
+                    <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(e.shift)}</div></td>
+                    <td class="fw-semibold">${fmtInr(e.basic)}</td>
+                    <td class="font-monospace small">${e.aadhaarMasked ? `<span class="text-success fw-bold">${esc(e.aadhaarMasked)}</span>` : '<span class="text-warning fw-semibold">Not Linked</span>'}</td>
+                    <td>
+                      ${e.aadhaarVerified
+                        ? `<button type="button" class="btn btn-xs btn-sm btn-outline-success view-aadhaar-btn" data-code="${esc(e.code)}">View Card (${esc(e.aadhaarFileName)})</button>`
+                        : `<span class="badge bg-warning text-dark">Upload Pending</span>`}
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-xs btn-sm ${e.aadhaarVerified ? 'btn-outline-primary' : 'btn-primary'} upload-aadhaar-btn" data-code="${esc(e.code)}">
+                        ${e.aadhaarVerified ? 'Update Aadhaar' : 'Upload Aadhaar & Assign ID'}
+                      </button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="aadhaarOnboardModal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="aadhModalTitle">Upload Aadhaar Card &amp; Auto-Assign Last 4 Digit ID</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('aadhaarOnboardModal')"></button></div>
+            <div class="modal-body">
+              <div class="alert alert-info py-2 small mb-3">
+                <strong>Policy Rule:</strong> Uploading an employee's Aadhaar Card is mandatory. The <strong>last 4 digits</strong> of the 12-digit Aadhaar number automatically become their permanent <strong>Employee ID</strong>.
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-5"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="e.g. Rameshbhai Patel"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="aoDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="14500"></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-6"><label class="form-label small fw-semibold">Designation</label><input id="aoDesig" class="form-control form-control-sm" value="Machine Operator"></div>
+                <div class="col-md-6"><label class="form-label small fw-semibold">Shift</label>
+                  <select id="aoShift" class="form-select form-select-sm">
+                    <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
+                    <option value="Night Shift B (19:30-06:00)">Night Shift B (19:30-06:00)</option>
+                    <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row g-2 mb-2 p-2 rounded border bg-light">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label>
+                  <input id="aoAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="XXXX XXXX 4829">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold">Auto Employee ID (Last 4)</label>
+                  <input id="aoEmpCode" readonly class="form-control form-control-sm font-monospace bg-white" placeholder="Auto (Last 4)">
+                </div>
+                <div class="col-md-5">
+                  <label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label>
+                  <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 mt-2" id="aoFilePreview"></div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('aadhaarOnboardModal')">Cancel</button>
+              <button type="button" id="btnSaveAadhaarEmp" class="btn btn-sm btn-primary">Verify Aadhaar &amp; Save Employee</button>
+            </div>
+          </div></div>
+        </div>
+        <div class="modal fade" id="aadhaarViewModal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Verified Aadhaar Card Record</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('aadhaarViewModal')"></button></div>
+            <div class="modal-body" id="aadhaarViewBody"></div>
+            <div class="modal-footer"><button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('aadhaarViewModal')">Close</button></div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#empDirDept').value = deptFilter;
+      root.querySelector('#empDirDept').onchange = e => { deptFilter = e.target.value; render(); };
+      root.querySelector('#empDirSearch').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+
+      function openOnboardModal(existingEmp) {
+        uploadState = { existingCode: existingEmp ? existingEmp.code : '' };
+        root.querySelector('#aadhModalTitle').textContent = existingEmp
+          ? `Upload Aadhaar Card for ${existingEmp.employee}`
+          : 'Onboard Employee via Aadhaar Card (Last 4 Digits = Employee ID)';
+        root.querySelector('#aoName').value = existingEmp ? existingEmp.employee : '';
+        root.querySelector('#aoDept').value = existingEmp ? existingEmp.dept : 'FOLDING';
+        root.querySelector('#aoBasic').value = existingEmp ? existingEmp.basic : 14500;
+        root.querySelector('#aoDesig').value = existingEmp ? existingEmp.designation : 'Machine Operator';
+        root.querySelector('#aoShift').value = existingEmp ? existingEmp.shift : 'Day Shift A (08:30-19:00)';
+        root.querySelector('#aoAadhaarNum').value = '';
+        root.querySelector('#aoEmpCode').value = '';
+        root.querySelector('#aoFilePreview').innerHTML = '';
+        bindAadhaarUploader({
+          root, fileId: 'aoAadhaarFile', numId: 'aoAadhaarNum', codeId: 'aoEmpCode', previewId: 'aoFilePreview', state: uploadState
+        });
+        openModal('aadhaarOnboardModal');
+      }
+
+      root.querySelector('#btnNewEmpModal').onclick = () => openOnboardModal(null);
+      root.querySelectorAll('.upload-aadhaar-btn').forEach(b => {
+        b.onclick = () => openOnboardModal(roster.find(x => x.code === b.dataset.code));
+      });
+      root.querySelectorAll('.view-aadhaar-btn').forEach(b => {
+        b.onclick = () => {
+          const emp = roster.find(x => x.code === b.dataset.code);
+          if (!emp) return;
+          const body = root.querySelector('#aadhaarViewBody');
+          body.innerHTML = `
+            <div class="p-3 rounded border bg-light mb-3 small">
+              <div><strong>Employee ID (Aadhaar Last 4):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
+              <div class="mt-1"><strong>Name:</strong> ${esc(emp.employee)} &bull; <strong>Department:</strong> ${esc(emp.dept)}</div>
+              <div class="mt-1"><strong>Masked Aadhaar Number:</strong> <span class="font-monospace fw-bold text-success">${esc(emp.aadhaarMasked)}</span></div>
+              <div class="mt-1"><strong>Uploaded File:</strong> ${esc(emp.aadhaarFileName)} (Verified on ${esc(emp.aadhaarUploadedAt)})</div>
+              <div class="mt-1"><strong>Verification SHA-256:</strong> <span class="font-monospace text-muted">${esc(emp.aadhaarSha256)}</span></div>
+            </div>
+            ${emp.aadhaarDataUrl && emp.aadhaarFileType && emp.aadhaarFileType.startsWith('image/')
+              ? `<div class="text-center"><img src="${emp.aadhaarDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:360px;" alt="Aadhaar Document"></div>`
+              : `<div class="alert alert-secondary small mb-0">Document stored safely: <strong>${esc(emp.aadhaarFileName)}</strong> (${esc(emp.aadhaarFileType)})</div>`}`;
+          openModal('aadhaarViewModal');
+        };
+      });
+
+      root.querySelector('#btnSaveAadhaarEmp').onclick = () => {
+        const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
+          existingCode: uploadState.existingCode,
+          aadhaarNumber: root.querySelector('#aoAadhaarNum').value,
+          fileName: uploadState.fileName,
+          fileType: uploadState.fileType,
+          fileDataUrl: uploadState.fileDataUrl,
+          employee: root.querySelector('#aoName').value,
+          dept: root.querySelector('#aoDept').value,
+          designation: root.querySelector('#aoDesig').value,
+          shift: root.querySelector('#aoShift').value,
+          basic: Number(root.querySelector('#aoBasic').value || 14500)
+        });
+        if (res.error) {
+          toast(res.message, 'danger');
+          return;
+        }
+        closeModal('aadhaarOnboardModal');
+        toast(`Saved ${res.employee} with Employee ID = ${res.code} (Aadhaar Last 4 Verified)!`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
+  // 22. employee-create.html - Dedicated Aadhaar KYC Onboarding Form
+  function mountEmployeeCreatePage(root) {
+    const state = {};
+    root.innerHTML = `
+      ${breadcrumbHtml('Employee Onboarding & Mandatory Aadhaar Verification')}
+      <div class="card border-0 shadow-sm" style="border-radius:12px;">
+        <div class="card-body">
+          <div class="alert alert-primary small mb-3">
+            <strong>UIDAI Onboarding Rule:</strong> Every employee must upload their Aadhaar Card image/PDF. Their permanent <strong>Employee ID is automatically generated from the last 4 digits</strong> of the Aadhaar number and synced to Attendance &amp; Payroll.
+          </div>
+          <form id="empCreateForm" class="row g-3">
+            <div class="col-md-4"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="e.g. Sureshbhai Solanki"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="ecDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><input id="ecDesig" required class="form-control form-control-sm" value="Machine Operator"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Shift Schedule</label>
+              <select id="ecShift" class="form-select form-select-sm">
+                <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
+                <option value="Night Shift B (19:30-06:00)">Night Shift B (19:30-06:00)</option>
+                <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
+              </select>
+            </div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic Salary (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="14500"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Age (Years)</label><input type="number" id="ecAge" required min="18" max="75" class="form-control form-control-sm" value="30"></div>
+            <div class="col-12"><hr class="my-1"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="XXXX XXXX 4829"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Employee ID (Last 4 Digits)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto Last 4 Digits"></div>
+            <div class="col-md-5"><label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
+            <div class="col-12" id="ecFilePreview"></div>
+            <div class="col-12 d-flex gap-2 pt-2">
+              <button type="submit" class="btn btn-primary btn-sm px-4">Verify Aadhaar &amp; Onboard Employee</button>
+              <a href="employees.html" class="btn btn-outline-secondary btn-sm">View Employee Directory</a>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    bindAadhaarUploader({
+      root, fileId: 'ecAadhaarFile', numId: 'ecAadhaarNum', codeId: 'ecEmpCode', previewId: 'ecFilePreview', state
+    });
+
+    root.querySelector('#empCreateForm').onsubmit = function(e) {
+      e.preventDefault();
+      const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
+        aadhaarNumber: root.querySelector('#ecAadhaarNum').value,
+        fileName: state.fileName,
+        fileType: state.fileType,
+        fileDataUrl: state.fileDataUrl,
+        employee: root.querySelector('#ecName').value,
+        dept: root.querySelector('#ecDept').value,
+        designation: root.querySelector('#ecDesig').value,
+        shift: root.querySelector('#ecShift').value,
+        basic: Number(root.querySelector('#ecBasic').value || 14500),
+        age: Number(root.querySelector('#ecAge').value || 30)
+      });
+      if (res.error) {
+        toast(res.message, 'danger');
+        return;
+      }
+      toast(`Onboarded ${res.employee} with Employee ID ${res.code} (Aadhaar Last 4)!`, 'success');
+      setTimeout(() => { window.location.href = 'employees.html'; }, 900);
+    };
+  }
+
   function autoMount() {
     const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
     const root = document.getElementById('algoriseDynamicRoot') || document.querySelector('.page-content');
@@ -1584,7 +1910,11 @@ const AlgorisePages = (function() {
       'tadas.html': mountTadasPage,
       'salary-components.html': mountSalaryComponentsPage,
       'supervisor-payroll-sheet.html': mountSupervisorSheetPage,
-      'payroll-management.html': mountPayrollManagementPage
+      'payroll-management.html': mountPayrollManagementPage,
+      'employees.html': mountEmployeesDirectoryPage,
+      'employee-master.html': mountEmployeesDirectoryPage,
+      'employee-management.html': mountEmployeesDirectoryPage,
+      'employee-create.html': mountEmployeeCreatePage
     };
     const fn = map[page];
     if (fn) fn(root);

@@ -733,6 +733,63 @@ const AlgorisePayroll = (function() {
     `;
   }
 
+  function syncEmployeeFromRoster(emp, oldCode) {
+    const newCode = emp.code;
+    const records = getRecords();
+    const idx = records.findIndex(r => r.empCode === (oldCode || newCode) || r.empCode === newCode);
+    if (idx !== -1) {
+      records[idx] = computeRecord(Object.assign({}, records[idx], {
+        empCode: newCode,
+        name: emp.employee,
+        dept: emp.dept,
+        designation: emp.designation,
+        baseBasic: Number(emp.basic || records[idx].baseBasic),
+        baseHra: Math.round(Number(emp.basic || records[idx].baseBasic) * 0.2),
+        age: Number(emp.age || records[idx].age),
+        uan: emp.uan || records[idx].uan,
+        esicNo: emp.esicNo !== undefined ? emp.esicNo : records[idx].esicNo
+      }));
+      saveRecords(records);
+    } else {
+      addOrUpdateRecord({
+        empCode: newCode,
+        name: emp.employee,
+        dept: emp.dept,
+        designation: emp.designation || 'Operator',
+        age: Number(emp.age || 30),
+        uan: emp.uan || ('10123456' + newCode),
+        esicNo: emp.esicNo || ('371000' + newCode),
+        workingDays: 26,
+        presentDays: 26,
+        otHours: 10,
+        baseBasic: Number(emp.basic || 13500),
+        baseHra: Math.round(Number(emp.basic || 13500) * 0.2),
+        bonus: 500,
+        advance: 0,
+        monthNumber: 12
+      });
+    }
+
+    if (oldCode && oldCode !== newCode) {
+      const advs = getAdvances();
+      advs.forEach(a => { if (a.empCode === oldCode) { a.empCode = newCode; a.name = emp.employee; } });
+      safeWrite(STORAGE_KEY_ADVANCES, advs);
+
+      const loans = getLoans();
+      loans.forEach(l => { if (l.empCode === oldCode) { l.empCode = newCode; l.name = emp.employee; } });
+      safeWrite(STORAGE_KEY_LOANS, loans);
+
+      const rmbs = getReimbursements();
+      rmbs.forEach(x => { if (x.empCode === oldCode) { x.empCode = newCode; x.name = emp.employee; } });
+      safeWrite(STORAGE_KEY_REIMBURSE, rmbs);
+
+      const tds = getTadas();
+      tds.forEach(x => { if (x.empCode === oldCode) { x.empCode = newCode; x.name = emp.employee; } });
+      safeWrite(STORAGE_KEY_TADA, tds);
+    }
+    return getRecords();
+  }
+
   function getSummary() {
     const list = getRecords();
     return list.reduce((acc, r) => {
@@ -752,6 +809,7 @@ const AlgorisePayroll = (function() {
     saveRecords,
     computeRecord,
     addOrUpdateRecord,
+    syncEmployeeFromRoster,
     markAsPaid,
     getSummary,
     getAdvances,
