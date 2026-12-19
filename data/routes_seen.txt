@@ -197,6 +197,8 @@
 /api/v1/field/service-products/expiring
 /api/v1/field/service-products/generate-due-pm
 /api/v1/field/service-products/{asset_id}
+/api/v1/field/team
+/api/v1/field/team/{user_code}
 /api/v1/field/workspace/backup
 /api/v1/field/workspace/change-pin
 /api/v1/field/workspace/login

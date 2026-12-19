@@ -698,3 +698,104 @@ def test_top3_business_sla_dispatch_warranty_pm_pricebook_customer360_bulk_and_n
     bkp_json = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=hdr).json()
     assert bkp_json["schema_version"] == "field_crm_backup_v3"
     assert len(bkp_json["customers"]) == 1 and len(bkp_json["notification_logs"]) == 1
+
+
+def test_team_roster_and_three_tier_admin_office_engineer_rbac(isolated_crm):
+    client, _, _ = isolated_crm
+
+    # 1. Demo workspace exposes the 4 named team members safely without PIN hashes
+    demo_team = client.get("/api/v1/field/team?workspace_id=demo_field_team")
+    assert demo_team.status_code == 200
+    demo_members = {m["user_code"]: m for m in demo_team.json()["team_members"]}
+    assert demo_members["ADM-01"]["full_name"] == "Ritesh Desai" and demo_members["ADM-01"]["role"] == "ADMIN"
+    assert demo_members["OFF-01"]["full_name"] == "Yash Sharma" and demo_members["OFF-01"]["role"] == "OFFICE"
+    assert demo_members["ENG-01"]["full_name"] == "Shivam" and demo_members["ENG-01"]["role"] == "ENGINEER"
+    assert demo_members["ENG-02"]["full_name"] == "Hardik" and demo_members["ENG-02"]["role"] == "ENGINEER"
+    for member in demo_members.values():
+        assert "pin_hash" not in member and "pin_salt" not in member and "has_pin" in member
+
+    # 2. Register live workspace onboarding all 4 named roles in one atomic payload
+    ws = "live_desai_team"
+    reg = client.post(
+        "/api/v1/field/workspace/register",
+        json={
+            "workspace_id": ws,
+            "company_name": "Desai Field Services",
+            "operator_name": "Ritesh Desai",
+            "pin": "1111",
+            "team_members": [
+                {"workspace_id": ws, "user_code": "ADM-01", "full_name": "Ritesh Desai", "role": "ADMIN", "role_title": "Owner & Admin", "territory": "HQ", "pin": "1111"},
+                {"workspace_id": ws, "user_code": "OFF-01", "full_name": "Yash Sharma", "role": "OFFICE", "role_title": "Office Desk", "territory": "HO Desk", "pin": "2222"},
+                {"workspace_id": ws, "user_code": "ENG-01", "full_name": "Shivam", "role": "ENGINEER", "role_title": "Field Engineer", "territory": "Zone A", "pin": "3333"},
+                {"workspace_id": ws, "user_code": "ENG-02", "full_name": "Hardik", "role": "ENGINEER", "role_title": "Field Engineer", "territory": "Zone B", "pin": "4444"},
+            ],
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    owner_hdr = {"X-Algorise-Key": reg.json()["session_key"]}
+
+    # Verify Engineers synced automatically into field_reps & dispatch-board
+    ov = client.get(f"/api/v1/field/overview?workspace_id={ws}", headers=owner_hdr).json()
+    rep_names = {r["rep_code"]: r["full_name"] for r in ov["reps"]}
+    assert rep_names["ENG-01"] == "Shivam" and rep_names["ENG-02"] == "Hardik"
+    disp = client.get(f"/api/v1/field/dispatch-board?workspace_id={ws}", headers=owner_hdr).json()
+    assert {e["rep_code"] for e in disp["engineers"]} >= {"ENG-01", "ENG-02"}
+
+    # 3. Role-specific PIN logins
+    assert client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "OFF-01", "pin": "9999"}).status_code == 401
+    off_login = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "OFF-01", "pin": "2222"})
+    assert off_login.status_code == 200 and off_login.json()["role"] == "OFFICE" and off_login.json()["operator_name"] == "Yash Sharma"
+    off_hdr = {"X-Algorise-Key": off_login.json()["session_key"]}
+
+    eng1_login = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "ENG-01", "pin": "3333"})
+    assert eng1_login.status_code == 200 and eng1_login.json()["role"] == "TECHNICIAN" and eng1_login.json()["rep_code"] == "ENG-01" and eng1_login.json()["operator_name"] == "Shivam"
+    eng1_hdr = {"X-Algorise-Key": eng1_login.json()["session_key"]}
+
+    eng2_login = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "ENG-02", "pin": "4444"})
+    assert eng2_login.status_code == 200 and eng2_login.json()["role"] == "TECHNICIAN" and eng2_login.json()["rep_code"] == "ENG-02" and eng2_login.json()["operator_name"] == "Hardik"
+
+    adm_login = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "ADM-01", "pin": "1111"})
+    assert adm_login.status_code == 200 and adm_login.json()["role"] == "ADMIN" and adm_login.json()["operator_name"] == "Ritesh Desai"
+    adm_hdr = {"X-Algorise-Key": adm_login.json()["session_key"]}
+
+    # 4. OFFICE (Yash Sharma) Allowed Ops (A2): tickets, dispatch, quotes, pricebook, Customer 360, GST invoice, archive
+    assert client.get(f"/api/v1/field/team?workspace_id={ws}", headers=off_hdr).status_code == 200
+    assert client.get(f"/api/v1/field/dispatch-board?workspace_id={ws}", headers=off_hdr).status_code == 200
+    c1 = client.post("/api/v1/field/complaints", headers=off_hdr, json={"workspace_id": ws, "customer_name": "Alpha Mill", "product_name": "Online UPS", "issue_summary": "Battery bank fault", "assigned_rep_code": "ENG-01"}).json()["complaint"]["complaint_id"]
+    c2 = client.post("/api/v1/field/complaints", headers=off_hdr, json={"workspace_id": ws, "customer_name": "Beta Spinners", "product_name": "Barcode Printer", "issue_summary": "Printhead alignment", "assigned_rep_code": "ENG-02"}).json()["complaint"]["complaint_id"]
+    c_arch = client.post("/api/v1/field/complaints", headers=off_hdr, json={"workspace_id": ws, "customer_name": "Gamma Traders", "product_name": "CCTV NVR", "issue_summary": "Archive check"}).json()["complaint"]["complaint_id"]
+
+    assert client.post("/api/v1/field/pricebook", headers=off_hdr, json={"workspace_id": ws, "sku": "OFF-SVC-01", "item_name": "Visit & Inspection", "item_type": "SERVICE", "unit_rate_inr": 500, "gst_pct": 18}).status_code == 200
+    assert client.post("/api/v1/field/customers", headers=off_hdr, json={"workspace_id": ws, "customer_name": "Alpha Mill", "customer_phone": "+919825011223", "city": "Surat"}).status_code == 200
+    assert client.put(f"/api/v1/field/complaints/{c1}/items", headers=off_hdr, json={"workspace_id": ws, "items": [{"item_name": "Visit & Inspection", "qty": 1, "unit_rate_inr": 500, "gst_pct": 18}]}).status_code == 200
+    assert client.post(f"/api/v1/field/complaints/{c1}/push-to-books", headers=off_hdr, json={"workspace_id": ws, "gst_rate": 18.0}).status_code == 200
+    assert client.delete(f"/api/v1/field/complaints/{c_arch}?workspace_id={ws}&hard_delete=false", headers=off_hdr).status_code == 200
+
+    # 5. OFFICE (Yash Sharma) Blocked Ops (403): PIN reset, company settings, backup, permanent delete, team/rep admin
+    assert client.post("/api/v1/field/workspace/change-pin", headers=off_hdr, json={"workspace_id": ws, "current_pin": "1111", "new_pin": "5555"}).status_code == 403
+    assert client.patch("/api/v1/field/workspace/settings", headers=off_hdr, json={"workspace_id": ws, "company_name": "Unauthorized Rename"}).status_code == 403
+    assert client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=off_hdr).status_code == 403
+    assert client.delete(f"/api/v1/field/complaints/{c_arch}?workspace_id={ws}&hard_delete=true", headers=off_hdr).status_code == 403
+    assert client.post("/api/v1/field/team", headers=off_hdr, json={"workspace_id": ws, "user_code": "ENG-03", "full_name": "Unauthorized", "role": "ENGINEER"}).status_code == 403
+    assert client.patch("/api/v1/field/team/ENG-01", headers=off_hdr, json={"workspace_id": ws, "role": "ADMIN"}).status_code == 403
+    assert client.delete(f"/api/v1/field/team/ENG-02?workspace_id={ws}", headers=off_hdr).status_code == 403
+    assert client.post("/api/v1/field/reps", headers=off_hdr, json={"workspace_id": ws, "rep_code": "REP-99", "full_name": "Rogue Rep", "territory": "Surat"}).status_code == 403
+    assert client.delete(f"/api/v1/field/reps/ENG-01?workspace_id={ws}", headers=off_hdr).status_code == 403
+
+    # 6. ENGINEER (Shivam ENG-01) Own-Job Allowed vs Other-Job/Office/Admin Blocked (403)
+    assert client.patch(f"/api/v1/field/complaints/{c1}", headers=eng1_hdr, json={"workspace_id": ws, "status": "VISIT", "engineer_remark": "Checked UPS battery bank"}).status_code == 200
+    assert client.patch(f"/api/v1/field/complaints/{c2}", headers=eng1_hdr, json={"workspace_id": ws, "status": "VISIT"}).status_code == 403
+    assert client.get(f"/api/v1/field/team?workspace_id={ws}", headers=eng1_hdr).status_code == 403
+    assert client.post("/api/v1/field/pricebook", headers=eng1_hdr, json={"workspace_id": ws, "sku": "ENG-X", "item_name": "Blocked", "unit_rate_inr": 100}).status_code == 403
+    assert client.post(f"/api/v1/field/complaints/{c2}/push-to-books", headers=eng1_hdr, json={"workspace_id": ws, "gst_rate": 18.0}).status_code == 403
+    assert client.delete(f"/api/v1/field/complaints/{c1}?workspace_id={ws}&hard_delete=false", headers=eng1_hdr).status_code == 403
+
+    # 7. ADMIN (Ritesh Desai ADM-01) Full Access: edit team, settings, sanitized backup, hard delete
+    assert client.patch("/api/v1/field/team/OFF-01", headers=adm_hdr, json={"workspace_id": ws, "territory": "Central Office", "role_title": "Lead Office Coordinator"}).status_code == 200
+    assert client.patch("/api/v1/field/workspace/settings", headers=adm_hdr, json={"workspace_id": ws, "company_name": "Desai Field Services Pvt Ltd"}).status_code == 200
+    bkp = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=adm_hdr)
+    assert bkp.status_code == 200
+    bkp_team = bkp.json()["team_members"]
+    assert len(bkp_team) == 4 and all("pin_hash" not in tm and "pin_salt" not in tm for tm in bkp_team)
+    assert client.delete(f"/api/v1/field/complaints/{c_arch}?workspace_id={ws}&hard_delete=true", headers=adm_hdr).status_code == 200
+

@@ -1,6 +1,6 @@
 {
-  "flat_count": 272,
-  "nested_count": 272,
+  "flat_count": 274,
+  "nested_count": 274,
   "openapi_paths": [
     "/api/v1/accounting/admin/billing/orders",
     "/api/v1/accounting/admin/billing/orders/{order_id}/activate",
@@ -201,6 +201,8 @@
     "/api/v1/field/service-products/expiring",
     "/api/v1/field/service-products/generate-due-pm",
     "/api/v1/field/service-products/{asset_id}",
+    "/api/v1/field/team",
+    "/api/v1/field/team/{user_code}",
     "/api/v1/field/workspace/backup",
     "/api/v1/field/workspace/change-pin",
     "/api/v1/field/workspace/login",
@@ -471,6 +473,8 @@
     "/api/v1/field/service-products/expiring",
     "/api/v1/field/service-products/generate-due-pm",
     "/api/v1/field/service-products/{asset_id}",
+    "/api/v1/field/team",
+    "/api/v1/field/team/{user_code}",
     "/api/v1/field/workspace/backup",
     "/api/v1/field/workspace/change-pin",
     "/api/v1/field/workspace/login",

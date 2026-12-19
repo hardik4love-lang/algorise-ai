@@ -30,8 +30,9 @@ def field_client(tmp_path, monkeypatch):
 
 def test_field_overview_gps_ping_and_lead_pipeline(field_client):
     ov = field_client.get("/api/v1/field/overview?workspace_id=demo_field_team").json()
-    assert ov["kpis"]["total_reps"] == 4
-    assert ov["kpis"]["on_duty_reps"] == 3
+    assert ov["kpis"]["total_reps"] == 6  # REP-01..REP-04 demo reps + ENG-01 Shivam & ENG-02 Hardik
+    assert ov["kpis"]["on_duty_reps"] == 5
+    assert {"ENG-01", "ENG-02"}.issubset({r["rep_code"] for r in ov["reps"]})
     assert len(ov["leads"]) >= 4
 
     # Log live browser GPS ping from Surat Textile Market to Piplod (distance > 0 km)

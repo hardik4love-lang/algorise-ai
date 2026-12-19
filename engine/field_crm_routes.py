@@ -84,6 +84,7 @@ PRIORITY_SLA_HOURS = {"CRITICAL": 4, "HIGH": 12, "NORMAL": 24, "LOW": 48}
 PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
 VALID_AMC_STATUSES = ("ACTIVE_AMC", "IN_WARRANTY", "OUT_OF_WARRANTY", "EXPIRED")
 VALID_BILLING_TYPES = ("PAID_REPAIR", "ACTIVE_AMC", "IN_WARRANTY", "GOODWILL")
+VALID_TEAM_ROLES = ("ADMIN", "OFFICE", "ENGINEER")
 VALID_PM_FREQUENCIES = ("NONE", "MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL")
 PM_FREQUENCY_MONTHS: Dict[str, int] = {
     "MONTHLY": 1,
@@ -612,8 +613,28 @@ def _init_field_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS field_team_members (
+                member_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                user_code TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'OFFICE',
+                role_title TEXT DEFAULT '',
+                territory TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                rep_code TEXT DEFAULT '',
+                pin_salt TEXT DEFAULT '',
+                pin_hash TEXT DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, user_code)
+            );
+
             CREATE INDEX IF NOT EXISTS idx_field_sessions_ws
                 ON field_sessions(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_field_team_ws
+                ON field_team_members(workspace_id, role);
             CREATE INDEX IF NOT EXISTS idx_field_complaints_ws_status
                 ON field_complaints(workspace_id, status);
             CREATE INDEX IF NOT EXISTS idx_field_history_cid
@@ -772,13 +793,28 @@ async def _authorize_workspace(workspace_id: str, api_key: str, write: bool = Fa
     return ws
 
 
-def _require_non_tech(auth: Dict[str, Any], action: str = "perform this administrative action") -> None:
-    if str(auth.get("role") or "").upper() == "TECHNICIAN":
+def _is_tech_role(role: Any) -> bool:
+    return str(role or "").upper() in ("TECHNICIAN", "ENGINEER")
+
+
+def _is_admin_role(role: Any) -> bool:
+    return str(role or "").upper() in ("OWNER", "ADMIN")
+
+
+def _require_non_tech(auth: Dict[str, Any], action: str = "perform this operational action") -> None:
+    role = str(auth.get("role") or "").upper()
+    if _is_tech_role(role):
         raise HTTPException(status_code=403, detail=f"Technician session cannot {action}")
 
 
+def _require_admin(auth: Dict[str, Any], action: str = "perform this admin action") -> None:
+    role = str(auth.get("role") or "").upper()
+    if not _is_admin_role(role):
+        raise HTTPException(status_code=403, detail=f"Admin/Owner access required to {action} (current role: {role})")
+
+
 def _assert_ticket_access(auth: Dict[str, Any], ticket: sqlite3.Row) -> None:
-    if str(auth.get("role") or "").upper() != "TECHNICIAN":
+    if not _is_tech_role(auth.get("role")):
         return
     assigned = str(ticket["assigned_rep_code"] or "").strip().upper()
     caller_rep = str(auth.get("rep_code") or "").strip().upper()
@@ -787,6 +823,92 @@ def _assert_ticket_access(auth: Dict[str, Any], ticket: sqlite3.Row) -> None:
             status_code=403,
             detail=f"Technician {caller_rep} cannot modify ticket assigned to {assigned}",
         )
+
+
+def _upsert_team_member_tx(
+    conn: sqlite3.Connection,
+    ws: str,
+    user_code: str,
+    full_name: str,
+    role: str,
+    role_title: str = "",
+    territory: str = "",
+    phone: str = "",
+    pin: Optional[str] = None,
+    is_active: bool = True,
+    now: str = "",
+) -> Dict[str, Any]:
+    """Insert or update a team user and keep Engineer rows synced into field_reps."""
+    clean_code = user_code.strip().upper()
+    clean_role = role.strip().upper()
+    if clean_role == "OWNER":
+        clean_role = "ADMIN"
+    if clean_role == "TECHNICIAN":
+        clean_role = "ENGINEER"
+    if clean_role not in VALID_TEAM_ROLES:
+        raise HTTPException(status_code=400, detail=f"role must be one of {VALID_TEAM_ROLES}")
+    ts = now or datetime.now(timezone.utc).isoformat()
+    rep_link = clean_code if clean_role == "ENGINEER" else ""
+    existing = conn.execute(
+        "SELECT * FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+        (ws, clean_code),
+    ).fetchone()
+    pin_salt = (existing["pin_salt"] if existing else "") or ""
+    pin_hash = (existing["pin_hash"] if existing else "") or ""
+    if pin is not None and pin.strip():
+        pin_salt = secrets.token_bytes(16).hex()
+        pin_hash = _hash_pin(pin.strip(), pin_salt)
+    default_title = {
+        "ADMIN": "Admin & Operations Head",
+        "OFFICE": "Office Desk & Billing Coordinator",
+        "ENGINEER": "Field Service Engineer",
+    }[clean_role]
+    eff_title = role_title.strip() or (existing["role_title"] if existing else "") or default_title
+    eff_terr = territory.strip() or (existing["territory"] if existing else "") or ("All Zones" if clean_role != "ENGINEER" else "Surat Zone")
+    active_int = 1 if is_active else 0
+
+    if existing:
+        mid = existing["member_id"]
+        conn.execute(
+            """
+            UPDATE field_team_members
+            SET full_name=?, role=?, role_title=?, territory=?, phone=?, rep_code=?, pin_salt=?, pin_hash=?, is_active=?, updated_at=?
+            WHERE member_id=?
+            """,
+            (full_name.strip(), clean_role, eff_title, eff_terr, phone.strip(), rep_link, pin_salt, pin_hash, active_int, ts, mid),
+        )
+    else:
+        mid = f"USR-{uuid.uuid4().hex[:8].upper()}"
+        conn.execute(
+            """
+            INSERT INTO field_team_members
+            (member_id, workspace_id, user_code, full_name, role, role_title, territory, phone, rep_code, pin_salt, pin_hash, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (mid, ws, clean_code, full_name.strip(), clean_role, eff_title, eff_terr, phone.strip(), rep_link, pin_salt, pin_hash, active_int, ts, ts),
+        )
+
+    if clean_role == "ENGINEER":
+        rep_row = conn.execute(
+            "SELECT rep_id FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+            (ws, clean_code),
+        ).fetchone()
+        if rep_row:
+            conn.execute(
+                "UPDATE field_reps SET full_name=?, role_title=?, territory=?, phone=?, is_active=?, pin_salt=?, pin_hash=? WHERE rep_id=?",
+                (full_name.strip(), eff_title, eff_terr, phone.strip(), active_int, pin_salt, pin_hash, rep_row["rep_id"]),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO field_reps
+                (rep_id, workspace_id, rep_code, full_name, role_title, territory, phone, duty_status, is_active, pin_salt, pin_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'ON_DUTY', ?, ?, ?, ?)
+                """,
+                (f"rep_{uuid.uuid4().hex[:10]}", ws, clean_code, full_name.strip(), eff_title, eff_terr, phone.strip(), active_int, pin_salt, pin_hash, ts),
+            )
+    row = conn.execute("SELECT * FROM field_team_members WHERE member_id = ?", (mid,)).fetchone()
+    return {k: v for k, v in dict(row).items() if k not in ("pin_salt", "pin_hash")}
 
 
 def _deduct_items_from_hrms_stock(
@@ -1060,6 +1182,22 @@ def _ensure_field_workspace(conn: sqlite3.Connection, workspace_id: str) -> None
         (tomorrow_iso, workspace_id),
     )
 
+    has_team = conn.execute(
+        "SELECT 1 FROM field_team_members WHERE workspace_id = ? LIMIT 1",
+        (workspace_id,),
+    ).fetchone()
+    if not has_team:
+        demo_team = [
+            ("ADM-01", "Ritesh Desai", "ADMIN", "Admin & Operations Head", "HQ Surat", ""),
+            ("OFF-01", "Yash Sharma", "OFFICE", "Office Desk & Billing Coordinator", "HQ Surat", ""),
+            ("ENG-01", "Shivam", "ENGINEER", "Senior Field Service Engineer", "Surat & Textile Belt", ""),
+            ("ENG-02", "Hardik", "ENGINEER", "Field Service Engineer", "Surat West & GIDC", ""),
+        ]
+        for ucode, fname, rrole, rtitle, terr, ph in demo_team:
+            _upsert_team_member_tx(
+                conn, workspace_id, ucode, fname, rrole, role_title=rtitle, territory=terr, phone=ph, pin=None, is_active=True, now=now
+            )
+
     conn.commit()
 
 
@@ -1265,11 +1403,35 @@ def _safe_actor(explicit: Optional[str], auth: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
+class FieldTeamMemberPayload(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    user_code: str = Field(..., min_length=2, max_length=24)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    role: str = Field("OFFICE", max_length=24)
+    role_title: str = Field("", max_length=80)
+    territory: str = Field("", max_length=100)
+    phone: str = Field("", max_length=32)
+    pin: Optional[str] = Field(default=None, min_length=4, max_length=16)
+    is_active: bool = True
+
+
+class FieldTeamMemberUpdateRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    full_name: Optional[str] = Field(default=None, max_length=120)
+    role: Optional[str] = Field(default=None, max_length=24)
+    role_title: Optional[str] = Field(default=None, max_length=80)
+    territory: Optional[str] = Field(default=None, max_length=100)
+    phone: Optional[str] = Field(default=None, max_length=32)
+    pin: Optional[str] = Field(default=None, min_length=4, max_length=16)
+    is_active: Optional[bool] = None
+
+
 class FieldWorkspaceRegisterRequest(BaseModel):
     workspace_id: str = Field(..., min_length=3, max_length=64)
     company_name: str = Field(..., min_length=2, max_length=120)
     operator_name: str = Field(..., min_length=2, max_length=80)
     pin: str = Field(..., min_length=4, max_length=16)
+    team_members: Optional[List[FieldTeamMemberPayload]] = None
 
 
 class FieldWorkspaceLoginRequest(BaseModel):
@@ -1277,6 +1439,7 @@ class FieldWorkspaceLoginRequest(BaseModel):
     pin: str = Field(..., min_length=4, max_length=16)
     operator_name: Optional[str] = Field(default=None, max_length=80)
     rep_code: Optional[str] = Field(default=None, max_length=24)
+    staff_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class FieldChangePinRequest(BaseModel):
@@ -1650,6 +1813,24 @@ async def register_field_workspace(req: FieldWorkspaceRegisterRequest) -> Dict[s
             """,
             (token_hash, ws, req.operator_name.strip(), now, exp),
         )
+        enrolled_team: List[Dict[str, Any]] = []
+        if req.team_members:
+            for tm in req.team_members:
+                enrolled_team.append(
+                    _upsert_team_member_tx(
+                        conn,
+                        ws,
+                        tm.user_code,
+                        tm.full_name,
+                        tm.role,
+                        role_title=tm.role_title,
+                        territory=tm.territory,
+                        phone=tm.phone,
+                        pin=tm.pin,
+                        is_active=tm.is_active,
+                        now=now,
+                    )
+                )
         conn.commit()
     return {
         "registered": True,
@@ -1659,6 +1840,7 @@ async def register_field_workspace(req: FieldWorkspaceRegisterRequest) -> Dict[s
         "role": "OWNER",
         "rep_code": "",
         "session_key": session_token,
+        "team_members": enrolled_team,
     }
 
 
@@ -1668,14 +1850,30 @@ async def login_field_workspace(
     request: Request,
 ) -> Dict[str, Any]:
     ws = _validate_workspace_id(req.workspace_id)
+    req_rep = (req.staff_code or req.rep_code or "").strip().upper()
     if ws.lower().startswith("demo_"):
+        demo_role = "OWNER"
+        demo_op = (req.operator_name or "Ritesh Desai").strip()
+        demo_rep = req_rep
+        if req_rep:
+            with _connect() as conn:
+                _ensure_field_workspace(conn, ws)
+                tm = conn.execute(
+                    "SELECT full_name, role, rep_code FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+                    (ws, req_rep),
+                ).fetchone()
+                if tm:
+                    t_role = str(tm["role"] or "OFFICE").upper()
+                    demo_role = "TECHNICIAN" if t_role == "ENGINEER" else t_role
+                    demo_op = (req.operator_name or tm["full_name"]).strip()
+                    demo_rep = tm["rep_code"] or (req_rep if demo_role == "TECHNICIAN" else "")
         return {
             "authenticated": True,
             "workspace_id": ws,
             "company_name": "Algorise FieldCRM Demo",
-            "operator_name": (req.operator_name or "Ritesh Desai").strip(),
-            "role": "OWNER",
-            "rep_code": (req.rep_code or "").strip().upper(),
+            "operator_name": demo_op,
+            "role": demo_role,
+            "rep_code": demo_rep,
             "session_key": "",
         }
 
@@ -1697,7 +1895,6 @@ async def login_field_workspace(
     exp = (now_dt + timedelta(days=SESSION_TTL_DAYS)).isoformat()
     session_token = f"fld_{secrets.token_urlsafe(24)}"
     token_hash = _hash_token(session_token)
-    req_rep = (req.rep_code or "").strip().upper()
     pin_val = req.pin.strip()
 
     with _connect() as conn:
@@ -1710,27 +1907,49 @@ async def login_field_workspace(
 
         role = "OWNER"
         rep_code_logged = ""
+        user_code_logged = ""
         op_name = (req.operator_name or row["operator_name"]).strip()
         auth_ok = False
 
         if req_rep:
-            rep = conn.execute(
-                "SELECT * FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+            tm = conn.execute(
+                "SELECT * FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
                 (ws, req_rep),
             ).fetchone()
-            if not rep or not int(rep["is_active"] if rep["is_active"] is not None else 1):
-                raise HTTPException(status_code=401, detail=f"Active technician {req_rep} not found")
-            if rep["pin_hash"] and rep["pin_salt"]:
-                auth_ok = hmac.compare_digest(_hash_pin(pin_val, rep["pin_salt"]), rep["pin_hash"])
-                if auth_ok:
-                    role = "TECHNICIAN"
-                    rep_code_logged = req_rep
-                    op_name = (req.operator_name or rep["full_name"]).strip()
+            if tm:
+                if not int(tm["is_active"] if tm["is_active"] is not None else 1):
+                    raise HTTPException(status_code=401, detail=f"Staff account {req_rep} is disabled")
+                t_role = str(tm["role"] or "OFFICE").upper()
+                resolved_role = "TECHNICIAN" if t_role == "ENGINEER" else t_role
+                if tm["pin_hash"] and tm["pin_salt"]:
+                    if hmac.compare_digest(_hash_pin(pin_val, tm["pin_salt"]), tm["pin_hash"]):
+                        auth_ok = True
+                elif hmac.compare_digest(_hash_pin(pin_val, row["pin_salt"]), row["pin_hash"]):
+                    auth_ok = True
+                if not auth_ok:
+                    raise HTTPException(status_code=401, detail=f"Invalid PIN for {req_rep}")
+                role = resolved_role
+                user_code_logged = req_rep
+                rep_code_logged = (tm["rep_code"] or (req_rep if resolved_role == "TECHNICIAN" else "")).upper()
+                op_name = (req.operator_name or tm["full_name"]).strip()
+            else:
+                rep = conn.execute(
+                    "SELECT * FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                    (ws, req_rep),
+                ).fetchone()
+                if not rep or not int(rep["is_active"] if rep["is_active"] is not None else 1):
+                    raise HTTPException(status_code=401, detail=f"Active staff/technician {req_rep} not found")
+                if rep["pin_hash"] and rep["pin_salt"]:
+                    auth_ok = hmac.compare_digest(_hash_pin(pin_val, rep["pin_salt"]), rep["pin_hash"])
+                    if auth_ok:
+                        role = "TECHNICIAN"
+                        rep_code_logged = req_rep
+                        op_name = (req.operator_name or rep["full_name"]).strip()
 
         if not auth_ok:
             candidate_hash = _hash_pin(pin_val, row["pin_salt"])
             if not hmac.compare_digest(candidate_hash, row["pin_hash"]):
-                raise HTTPException(status_code=401, detail="Invalid workspace or technician PIN")
+                raise HTTPException(status_code=401, detail="Invalid workspace or staff PIN")
             if req_rep:
                 role = "TECHNICIAN"
                 rep_code_logged = req_rep
@@ -1755,6 +1974,7 @@ async def login_field_workspace(
         "company_name": row["company_name"],
         "operator_name": op_name,
         "role": role,
+        "user_code": user_code_logged,
         "rep_code": rep_code_logged,
         "session_key": session_token,
     }
@@ -1789,8 +2009,7 @@ async def change_workspace_pin(
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     if ws.startswith("demo_"):
         raise HTTPException(status_code=400, detail="Cannot change PIN on shared demo sandbox")
-    if auth.get("role") == "TECHNICIAN":
-        raise HTTPException(status_code=403, detail="Only workspace owner/operator can rotate workspace master PIN")
+    _require_admin(auth, "rotate workspace master PIN")
     caller_hash = _hash_token(x_algorise_key)
     now = datetime.now(timezone.utc).isoformat()
     with _connect() as conn:
@@ -1843,7 +2062,7 @@ async def update_workspace_settings(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
-    _require_non_tech(auth, "modify company branding and settings")
+    _require_admin(auth, "modify company branding and settings")
     if ws.startswith("demo_"):
         raise HTTPException(status_code=400, detail="Register a live workspace to save custom company branding")
     now = datetime.now(timezone.utc).isoformat()
@@ -1898,7 +2117,7 @@ async def export_workspace_backup(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
-    _require_non_tech(auth, "export full workspace backup data")
+    _require_admin(auth, "export full workspace backup data")
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         ws_row = conn.execute(
@@ -1943,12 +2162,17 @@ async def export_workspace_backup(
         notifications = [
             dict(r) for r in conn.execute("SELECT * FROM field_notification_logs WHERE workspace_id = ?", (ws,)).fetchall()
         ]
+        team_members = [
+            {k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")}
+            for r in conn.execute("SELECT * FROM field_team_members WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
     return {
         "schema_version": "field_crm_backup_v3",
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "workspace_id": ws,
         "workspace": dict(ws_row) if ws_row else {"workspace_id": ws, "company_name": ws},
         "reps": reps,
+        "team_members": team_members,
         "complaints": complaints,
         "complaint_items": items,
         "complaint_history": history,
@@ -2040,6 +2264,16 @@ async def get_field_overview(
             dict(r)
             for r in conn.execute(
                 "SELECT * FROM field_service_products WHERE workspace_id = ? ORDER BY updated_at DESC",
+                (ws,),
+            ).fetchall()
+        ]
+        team_members = [
+            {
+                **{k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")},
+                "has_pin": bool(r["pin_hash"]),
+            }
+            for r in conn.execute(
+                "SELECT * FROM field_team_members WHERE workspace_id = ? ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC",
                 (ws,),
             ).fetchall()
         ]
@@ -2152,9 +2386,119 @@ async def get_field_overview(
         "service_products": service_products,
         "expiring_assets": expiring_assets,
         "reps": reps,
+        "team_members": team_members,
         "recent_pings": pings,
         "leads": leads,
     }
+
+
+@router.get("/team")
+async def list_team_members(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """List Admin, Office, and Engineer staff accounts for this workspace."""
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
+    _require_non_tech(auth, "view team directory")
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        rows = [
+            {
+                **{k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")},
+                "has_pin": bool(r["pin_hash"]),
+            }
+            for r in conn.execute(
+                "SELECT * FROM field_team_members WHERE workspace_id = ? ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC",
+                (ws,),
+            ).fetchall()
+        ]
+    return {"workspace_id": ws, "team_members": rows}
+
+
+@router.post("/team")
+async def upsert_team_member(
+    req: FieldTeamMemberPayload,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Enroll or update an Admin, Office desk coordinator, or Engineer account (Admin only)."""
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_admin(auth, "create or update team accounts")
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        member = _upsert_team_member_tx(
+            conn,
+            ws,
+            req.user_code,
+            req.full_name,
+            req.role,
+            role_title=req.role_title,
+            territory=req.territory,
+            phone=req.phone,
+            pin=req.pin,
+            is_active=req.is_active,
+            now=now,
+        )
+        conn.commit()
+    member["has_pin"] = bool(req.pin) or bool(member.get("has_pin"))
+    return {"saved": True, "member": member}
+
+
+@router.patch("/team/{user_code}")
+async def update_team_member(
+    user_code: str,
+    req: FieldTeamMemberUpdateRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_admin(auth, "modify team member roles or PINs")
+    code = user_code.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+            (ws, code),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail=f"Team member {code} not found")
+        member = _upsert_team_member_tx(
+            conn,
+            ws,
+            code,
+            req.full_name if req.full_name is not None else cur["full_name"],
+            req.role if req.role is not None else cur["role"],
+            role_title=req.role_title if req.role_title is not None else (cur["role_title"] or ""),
+            territory=req.territory if req.territory is not None else (cur["territory"] or ""),
+            phone=req.phone if req.phone is not None else (cur["phone"] or ""),
+            pin=req.pin,
+            is_active=req.is_active if req.is_active is not None else bool(cur["is_active"]),
+            now=now,
+        )
+        conn.commit()
+    return {"updated": True, "member": member}
+
+
+@router.delete("/team/{user_code}")
+async def delete_team_member(
+    user_code: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_admin(auth, "remove team member accounts")
+    code = user_code.strip().upper()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT member_id, rep_code FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+            (ws, code),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail=f"Team member {code} not found")
+        conn.execute("DELETE FROM field_team_members WHERE member_id = ?", (cur["member_id"],))
+        if cur["rep_code"]:
+            conn.execute("UPDATE field_reps SET is_active = 0 WHERE workspace_id = ? AND rep_code = ?", (ws, cur["rep_code"]))
+        conn.commit()
+    return {"deleted": True, "user_code": code}
 
 
 @router.get("/parts-catalog")
@@ -3372,6 +3716,8 @@ async def delete_or_archive_complaint(
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
     _require_non_tech(auth, "archive or delete complaints")
+    if hard_delete:
+        _require_admin(auth, "permanently delete complaints")
     actor = _safe_actor(actor_name, auth)
     cid = complaint_id.strip().upper()
     now = datetime.now(timezone.utc).isoformat()
@@ -4635,7 +4981,7 @@ async def create_field_rep(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
-    _require_non_tech(auth, "add field representatives")
+    _require_admin(auth, "add field representatives")
     now = datetime.now(timezone.utc).isoformat()
     rep_id = f"rep_{uuid.uuid4().hex[:10]}"
     code = req.rep_code.strip().upper()
@@ -4671,11 +5017,15 @@ async def update_field_rep(
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     code = rep_code.strip().upper()
-    if str(auth.get("role") or "").upper() == "TECHNICIAN":
+    if _is_tech_role(auth.get("role")):
         caller_rep = str(auth.get("rep_code") or "").strip().upper()
         mutating_admin = any(x is not None for x in (req.full_name, req.role_title, req.territory, req.is_active, req.pin))
         if code != caller_rep or mutating_admin:
             raise HTTPException(status_code=403, detail="Technician can only toggle own duty status")
+    elif not _is_admin_role(auth.get("role")):
+        mutating_admin = any(x is not None for x in (req.full_name, req.role_title, req.territory, req.is_active, req.pin))
+        if mutating_admin:
+            raise HTTPException(status_code=403, detail="Admin/Owner access required to edit engineer PIN or profile")
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
         cur = conn.execute(
@@ -4729,7 +5079,7 @@ async def delete_field_rep(
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
-    _require_non_tech(auth, "delete field representatives")
+    _require_admin(auth, "delete field representatives")
     code = rep_code.strip().upper()
     with _connect() as conn:
         cur = conn.execute(

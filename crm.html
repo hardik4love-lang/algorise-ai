@@ -455,6 +455,9 @@
             <span id="workspaceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
               Demo Sandbox
             </span>
+            <span id="roleAccessBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-900">
+              ADMIN
+            </span>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
             <span id="companyNameLabel" class="font-medium text-slate-700">Algorise FieldCRM Demo</span>
@@ -514,7 +517,10 @@
           <button type="button" onclick="syncFieldWorkspace(true)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Refresh
           </button>
-          <button type="button" onclick="openPricebookModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+          <button type="button" id="teamNavBtn" onclick="openTeamModal(this)" class="px-2.5 py-1 rounded-md border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-900 text-[11px] font-semibold">
+            Team &amp; Roles
+          </button>
+          <button type="button" id="pricebookNavBtn" onclick="openPricebookModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Pricebook
           </button>
           <button type="button" onclick="openCsvImportModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
@@ -540,6 +546,7 @@
         <button type="button" onclick="toggleQuickDrawer(false); switchCrmView('dispatch')" class="w-full py-2 px-3 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">Open Dispatch Schedule Board</button>
         <button type="button" onclick="toggleQuickDrawer(false); openProductModal()" class="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold">+ Register Service Product</button>
         <button type="button" onclick="toggleQuickDrawer(false); openPricebookModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Manage Parts &amp; Tariff Pricebook</button>
+        <button type="button" id="drawerTeamBtn" onclick="toggleQuickDrawer(false); openTeamModal()" class="w-full py-2 px-3 rounded-lg border border-purple-300 bg-purple-50 text-purple-900 text-xs font-semibold">Team &amp; Role Access (Admin / Office / Eng)</button>
         <button type="button" onclick="toggleQuickDrawer(false); switchCrmView('customers')" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Customer 360&deg; Directory</button>
         <button type="button" onclick="toggleQuickDrawer(false); openWorkspaceModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Switch / Go Live Workspace</button>
         <a href="/aria.html" class="block w-full text-center py-2 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Open Aria AI Copilot &rarr;</a>
@@ -1531,14 +1538,18 @@
             <input id="wsLoginOp" type="text" autocomplete="name" placeholder="Ritesh Desai" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
           <div>
-            <label for="wsLoginRep" class="block text-xs font-medium text-slate-700 mb-1">Technician Code (Optional)</label>
-            <input id="wsLoginRep" type="text" placeholder="e.g. REP-01 (blank = Owner)" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <label for="wsLoginRep" class="block text-xs font-medium text-slate-700 mb-1">Staff / Engineer Code (Optional)</label>
+            <input id="wsLoginRep" type="text" placeholder="OFF-01, ENG-01 (blank = Owner)" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num uppercase" />
           </div>
+        </div>
+        <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
+          Owner / Admin leaves Staff Code blank. Office staff (e.g. <span class="num font-semibold">OFF-01</span>) and Field Engineers (<span class="num font-semibold">ENG-01</span>, <span class="num font-semibold">ENG-02</span>) enter their assigned code &amp; PIN.
         </div>
         <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">Sign In &amp; Load Live Data</button>
       </form>
 
       <div id="wsManagePanel" hidden class="space-y-4">
+        <div id="wsAdminControlsWrap" class="space-y-4">
         <form onsubmit="submitChangePin(event)" class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
           <div class="text-xs font-bold text-slate-900">Change Workspace Master PIN</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1614,6 +1625,11 @@
           </div>
           <button type="submit" class="w-full py-2 rounded-lg bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Save Company Branding &amp; SLA Settings</button>
         </form>
+        </div>
+        <div id="wsOfficeNotice" hidden class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 space-y-1">
+          <div class="font-bold">Office Staff Access Active</div>
+          <p>You can manage all complaints, Dispatch Board, Customers 360&deg;, Pricebook, and BooksOS GST Invoices. Changing the Workspace PIN, Company Branding, and Full Backups are reserved for Admins.</p>
+        </div>
       </div>
 
       <form id="wsRegForm" hidden onsubmit="submitWorkspaceRegister(event)" class="space-y-3">
@@ -1629,13 +1645,34 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label for="wsRegOp" class="block text-xs font-medium text-slate-700 mb-1">Your Name *</label>
-            <input id="wsRegOp" type="text" required autocomplete="name" placeholder="Ritesh Desai" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <label for="wsRegOp" class="block text-xs font-medium text-slate-700 mb-1">Admin Owner Name *</label>
+            <input id="wsRegOp" type="text" required autocomplete="name" value="Ritesh Desai" placeholder="Ritesh Desai" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
           <div>
-            <label for="wsRegPin" class="block text-xs font-medium text-slate-700 mb-1">Set PIN (4-12 chars) *</label>
+            <label for="wsRegPin" class="block text-xs font-medium text-slate-700 mb-1">Set Master Admin PIN (4-12 chars) *</label>
             <input id="wsRegPin" type="password" required minlength="4" autocomplete="new-password" placeholder="Enter PIN" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
+        </div>
+        <div class="rounded-xl border border-purple-200 bg-purple-50/50 p-3 space-y-2.5">
+          <label class="flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">
+            <input id="wsRegEnrollCore" type="checkbox" checked onchange="document.getElementById('wsRegCoreFields').hidden = !this.checked" class="rounded border-slate-300" />
+            <span>Pre-enroll Core Team Roster (Ritesh Desai · Admin, Yash Sharma · Office, Shivam &amp; Hardik · Engineers)</span>
+          </label>
+          <div id="wsRegCoreFields" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <div>
+              <label for="wsRegPinYash" class="block text-[10px] font-semibold text-slate-700 mb-0.5">OFF-01 Yash Sharma PIN (Opt)</label>
+              <input id="wsRegPinYash" type="password" minlength="4" placeholder="4+ digit PIN" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="wsRegPinShivam" class="block text-[10px] font-semibold text-slate-700 mb-0.5">ENG-01 Shivam PIN (Opt)</label>
+              <input id="wsRegPinShivam" type="password" minlength="4" placeholder="4+ digit PIN" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="wsRegPinHardik" class="block text-[10px] font-semibold text-slate-700 mb-0.5">ENG-02 Hardik PIN (Opt)</label>
+              <input id="wsRegPinHardik" type="password" minlength="4" placeholder="4+ digit PIN" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+          </div>
+          <p class="text-[10px] text-slate-600">Leave any staff PIN blank if they will sign in with the Workspace Master PIN temporarily or set PINs later in Team &amp; Roles.</p>
         </div>
         <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Create Live Workspace &amp; Enter</button>
       </form>
@@ -1891,6 +1928,96 @@
     </div>
   </dialog>
 
+  <!-- MODAL: TEAM ROLES & ACCESS CONTROL (ADMIN / OFFICE / ENGINEER) -->
+  <dialog id="teamModal" closedby="any" class="exec-dialog exec-dialog-wide" aria-labelledby="teamModalTitle">
+    <div class="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[88dvh]">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="teamModalTitle" class="text-base font-bold text-slate-900">Team Roster &amp; Role Permissions</h3>
+          <p class="text-xs text-slate-500">Three access tiers: Admin (full access), Office Desk (tickets, dispatch, billing &amp; Customer 360), and Engineer (field jobs &amp; GPS).</p>
+        </div>
+        <button type="button" onclick="closeDialog('teamModal')" class="text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-600">Close</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+        <div class="rounded-lg border border-purple-200 bg-purple-50/70 p-2.5">
+          <div class="font-bold text-purple-900">ADMIN (Owner)</div>
+          <div class="text-purple-800 mt-0.5">Full team &amp; PIN control, company GST branding, permanent deletes &amp; JSON backups.</div>
+        </div>
+        <div class="rounded-lg border border-blue-200 bg-blue-50/70 p-2.5">
+          <div class="font-bold text-blue-900">OFFICE (Desk Staff)</div>
+          <div class="text-blue-800 mt-0.5">Tickets, Dispatch Board, Quotes, Pricebook, Customers 360&deg; &amp; BooksOS GST Invoices.</div>
+        </div>
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5">
+          <div class="font-bold text-emerald-900">ENGINEER (Technician)</div>
+          <div class="text-emerald-800 mt-0.5">Assigned jobs, Dispatch view, GPS Check-In, Photos, Signature &amp; Closure OTP.</div>
+        </div>
+      </div>
+
+      <div id="teamAdminEditWrap" class="space-y-3">
+        <div class="rounded-xl border border-purple-200 bg-purple-50/40 p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-slate-900">Quick Enroll Team Roster (Ritesh Desai, Yash Sharma, Shivam, Hardik)</div>
+              <div class="text-[11px] text-slate-600">Set optional individual 4+ digit login PINs and click Enroll Team. Engineers auto-sync to Dispatch &amp; GPS.</div>
+            </div>
+            <button type="button" onclick="enrollCoreTeamPreset()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Enroll Core 4 Team</button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label for="corePinAdmin" class="block text-[10px] font-semibold text-slate-700 mb-0.5">ADM-01 Ritesh Desai (Admin)</label>
+              <input id="corePinAdmin" type="password" minlength="4" placeholder="PIN (optional)" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="corePinOffice" class="block text-[10px] font-semibold text-slate-700 mb-0.5">OFF-01 Yash Sharma (Office)</label>
+              <input id="corePinOffice" type="password" minlength="4" placeholder="PIN (optional)" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="corePinShivam" class="block text-[10px] font-semibold text-slate-700 mb-0.5">ENG-01 Shivam (Engineer)</label>
+              <input id="corePinShivam" type="password" minlength="4" placeholder="PIN (optional)" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+            <div>
+              <label for="corePinHardik" class="block text-[10px] font-semibold text-slate-700 mb-0.5">ENG-02 Hardik (Engineer)</label>
+              <input id="corePinHardik" type="password" minlength="4" placeholder="PIN (optional)" class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs num" />
+            </div>
+          </div>
+        </div>
+
+        <form id="teamSingleForm" onsubmit="submitTeamMemberForm(event)" class="grid grid-cols-2 sm:grid-cols-6 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <input id="tmCodeIn" type="text" required placeholder="Code (e.g. ENG-03)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num uppercase" />
+          <input id="tmNameIn" type="text" required placeholder="Full Name *" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+          <select id="tmRoleIn" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold">
+            <option value="ENGINEER">Engineer</option>
+            <option value="OFFICE">Office Desk</option>
+            <option value="ADMIN">Admin</option>
+          </select>
+          <input id="tmPhoneIn" type="tel" placeholder="Phone" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+          <input id="tmPinIn" type="password" minlength="4" placeholder="PIN (4+ chars)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+          <button type="submit" class="rounded-lg bg-[#0B5ED7] text-white text-xs font-bold px-3 py-1.5">Save Member</button>
+        </form>
+      </div>
+
+      <div id="teamOfficeBanner" hidden class="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-900">
+        Viewing team roster (read-only). Ask an Admin to add staff or reset login PINs.
+      </div>
+
+      <div class="table-wrap max-h-64">
+        <table class="crm-table">
+          <thead>
+            <tr>
+              <th scope="col">Code &amp; Name</th>
+              <th scope="col">Role</th>
+              <th scope="col">Phone / Zone</th>
+              <th scope="col">Login Auth</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="teamTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
   <div id="algoriseShellFooter"></div>
 
   <script src="/config.js"></script>
@@ -2076,8 +2203,22 @@
       }
     }
 
+    function currentRole() {
+      return String((_session && _session.role) || "OWNER").toUpperCase();
+    }
+
+    function isAdminSession() {
+      const r = currentRole();
+      return r === "OWNER" || r === "ADMIN";
+    }
+
+    function isOfficeSession() {
+      return currentRole() === "OFFICE";
+    }
+
     function isTechnicianSession() {
-      return String((_session && _session.role) || "").toUpperCase() === "TECHNICIAN";
+      const r = currentRole();
+      return r === "TECHNICIAN" || r === "ENGINEER";
     }
 
     function showToast(msg, tone) {
@@ -2243,34 +2384,33 @@
       }
 
       const isTech = isTechnicianSession();
+      const isAdm = isAdminSession();
+      const roleNow = currentRole();
+      const rBadge = document.getElementById("roleAccessBadge");
+      if (rBadge) {
+        const lbl = roleNow === "OWNER" || roleNow === "ADMIN" ? "ADMIN" : roleNow === "OFFICE" ? "OFFICE" : "ENGINEER";
+        rBadge.textContent = lbl;
+        rBadge.className = lbl === "ADMIN"
+          ? "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-900"
+          : lbl === "OFFICE"
+            ? "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900"
+            : "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900";
+      }
       const pipeTab = document.getElementById("crmTab-pipeline");
       const custTab = document.getElementById("crmTab-customers");
       const dispTab = document.getElementById("crmTab-dispatch");
+      const teamBtn = document.getElementById("teamNavBtn");
+      const pbBtn = document.getElementById("pricebookNavBtn");
+      const drTeamBtn = document.getElementById("drawerTeamBtn");
       if (pipeTab) pipeTab.hidden = isTech;
       if (custTab) custTab.hidden = isTech;
       if (dispTab) dispTab.hidden = false;
-
-      const k = _overview.kpis || {};
-      const dueEl = document.getElementById("homePulseDue");
-      if (dueEl) dueEl.textContent = AlgoriseShell.fmtINR(k.receivables_due_inr || 0);
-      const paidEl = document.getElementById("homePulsePaid");
-      if (paidEl) paidEl.textContent = AlgoriseShell.fmtINR(k.collected_total_inr || 0);
-      const unEl = document.getElementById("homePulseUnassigned");
-      if (unEl) unEl.textContent = String(k.unassigned_open_count ?? 0);
-      const pmEl = document.getElementById("homePulsePmDue");
-      if (pmEl) pmEl.textContent = String(k.pm_due_count ?? 0);
-      const csatEl = document.getElementById("homePulseCsat");
-      if (csatEl) csatEl.textContent = Number(k.csat_avg || 0) > 0 ? `${k.csat_avg} / 5 ★` : "Pending CSAT";
-
-      const pmBtn = document.getElementById("btnGenerateDuePm");
-      if (pmBtn) {
-        const pmCnt = Number(k.pm_due_count || 0);
-        pmBtn.textContent = pmCnt > 0 ? `Generate Due PM Visits (${pmCnt} Due)` : "Generate Due PM Visits";
-      }
-
+      if (teamBtn) teamBtn.hidden = isTech;
+      if (drTeamBtn) drTeamBtn.hidden = isTech;
+      if (pbBtn) pbBtn.hidden = isTech;
       const onbCard = document.getElementById("liveOnboardingCard");
       if (onbCard) {
-        const needsSetup = !isDemo && !isTech && ((_overview.reps || []).length === 0 || (_overview.complaints || []).length === 0);
+        const needsSetup = !isDemo && isAdm && ((_overview.reps || []).length === 0 || (_overview.complaints || []).length === 0);
         onbCard.hidden = !needsSetup;
       }
     }
@@ -4716,6 +4856,10 @@
       document.getElementById("wsAuthMsg").hidden = true;
       const manageBtn = document.getElementById("authTabManage");
       if (manageBtn) manageBtn.hidden = isTechnicianSession();
+      const admWrap = document.getElementById("wsAdminControlsWrap");
+      const offNotice = document.getElementById("wsOfficeNotice");
+      if (admWrap) admWrap.hidden = !isAdminSession();
+      if (offNotice) offNotice.hidden = isAdminSession() || isTechnicianSession();
       const ws = _overview.workspace || {};
       const mapFields = {
         wsSetCompany: ws.company_name || _session.companyName || "",
@@ -4768,6 +4912,7 @@
             workspace_id: document.getElementById("wsLoginId").value.trim(),
             pin: document.getElementById("wsLoginPin").value.trim(),
             operator_name: document.getElementById("wsLoginOp").value.trim() || null,
+            staff_code: repVal || null,
             rep_code: repVal || null,
           }),
         });
@@ -4777,9 +4922,9 @@
           companyName: res.company_name,
           operatorName: res.operator_name,
           role: res.role || "OWNER",
-          repCode: res.rep_code || "",
+          repCode: res.rep_code || res.user_code || "",
         });
-        _myJobsRep = res.rep_code || "";
+        _myJobsRep = isTechnicianSession() ? (res.rep_code || "") : "";
         _partsCatalog = [];
         closeDialog("workspaceModal");
         showToast(`Signed into ${res.company_name}`, "ok");
@@ -4864,21 +5009,169 @@
       }
     }
 
+    // ==================== TEAM ROSTER & ROLE ACCESS CONTROL ====================
+    async function openTeamModal(triggerEl) {
+      openDialog("teamModal", triggerEl);
+      const admWrap = document.getElementById("teamAdminEditWrap");
+      const offBanner = document.getElementById("teamOfficeBanner");
+      const isAdm = isAdminSession();
+      if (admWrap) admWrap.hidden = !isAdm;
+      if (offBanner) offBanner.hidden = isAdm;
+      await loadTeamTable();
+    }
+
+    async function loadTeamTable() {
+      const tbody = document.getElementById("teamTableBody");
+      if (!tbody) return;
+      try {
+        const res = await crmFetch(`/field/team?workspace_id=${encodeURIComponent(wsId())}`);
+        const rows = res.team_members || [];
+        const isAdm = isAdminSession();
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-xs text-slate-500">No team accounts configured yet. Use "Enroll Core 4 Team" or Add Member above.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map((m) => {
+          const rCls = m.role === "ADMIN" ? "bg-purple-100 text-purple-900" : m.role === "OFFICE" ? "bg-blue-100 text-blue-900" : "bg-emerald-100 text-emerald-900";
+          const authLbl = m.has_pin ? "Individual PIN Set" : "Workspace PIN";
+          return `
+            <tr>
+              <th scope="row" class="font-bold text-slate-900">
+                <div>${AlgoriseShell.esc(m.full_name)} <span class="num text-[11px] text-slate-500">(${AlgoriseShell.esc(m.user_code)})</span></div>
+                <div class="text-[10px] font-normal text-slate-500">${AlgoriseShell.esc(m.role_title || m.role)}</div>
+              </th>
+              <td data-label="Role"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${rCls}">${AlgoriseShell.esc(m.role)}</span></td>
+              <td data-label="Phone / Zone" class="text-[11px] text-slate-600">${AlgoriseShell.esc(m.phone || "—")}<span class="block text-[10px] text-slate-400">${AlgoriseShell.esc(m.territory || "")}</span></td>
+              <td data-label="Login Auth" class="text-[11px]">
+                <span class="font-medium ${m.is_active ? "text-slate-700" : "text-rose-700"}">${m.is_active ? authLbl : "Disabled"}</span>
+              </td>
+              <td data-label="Actions">
+                ${isAdm ? `
+                  <div class="flex flex-wrap gap-1">
+                    <button type="button" onclick="editTeamMember('${AlgoriseShell.esc(m.user_code)}')" class="px-2 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[10px] font-semibold">Edit</button>
+                    <button type="button" onclick="toggleTeamMemberActive('${AlgoriseShell.esc(m.user_code)}', ${m.is_active ? "false" : "true"})" class="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 text-[10px] font-semibold">${m.is_active ? "Disable" : "Enable"}</button>
+                    <button type="button" onclick="deleteTeamMember('${AlgoriseShell.esc(m.user_code)}')" class="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button>
+                  </div>` : `<span class="text-[10px] text-slate-400">Admin only</span>`}
+              </td>
+            </tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-xs text-rose-700">${AlgoriseShell.esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function enrollCoreTeamPreset() {
+      const members = [
+        { user_code: "ADM-01", full_name: "Ritesh Desai", role: "ADMIN", role_title: "Admin & Operations Head", territory: "HQ", pinEl: "corePinAdmin" },
+        { user_code: "OFF-01", full_name: "Yash Sharma", role: "OFFICE", role_title: "Office Desk & Billing Coordinator", territory: "HQ", pinEl: "corePinOffice" },
+        { user_code: "ENG-01", full_name: "Shivam", role: "ENGINEER", role_title: "Senior Field Service Engineer", territory: "Field Zone 1", pinEl: "corePinShivam" },
+        { user_code: "ENG-02", full_name: "Hardik", role: "ENGINEER", role_title: "Field Service Engineer", territory: "Field Zone 2", pinEl: "corePinHardik" },
+      ];
+      try {
+        for (const m of members) {
+          const pinVal = (document.getElementById(m.pinEl)?.value || "").trim();
+          const body = { workspace_id: wsId(), user_code: m.user_code, full_name: m.full_name, role: m.role, role_title: m.role_title, territory: m.territory, is_active: true };
+          if (pinVal.length >= 4) body.pin = pinVal;
+          await crmFetch("/field/team", { method: "POST", body: JSON.stringify(body) });
+        }
+        ["corePinAdmin", "corePinOffice", "corePinShivam", "corePinHardik"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = "";
+        });
+        showToast("Enrolled Ritesh Desai (Admin), Yash Sharma (Office), Shivam & Hardik (Engineers)!", "ok");
+        await loadTeamTable();
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function submitTeamMemberForm(e) {
+      e.preventDefault();
+      const pinVal = document.getElementById("tmPinIn").value.trim();
+      const payload = {
+        workspace_id: wsId(),
+        user_code: document.getElementById("tmCodeIn").value.trim().toUpperCase(),
+        full_name: document.getElementById("tmNameIn").value.trim(),
+        role: document.getElementById("tmRoleIn").value,
+        phone: document.getElementById("tmPhoneIn").value.trim(),
+        is_active: true,
+      };
+      if (pinVal) payload.pin = pinVal;
+      try {
+        await crmFetch("/field/team", { method: "POST", body: JSON.stringify(payload) });
+        document.getElementById("teamSingleForm").reset();
+        showToast(`Saved ${payload.full_name} (${payload.role})`, "ok");
+        await loadTeamTable();
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    function editTeamMember(userCode) {
+      const m = (_overview.team_members || []).find((x) => x.user_code === userCode);
+      if (!m) return;
+      document.getElementById("tmCodeIn").value = m.user_code;
+      document.getElementById("tmNameIn").value = m.full_name;
+      document.getElementById("tmRoleIn").value = m.role;
+      document.getElementById("tmPhoneIn").value = m.phone || "";
+      document.getElementById("tmPinIn").value = "";
+    }
+
+    async function toggleTeamMemberActive(userCode, nextActive) {
+      try {
+        await crmFetch(`/field/team/${encodeURIComponent(userCode)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ workspace_id: wsId(), is_active: nextActive }),
+        });
+        showToast(`${userCode} ${nextActive ? "enabled" : "disabled"}`, "ok");
+        await loadTeamTable();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function deleteTeamMember(userCode) {
+      try {
+        await crmFetch(`/field/team/${encodeURIComponent(userCode)}?workspace_id=${encodeURIComponent(wsId())}`, { method: "DELETE" });
+        showToast(`Removed ${userCode}`, "ok");
+        await loadTeamTable();
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
     async function submitWorkspaceRegister(e) {
       e.preventDefault();
       const msg = document.getElementById("wsAuthMsg");
       msg.hidden = true;
+      const wsRegId = document.getElementById("wsRegId").value.trim();
+      const opRegName = document.getElementById("wsRegOp").value.trim();
+      const bodyPayload = {
+        workspace_id: wsRegId,
+        company_name: document.getElementById("wsRegCompany").value.trim(),
+        operator_name: opRegName,
+        pin: document.getElementById("wsRegPin").value.trim(),
+      };
+      if (document.getElementById("wsRegEnrollCore") && document.getElementById("wsRegEnrollCore").checked) {
+        const yPin = document.getElementById("wsRegPinYash").value.trim();
+        const sPin = document.getElementById("wsRegPinShivam").value.trim();
+        const hPin = document.getElementById("wsRegPinHardik").value.trim();
+        bodyPayload.team_members = [
+          { workspace_id: wsRegId, user_code: "ADM-01", full_name: opRegName || "Ritesh Desai", role: "ADMIN", role_title: "Admin & Operations Head", territory: "HQ", is_active: true },
+          { workspace_id: wsRegId, user_code: "OFF-01", full_name: "Yash Sharma", role: "OFFICE", role_title: "Office Desk & Billing Coordinator", territory: "HQ", ...(yPin.length >= 4 ? { pin: yPin } : {}), is_active: true },
+          { workspace_id: wsRegId, user_code: "ENG-01", full_name: "Shivam", role: "ENGINEER", role_title: "Senior Field Service Engineer", territory: "Field Zone 1", ...(sPin.length >= 4 ? { pin: sPin } : {}), is_active: true },
+          { workspace_id: wsRegId, user_code: "ENG-02", full_name: "Hardik", role: "ENGINEER", role_title: "Field Service Engineer", territory: "Field Zone 2", ...(hPin.length >= 4 ? { pin: hPin } : {}), is_active: true },
+        ];
+      }
       try {
         const res = await AlgoriseShell.apiFetch("/field/workspace/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           timeoutMs: 45000,
-          body: JSON.stringify({
-            workspace_id: document.getElementById("wsRegId").value.trim(),
-            company_name: document.getElementById("wsRegCompany").value.trim(),
-            operator_name: document.getElementById("wsRegOp").value.trim(),
-            pin: document.getElementById("wsRegPin").value.trim(),
-          }),
+          body: JSON.stringify(bodyPayload),
         });
         saveSession({
           workspaceId: res.workspace_id,
@@ -4891,7 +5184,7 @@
         _myJobsRep = "";
         _partsCatalog = [];
         closeDialog("workspaceModal");
-        showToast(`Live workspace ${res.company_name} created!`, "ok");
+        showToast(res.team_members && res.team_members.length ? `Created ${res.company_name} with ${res.team_members.length} team logins!` : `Live workspace ${res.company_name} created!`, "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
         msg.textContent = err.message;
