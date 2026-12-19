@@ -910,8 +910,8 @@
                     ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
                 );
 
-                // Also allow any registered 4-digit Aadhaar Employee ID or EMP-XXX to log in as Level 5 Employee
-                if (!matched && (/^\d{4}$/.test(normalizedId) || /^emp-\d{3}$/.test(normalizedId)) && rawPassword === 'Employee@123') {
+                // Also allow any registered 12-digit full Aadhaar Employee ID (or EMP-XXX / 4-digit) to log in as Level 5 Employee
+                if (!matched && (/^\d{12}$/.test(normalizedId) || /^\d{4}$/.test(normalizedId) || /^emp-\d{3,6}$/.test(normalizedId)) && rawPassword === 'Employee@123') {
                     const empAcct = ROLE_ACCOUNTS.find(a => a.roleKey === 'employee');
                     matched = Object.assign({}, empAcct, {
                         name: `Operator (${rawId.toUpperCase()})`,

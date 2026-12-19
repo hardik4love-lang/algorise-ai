@@ -450,7 +450,7 @@
     pc.querySelectorAll('td, div, small, strong, span').forEach(el => {
       if (el.dataset.algEmpBound || el.closest('#algoriseEmpHistoryModal') || el.children.length > 0) return;
       const txt = (el.textContent || '').trim();
-      if (/^EMP-\d{3}$/i.test(txt) || (validIds.has(txt.toUpperCase()) && /^[A-Z0-9-]{3,10}$/i.test(txt))) {
+      if (/^EMP-\d{3,6}$/i.test(txt) || /^\d{12}$/.test(txt) || (validIds.has(txt.toUpperCase()) && /^[A-Z0-9-]{3,16}$/i.test(txt))) {
         el.dataset.algEmpBound = '1';
         el.setAttribute('data-emp-code', txt.toUpperCase());
         el.classList.add('algorise-emp-code-pill');

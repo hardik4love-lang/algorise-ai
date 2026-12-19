@@ -202,20 +202,20 @@ const AlgoriseAttendance = (function() {
   function upsertEmployeeWithAadhaar(payload) {
     const parsed = parseAadhaarInput(payload.aadhaarNumber || payload.aadhaarDigits);
     if (!parsed.valid) {
-      return { error: 'INVALID_AADHAAR', message: 'Enter a valid 12-digit Aadhaar number (last 4 digits become the Employee ID).' };
+      return { error: 'INVALID_AADHAAR', message: 'Enter a valid 12-digit Aadhaar number (the full 12-digit Aadhaar number becomes the Employee ID).' };
     }
     if (!payload.fileName) {
       return { error: 'AADHAAR_FILE_REQUIRED', message: 'Uploading the employee Aadhaar card image or PDF is mandatory.' };
     }
 
-    const newCode = parsed.last4;
+    const newCode = parsed.digits;
     const roster = getRoster();
     const prevCode = payload.existingCode || '';
     const conflict = roster.find(e => e.code === newCode && e.code !== prevCode);
     if (conflict) {
       return {
         error: 'DUPLICATE_EMP_ID',
-        message: `Employee ID ${newCode} (Aadhaar last 4 digits) is already assigned to ${conflict.employee}.`
+        message: `Employee ID ${newCode} (Aadhaar Number) is already assigned to ${conflict.employee}.`
       };
     }
 
@@ -230,10 +230,10 @@ const AlgoriseAttendance = (function() {
       shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',
       basic: Number(payload.basic || prev.basic || 13500),
       age: Number(payload.age || prev.age || 30),
-      uan: payload.uan || prev.uan || ('10123456' + newCode),
-      esicNo: payload.esicNo !== undefined ? payload.esicNo : (prev.esicNo || ('371000' + newCode)),
+      uan: payload.uan || prev.uan || ('10123456' + parsed.last4),
+      esicNo: payload.esicNo !== undefined ? payload.esicNo : (prev.esicNo || ('371000' + parsed.last4)),
       machines: Number(payload.machines || prev.machines || 2),
-      aadhaarLast4: newCode,
+      aadhaarLast4: parsed.last4,
       aadhaarMasked: parsed.masked,
       aadhaarVerified: true,
       aadhaarFileName: payload.fileName,

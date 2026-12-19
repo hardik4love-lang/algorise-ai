@@ -1561,7 +1561,7 @@ const AlgorisePages = (function() {
     render();
   }
 
-  // Shared Aadhaar KYC File Reader + Last-4 Auto-ID Binder
+  // Shared Aadhaar KYC File Reader + Full 12-Digit Aadhaar Auto-ID Binder
   function bindAadhaarUploader(cfg) {
     const { root, fileId, numId, codeId, previewId, state } = cfg;
     const fileEl = root.querySelector('#' + fileId);
@@ -1571,16 +1571,19 @@ const AlgorisePages = (function() {
 
     function syncIdFromNumber() {
       const parsed = AlgoriseAttendance.parseAadhaarInput(numEl.value);
-      const spaced = parsed.digits.slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
+      const clean12 = parsed.digits.slice(0, 12);
+      const spaced = clean12.replace(/(\d{4})(?=\d)/g, '$1 ');
       if (numEl.value !== spaced && parsed.digits.length <= 12) numEl.value = spaced;
-      state.aadhaarDigits = parsed.digits;
+      state.aadhaarDigits = clean12;
       state.last4 = parsed.last4;
-      if (parsed.last4) {
-        codeEl.value = parsed.last4;
+      if (clean12.length === 12) {
+        codeEl.value = clean12;
         codeEl.classList.remove('text-muted');
         codeEl.classList.add('text-success', 'fw-bold');
       } else {
-        codeEl.value = '';
+        codeEl.value = clean12;
+        codeEl.classList.remove('text-success');
+        codeEl.classList.add('text-muted');
       }
     }
 
@@ -1653,14 +1656,14 @@ const AlgorisePages = (function() {
         ${breadcrumbHtml('Employee Directory & Mandatory Aadhaar KYC Registry')}
         ${kpiRowHtml([
           { label: 'Active Staff Roster', value: `${roster.length} (Unit: 493)`, color: '#0f172a', sub: 'Synced Attendance + Payroll' },
-          { label: 'Aadhaar KYC Verified', value: verifiedCnt, color: '#15803d', sub: 'Last-4 Digit Emp ID Locked' },
+          { label: 'Aadhaar KYC Verified', value: verifiedCnt, color: '#15803d', sub: 'Full 12-Digit Aadhaar ID' },
           { label: 'Pending Aadhaar Upload', value: pendingCnt, color: pendingCnt > 0 ? '#d97706' : '#15803d', sub: 'Upload Required per Policy' },
-          { label: 'Employee ID Policy', value: 'Aadhaar Last 4', color: '#2563eb', sub: 'Unique 4-Digit Operator ID' }
+          { label: 'Employee ID Policy', value: 'Full 12-Digit Aadhaar', color: '#2563eb', sub: 'Zero Collision (5,000+ Staff)' }
         ])}
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body row g-2 align-items-end">
             <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Department</label><select id="empDirDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Search Name or 4-Digit Emp ID</label><input id="empDirSearch" class="form-control form-control-sm" placeholder="Search operator or ID..." value="${esc(searchQ)}"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Search Name or Full Aadhaar Emp ID</label><input id="empDirSearch" class="form-control form-control-sm" placeholder="Search operator or 12-digit ID..." value="${esc(searchQ)}"></div>
             <div class="col-md-5 d-flex justify-content-md-end gap-2 flex-wrap">
               <button type="button" id="btnNewEmpModal" class="btn btn-sm btn-primary">+ Upload Aadhaar &amp; Add Employee</button>
               <a href="employee-create.html" class="btn btn-sm btn-outline-success">Full Onboarding Form</a>
@@ -1671,13 +1674,13 @@ const AlgorisePages = (function() {
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Emp ID (Last 4)</th><th>Employee Name</th><th>Department &amp; Shift</th><th>Monthly Basic</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
+                <tr><th>Emp ID (Full Aadhaar)</th><th>Employee Name</th><th>Department &amp; Shift</th><th>Monthly Basic</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
               </thead>
               <tbody>
                 ${filtered.map(e => `
                   <tr>
                     <td>
-                      <span class="badge ${e.aadhaarVerified ? 'bg-primary' : 'bg-secondary'} fs-6 px-2 py-1 font-monospace">${esc(e.code)}</span>
+                      <span class="algorise-emp-code-pill font-monospace" data-emp-code="${esc(e.code)}">${esc(e.code)}</span>
                     </td>
                     <td><div class="fw-semibold">${esc(e.employee)}</div><div class="text-muted small">${esc(e.designation)} &bull; UAN: ${esc(e.uan)}</div></td>
                     <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(e.shift)}</div></td>
@@ -1700,10 +1703,10 @@ const AlgorisePages = (function() {
         </div>
         <div class="modal fade" id="aadhaarOnboardModal" tabindex="-1">
           <div class="modal-dialog modal-lg"><div class="modal-content">
-            <div class="modal-header"><h5 class="modal-title" id="aadhModalTitle">Upload Aadhaar Card &amp; Auto-Assign Last 4 Digit ID</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('aadhaarOnboardModal')"></button></div>
+            <div class="modal-header"><h5 class="modal-title" id="aadhModalTitle">Upload Aadhaar Card &amp; Auto-Assign Full Aadhaar ID</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('aadhaarOnboardModal')"></button></div>
             <div class="modal-body">
               <div class="alert alert-info py-2 small mb-3">
-                <strong>Policy Rule:</strong> Uploading an employee's Aadhaar Card is mandatory. The <strong>last 4 digits</strong> of the 12-digit Aadhaar number automatically become their permanent <strong>Employee ID</strong>.
+                <strong>Policy Rule (5,000+ Staff Scale):</strong> Uploading an employee's Aadhaar Card is mandatory. Their <strong>full 12-digit Aadhaar number</strong> automatically becomes their unique, collision-free <strong>Employee ID</strong>.
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-5"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="e.g. Rameshbhai Patel"></div>
@@ -1723,13 +1726,13 @@ const AlgorisePages = (function() {
               <div class="row g-2 mb-2 p-2 rounded border bg-light">
                 <div class="col-md-4">
                   <label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label>
-                  <input id="aoAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="XXXX XXXX 4829">
+                  <input id="aoAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="9876 5432 4829">
                 </div>
-                <div class="col-md-3">
-                  <label class="form-label small fw-semibold">Auto Employee ID (Last 4)</label>
-                  <input id="aoEmpCode" readonly class="form-control form-control-sm font-monospace bg-white" placeholder="Auto (Last 4)">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Auto Employee ID (Full Aadhaar)</label>
+                  <input id="aoEmpCode" readonly class="form-control form-control-sm font-monospace bg-white" placeholder="Auto (12-Digit Aadhaar)">
                 </div>
-                <div class="col-md-5">
+                <div class="col-md-4">
                   <label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label>
                   <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
                 </div>
@@ -1758,7 +1761,7 @@ const AlgorisePages = (function() {
         uploadState = { existingCode: existingEmp ? existingEmp.code : '' };
         root.querySelector('#aadhModalTitle').textContent = existingEmp
           ? `Upload Aadhaar Card for ${existingEmp.employee}`
-          : 'Onboard Employee via Aadhaar Card (Last 4 Digits = Employee ID)';
+          : 'Onboard Employee via Aadhaar Card (Full 12-Digit Aadhaar = Employee ID)';
         root.querySelector('#aoName').value = existingEmp ? existingEmp.employee : '';
         root.querySelector('#aoDept').value = existingEmp ? existingEmp.dept : 'FOLDING';
         root.querySelector('#aoBasic').value = existingEmp ? existingEmp.basic : 14500;
@@ -1784,7 +1787,7 @@ const AlgorisePages = (function() {
           const body = root.querySelector('#aadhaarViewBody');
           body.innerHTML = `
             <div class="p-3 rounded border bg-light mb-3 small">
-              <div><strong>Employee ID (Aadhaar Last 4):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
+              <div><strong>Employee ID (Full 12-Digit Aadhaar):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
               <div class="mt-1"><strong>Name:</strong> ${esc(emp.employee)} &bull; <strong>Department:</strong> ${esc(emp.dept)}</div>
               <div class="mt-1"><strong>Masked Aadhaar Number:</strong> <span class="font-monospace fw-bold text-success">${esc(emp.aadhaarMasked)}</span></div>
               <div class="mt-1"><strong>Uploaded File:</strong> ${esc(emp.aadhaarFileName)} (Verified on ${esc(emp.aadhaarUploadedAt)})</div>
@@ -1815,7 +1818,7 @@ const AlgorisePages = (function() {
           return;
         }
         closeModal('aadhaarOnboardModal');
-        toast(`Saved ${res.employee} with Employee ID = ${res.code} (Aadhaar Last 4 Verified)!`, 'success');
+        toast(`Saved ${res.employee} with Employee ID = ${res.code} (Full Aadhaar Verified)!`, 'success');
         render();
       };
     }
@@ -1830,7 +1833,7 @@ const AlgorisePages = (function() {
       <div class="card border-0 shadow-sm" style="border-radius:12px;">
         <div class="card-body">
           <div class="alert alert-primary small mb-3">
-            <strong>UIDAI Onboarding Rule:</strong> Every employee must upload their Aadhaar Card image/PDF. Their permanent <strong>Employee ID is automatically generated from the last 4 digits</strong> of the Aadhaar number and synced to Attendance &amp; Payroll.
+            <strong>UIDAI Onboarding Rule (5,000+ Scale):</strong> Every employee must upload their Aadhaar Card image/PDF. Their permanent <strong>Employee ID is automatically set to their full 12-digit Aadhaar number</strong> and synced to Attendance &amp; Payroll.
           </div>
           <form id="empCreateForm" class="row g-3">
             <div class="col-md-4"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="e.g. Sureshbhai Solanki"></div>
@@ -1846,9 +1849,9 @@ const AlgorisePages = (function() {
             <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic Salary (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="14500"></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Age (Years)</label><input type="number" id="ecAge" required min="18" max="75" class="form-control form-control-sm" value="30"></div>
             <div class="col-12"><hr class="my-1"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="XXXX XXXX 4829"></div>
-            <div class="col-md-3"><label class="form-label small fw-semibold">Employee ID (Last 4 Digits)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto Last 4 Digits"></div>
-            <div class="col-md-5"><label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="9876 5432 4829"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
             <div class="col-12" id="ecFilePreview"></div>
             <div class="col-12 d-flex gap-2 pt-2">
               <button type="submit" class="btn btn-primary btn-sm px-4">Verify Aadhaar &amp; Onboard Employee</button>
@@ -1880,7 +1883,7 @@ const AlgorisePages = (function() {
         toast(res.message, 'danger');
         return;
       }
-      toast(`Onboarded ${res.employee} with Employee ID ${res.code} (Aadhaar Last 4)!`, 'success');
+      toast(`Onboarded ${res.employee} with Employee ID ${res.code} (Full Aadhaar Verified)!`, 'success');
       setTimeout(() => { window.location.href = 'employees.html'; }, 900);
     };
   }

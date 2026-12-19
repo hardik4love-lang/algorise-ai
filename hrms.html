@@ -362,11 +362,11 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="empAadhaarIn" class="block text-xs font-medium text-slate-600 mb-1">12-Digit Aadhaar Number *</label>
-            <input id="empAadhaarIn" type="text" maxlength="14" required placeholder="XXXX XXXX 4829" oninput="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <input id="empAadhaarIn" type="text" maxlength="14" required placeholder="9876 5432 4829" oninput="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
           <div>
-            <label for="empCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Employee ID (Last 4 Digits)</label>
-            <input id="empCodeIn" type="text" readonly required placeholder="Auto (Last 4)" class="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs num font-bold text-emerald-700" />
+            <label for="empCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Employee ID (Full 12-Digit Aadhaar)</label>
+            <input id="empCodeIn" type="text" readonly required placeholder="Auto 12-Digit Aadhaar" class="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs num font-bold text-emerald-700" />
           </div>
         </div>
         <div>
@@ -876,8 +876,9 @@
         const m = fileIn.files[0].name.match(/(\d{12})/);
         if (m) digits = m[1];
       }
-      numIn.value = digits.slice(0, 12).replace(/(\d{4})(?=\d)/g, "$1 ");
-      codeIn.value = digits.length >= 4 ? digits.slice(-4) : "";
+      const clean12 = digits.slice(0, 12);
+      numIn.value = clean12.replace(/(\d{4})(?=\d)/g, "$1 ");
+      codeIn.value = clean12.length === 12 ? clean12 : "";
     }
 
     async function submitNewEmployee(e) {
@@ -886,7 +887,7 @@
       const digits = String(document.getElementById("empAadhaarIn").value || "").replace(/\D+/g, "");
       const fileEl = document.getElementById("empAadhaarFileIn");
       if (!/^\d{12}$/.test(digits)) {
-        document.getElementById("punchStatusOut").textContent = "Aadhaar validation error: enter a 12-digit Aadhaar number (last 4 digits become Employee ID).";
+        document.getElementById("punchStatusOut").textContent = "Aadhaar validation error: enter a 12-digit Aadhaar number (full 12 digits become Employee ID).";
         return;
       }
       if (!fileEl || !fileEl.files || !fileEl.files[0]) {
@@ -894,13 +895,13 @@
         return;
       }
       const last4 = digits.slice(-4);
-      document.getElementById("empCodeIn").value = last4;
+      document.getElementById("empCodeIn").value = digits;
       await HrmsLocalStore.request("/hrms/employees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workspace_id: wsId(),
-          emp_code: last4,
+          emp_code: digits,
           aadhaar_masked: `XXXX-XXXX-${last4}`,
           aadhaar_file: fileEl.files[0].name,
           full_name: document.getElementById("empNameIn").value.trim(),
