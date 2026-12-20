@@ -234,9 +234,18 @@ const AlgoriseAttendance = (function() {
     const existingIdx = prevCode ? roster.findIndex(e => e.code === prevCode) : -1;
     const prev = existingIdx !== -1 ? roster[existingIdx] : {};
 
+    const firstName = String(payload.firstName || prev.firstName || '').trim().toUpperCase();
+    const middleName = String(payload.middleName || prev.middleName || '').trim().toUpperCase();
+    const lastName = String(payload.lastName || prev.lastName || '').trim().toUpperCase();
+    const combinedName = payload.employee || [firstName, middleName, lastName].filter(Boolean).join(' ') || prev.employee || 'NEW OPERATOR';
+
     const record = {
       code: newCode,
-      employee: String(payload.employee || prev.employee || 'NEW OPERATOR').trim().toUpperCase(),
+      employee: String(combinedName).trim().toUpperCase(),
+      firstName,
+      middleName,
+      lastName,
+      photoDataUrl: payload.photoDataUrl || prev.photoDataUrl || '',
       dept: String(payload.dept || prev.dept || 'FOLDING').trim().toUpperCase(),
       designation: String(payload.designation || prev.designation || 'Operator').trim(),
       shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',

@@ -71,11 +71,12 @@
       ]
     },
     supervisor: {
-      level: 4, label: 'Shift Supervisor', badgeBg: '#d97706', home: 'supervisor-payroll-sheet.html',
+      level: 4, label: 'Shift Supervisor', badgeBg: '#d97706', home: 'supervisor.html',
       allowed: [
-        'index.html', 'attendance.html', 'attendance-logs.html', 'qr.html', 'nfc.html',
-        'daily-credit.html', 'supervisor.html', 'supervisor-payroll-sheet.html', 'supervisor-monthly.html',
-        'employees.html', 'canteen.html', 'leave-request.html'
+        'supervisor.html', 'employees.html', 'employee-create.html', 'employee-master.html',
+        'employee-management.html', 'attendance.html', 'attendance-logs.html',
+        'attendance-report.html', 'monthly-report.html', 'qr.html', 'nfc.html',
+        'location-logs.html', 'daily-credit.html', 'office-times.html', 'face-kiosk.html'
       ]
     },
     employee: {
@@ -297,8 +298,8 @@
     shell.innerHTML = `
       <div style="background:linear-gradient(135deg,#0f766e 0%,#134e4a 100%);color:#fff;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
         <div style="display:flex;gap:14px;align-items:center;">
-          <div style="width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);">
-            ${esc(initials)}
+          <div style="width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);overflow:hidden;">
+            ${emp.photoDataUrl ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Portrait">` : esc(initials)}
           </div>
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">

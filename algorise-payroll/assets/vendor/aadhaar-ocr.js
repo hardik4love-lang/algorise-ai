@@ -288,6 +288,39 @@ const AlgoriseAadhaarOCR = (function() {
     return { fatherName, address };
   }
 
+  function splitIndianName(fullName, fatherName) {
+    const clean = String(fullName || '').replace(/\s+/g, ' ').trim();
+    const parts = clean ? clean.split(' ') : [];
+    const fatherClean = String(fatherName || '')
+      .replace(/^[SDWC]\/[O0][:.\s-]*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const fatherFirst = fatherClean ? fatherClean.split(' ')[0] : '';
+
+    if (parts.length >= 3) {
+      return {
+        firstName: parts[0],
+        middleName: parts[1],
+        lastName: parts.slice(2).join(' ')
+      };
+    }
+    if (parts.length === 2) {
+      return {
+        firstName: parts[0],
+        middleName: fatherFirst,
+        lastName: parts[1]
+      };
+    }
+    if (parts.length === 1) {
+      return {
+        firstName: parts[0],
+        middleName: fatherFirst,
+        lastName: ''
+      };
+    }
+    return { firstName: '', middleName: fatherFirst, lastName: '' };
+  }
+
   function parseAadhaarOcrText(frontText, backText, digitsHintText) {
     const combined = [frontText || '', backText || '', digitsHintText || ''].join('\n');
     const aadhaarNumber =
@@ -299,11 +332,15 @@ const AlgoriseAadhaarOCR = (function() {
     const gender = extractGender(combined);
     const name = extractName(frontText) || extractName(combined);
     const { fatherName, address } = extractFatherAndAddress(backText, frontText);
+    const nameParts = splitIndianName(name, fatherName);
 
     return {
       aadhaarNumber,
       verhoeffValid: isValidVerhoeff(aadhaarNumber),
       name,
+      firstName: nameParts.firstName,
+      middleName: nameParts.middleName,
+      lastName: nameParts.lastName,
       dob,
       age,
       gender,
@@ -369,14 +406,20 @@ const AlgoriseAadhaarOCR = (function() {
     }
 
     const ocrParsed = parseAadhaarOcrText(out.frontText, out.backText, out.digitsText);
+    const mergedName = (qrParsed && qrParsed.name) || ocrParsed.name;
+    const mergedFather = (qrParsed && qrParsed.fatherName) || ocrParsed.fatherName;
+    const mergedParts = splitIndianName(mergedName, mergedFather);
     const merged = {
       aadhaarNumber: (qrParsed && qrParsed.aadhaarNumber) || ocrParsed.aadhaarNumber,
       verhoeffValid: (qrParsed && qrParsed.verhoeffValid) || ocrParsed.verhoeffValid,
-      name: (qrParsed && qrParsed.name) || ocrParsed.name,
+      name: mergedName,
+      firstName: mergedParts.firstName,
+      middleName: mergedParts.middleName,
+      lastName: mergedParts.lastName,
       dob: (qrParsed && qrParsed.dob) || ocrParsed.dob,
       age: (qrParsed && qrParsed.age) || ocrParsed.age,
       gender: (qrParsed && qrParsed.gender) || ocrParsed.gender,
-      fatherName: (qrParsed && qrParsed.fatherName) || ocrParsed.fatherName,
+      fatherName: mergedFather,
       address: (qrParsed && qrParsed.address) || ocrParsed.address,
       frontPreview: out.frontPreview,
       backPreview: out.backPreview
@@ -386,6 +429,7 @@ const AlgoriseAadhaarOCR = (function() {
 
   return {
     isValidVerhoeff,
+    splitIndianName,
     parseAadhaarOcrText,
     parseUidaiXmlQr,
     scanFiles

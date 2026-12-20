@@ -1696,6 +1696,7 @@ const AlgorisePages = (function() {
             ? `<span class="badge bg-success">Auto-OCR Verified: ${esc(uniqueFilled.join(' • '))}</span>`
             : `<span class="badge bg-secondary">Card attached (${res.verhoeffValid ? 'Checksum OK' : 'Verify 12-digit number below'})</span>`;
         }
+        if (typeof cfg.onScanDone === 'function') cfg.onScanDone(res);
       } catch (err) {
         renderThumbnails();
         if (statusEl) {
@@ -2093,6 +2094,428 @@ const AlgorisePages = (function() {
     render();
   }
 
+  // 24. supervisor.html - Mobile-First Supervisor Phone View (2-Click Photo + Aadhaar Onboarding & Attendance Only)
+  function mountSupervisorPhoneView(root) {
+    let activeTab = 'onboard'; // 'onboard' | 'attendance'
+    let searchQ = '';
+    let deptFilter = 'ALL';
+    let camStream = null;
+    const formState = { existingCode: '' };
+
+    function stopCam() {
+      if (camStream) {
+        try { camStream.getTracks().forEach(t => t.stop()); } catch(e) {}
+        camStream = null;
+      }
+    }
+
+    function compressPhotoFile(file, cb) {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 480;
+          const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
+          const c = document.createElement('canvas');
+          c.width = Math.round((img.width || 320) * scale);
+          c.height = Math.round((img.height || 320) * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          cb(c.toDataURL('image/jpeg', 0.8));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function render() {
+      const roster = AlgoriseAttendance.getRoster();
+      const today = new Date().toISOString().slice(0, 10);
+      const muster = AlgoriseAttendance.getDailyMuster(today);
+      const presentCnt = muster.filter(m => m.status === 'Present').length;
+      const filteredMuster = muster.filter(m =>
+        (deptFilter === 'ALL' || m.dept === deptFilter) &&
+        (!searchQ || m.employee.toLowerCase().includes(searchQ) || m.code.toLowerCase().includes(searchQ))
+      );
+
+      root.innerHTML = `
+        <div style="max-width:740px;margin:0 auto;">
+          <!-- Phone App Header -->
+          <div class="card border-0 shadow-sm mb-3 text-white" style="border-radius:14px;background:linear-gradient(135deg,#0f766e 0%,#115e59 100%);">
+            <div class="card-body p-3">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                  <div class="badge bg-warning text-dark mb-1" style="font-size:10px;font-weight:800;">SUPERVISOR PHONE CONSOLE &bull; ATTENDANCE ONLY</div>
+                  <h5 class="fw-bold mb-0">2-Click Employee Onboarding &amp; Attendance</h5>
+                </div>
+                <div class="text-end small">
+                  <div class="fw-bold">${presentCnt} / ${muster.length} Present Today</div>
+                  <div style="opacity:.85;font-size:11px;">Unit JMFU2 &bull; ${today}</div>
+                </div>
+              </div>
+              <!-- Allowed Attendance Shortcuts Only -->
+              <div class="d-flex gap-1 flex-wrap mt-2 pt-2" style="border-top:1px solid rgba(255,255,255,0.2);">
+                <a href="attendance.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Daily Muster</a>
+                <a href="attendance-logs.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Punch Logs</a>
+                <a href="qr.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">QR Gate</a>
+                <a href="nfc.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">NFC Tap</a>
+                <a href="monthly-report.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Monthly Grid</a>
+                <a href="employees.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Employee IDs</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Switch Tabs: 2-Click Onboard vs Quick Mobile Attendance -->
+          <div class="d-flex gap-2 mb-3">
+            <button type="button" id="supTabOnboardBtn" class="btn flex-grow-1 fw-bold py-2 ${activeTab === 'onboard' ? 'btn-primary' : 'btn-outline-primary'}" style="border-radius:10px;">
+              1. Photo + Aadhaar Onboard
+            </button>
+            <button type="button" id="supTabAttBtn" class="btn flex-grow-1 fw-bold py-2 ${activeTab === 'attendance' ? 'btn-success' : 'btn-outline-success'}" style="border-radius:10px;">
+              2. Phone Attendance (${presentCnt}/${muster.length})
+            </button>
+          </div>
+
+          <!-- TAB 1: FORM 1 (PHOTO -> AADHAAR OCR -> SAVE) -->
+          <div id="supPaneOnboard" style="display:${activeTab === 'onboard' ? 'block' : 'none'};">
+            <div class="card border-0 shadow-sm mb-3" style="border-radius:14px;">
+              <div class="card-body p-3">
+                <form id="supPhoneOnboardForm" class="space-y-3">
+                  <!-- CLICK 1: EMPLOYEE LIVE PHOTO -->
+                  <div class="p-3 rounded border mb-3" style="background:#f8fafc;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                      <span class="badge bg-primary">STEP 1 / CLICK 1</span>
+                      <span class="small fw-bold text-dark">Capture Employee Photo</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                      <div id="supPhotoPreviewBox" style="width:76px;height:76px;border-radius:12px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;flex-shrink:0;">
+                        <span class="small text-muted fw-bold">No Photo</span>
+                      </div>
+                      <div class="flex-grow-1">
+                        <div class="d-flex gap-2 flex-wrap mb-2">
+                          <button type="button" id="btnSupOpenCam" class="btn btn-sm btn-outline-primary fw-bold">Open Camera</button>
+                          <label class="btn btn-sm btn-primary fw-bold mb-0" style="cursor:pointer;">
+                            Snap / Upload Photo
+                            <input type="file" id="supEmpPhotoIn" accept="image/*" capture="user" class="d-none">
+                          </label>
+                        </div>
+                        <div class="text-muted" style="font-size:11px;">Captures worker selfie or gallery portrait for ID badge &amp; History Card.</div>
+                      </div>
+                    </div>
+                    <div id="supCamBox" class="mt-2 d-none text-center">
+                      <video id="supCamVid" autoplay playsinline muted style="width:100%;max-height:220px;border-radius:10px;background:#000;"></video>
+                      <button type="button" id="btnSupSnapCam" class="btn btn-sm btn-success fw-bold mt-2 w-100">Capture Portrait Now</button>
+                    </div>
+                  </div>
+
+                  <!-- CLICK 2: AADHAAR CARD SCAN -->
+                  <div class="p-3 rounded border mb-3" style="background:#f0fdfa;border-color:#99f6e4 !important;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                      <span class="badge bg-success">STEP 2 / CLICK 2</span>
+                      <span class="small fw-bold text-dark">Snap / Upload Aadhaar Card (Auto-Fills Details)</span>
+                    </div>
+                    <div class="row g-2">
+                      <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-bold mb-1">Aadhaar FRONT (Required) *</label>
+                        <input type="file" id="supAadhaarFrontIn" accept="image/*,.pdf" capture="environment" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-bold mb-1">Aadhaar BACK (Address / S/O)</label>
+                        <input type="file" id="supAadhaarBackIn" accept="image/*,.pdf" capture="environment" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-12 mt-2" id="supOcrStatus"></div>
+                      <div class="col-12 mt-1" id="supFilePreview"></div>
+                    </div>
+                  </div>
+
+                  <!-- AUTO-POPULATED FIELDS -->
+                  <div class="row g-2 mb-3">
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label small fw-bold mb-1">12-Digit Aadhaar Number *</label>
+                      <input id="supAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767">
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <label class="form-label small fw-bold mb-1">Employee ID (Full 12-Digit Aadhaar)</label>
+                      <input id="supEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar ID">
+                    </div>
+                    <div class="col-4">
+                      <label class="form-label small fw-bold mb-1">First Name *</label>
+                      <input id="supFirstName" required class="form-control form-control-sm" placeholder="First">
+                    </div>
+                    <div class="col-4">
+                      <label class="form-label small fw-bold mb-1">Middle Name</label>
+                      <input id="supMiddleName" class="form-control form-control-sm" placeholder="Middle / S/O">
+                    </div>
+                    <div class="col-4">
+                      <label class="form-label small fw-bold mb-1">Last Name</label>
+                      <input id="supLastName" class="form-control form-control-sm" placeholder="Surname">
+                    </div>
+                    <div class="col-5">
+                      <label class="form-label small fw-bold mb-1">Date of Birth</label>
+                      <input id="supDob" class="form-control form-control-sm" placeholder="01/01/1994">
+                    </div>
+                    <div class="col-3">
+                      <label class="form-label small fw-bold mb-1">Age</label>
+                      <input type="number" id="supAge" class="form-control form-control-sm" value="30">
+                    </div>
+                    <div class="col-4">
+                      <label class="form-label small fw-bold mb-1">Gender</label>
+                      <select id="supGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select>
+                    </div>
+                    <div class="col-6">
+                      <label class="form-label small fw-bold mb-1">Father / Guardian (S/O)</label>
+                      <input id="supFather" class="form-control form-control-sm" placeholder="S/O Name">
+                    </div>
+                    <div class="col-6">
+                      <label class="form-label small fw-bold mb-1">Department</label>
+                      <select id="supDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
+                    </div>
+                    <div class="col-7">
+                      <label class="form-label small fw-bold mb-1">Address (From Aadhaar Back)</label>
+                      <input id="supAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN">
+                    </div>
+                    <div class="col-5">
+                      <label class="form-label small fw-bold mb-1">Shift</label>
+                      <select id="supShift" class="form-select form-select-sm">
+                        <option value="Day Shift A (08:30-19:00)">Day Shift A</option>
+                        <option value="Night Shift B (19:30-06:00)">Night Shift B</option>
+                        <option value="General Admin (09:30-18:30)">General</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="supMarkPresentNow" checked>
+                    <label class="form-check-label small fw-semibold" for="supMarkPresentNow">Also mark Employee <strong>Present Today</strong> immediately on save</label>
+                  </div>
+
+                  <button type="submit" id="btnSupSaveEmp" class="btn btn-success w-100 fw-bold py-2" style="font-size:15px;border-radius:10px;">
+                    Save Employee ID &amp; Verified Attendance Profile
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: MOBILE ATTENDANCE & EMPLOYEE ID MAINTENANCE -->
+          <div id="supPaneAtt" style="display:${activeTab === 'attendance' ? 'block' : 'none'};">
+            <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+              <div class="card-body p-3">
+                <div class="row g-2">
+                  <div class="col-7"><input id="supAttSearch" class="form-control form-control-sm" placeholder="Search Name or 12-digit ID..." value="${esc(searchQ)}"></div>
+                  <div class="col-5"><select id="supAttDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+                </div>
+              </div>
+            </div>
+            <div class="d-flex flex-column gap-2">
+              ${filteredMuster.map(m => {
+                const rEmp = roster.find(x => x.code === m.code) || {};
+                const badgeCls = m.status === 'Present' ? 'bg-success' : m.status === 'Half Day' ? 'bg-warning text-dark' : 'bg-danger';
+                return `
+                  <div class="card border-0 shadow-sm" style="border-radius:12px;">
+                    <div class="card-body p-3">
+                      <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                          <div style="width:42px;height:42px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;overflow:hidden;flex-shrink:0;">
+                            ${rEmp.photoDataUrl ? `<img src="${rEmp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="">` : esc((m.employee || 'OP').slice(0, 2))}
+                          </div>
+                          <div>
+                            <div class="fw-bold text-dark" style="font-size:14px;">${esc(m.employee)}</div>
+                            <div class="d-flex align-items-center gap-1 flex-wrap mt-1">
+                              <span class="algorise-emp-code-pill font-monospace" data-emp-code="${esc(m.code)}">${esc(m.code)}</span>
+                              <span class="text-muted small">${esc(m.dept)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span class="badge ${badgeCls}">${esc(m.status)}</span>
+                      </div>
+                      <div class="small text-muted mb-2">
+                        In: <strong>${esc(m.inTime)}</strong> &bull; Out: <strong>${esc(m.outTime)}</strong> &bull; Worked: <strong>${Number(m.workedHours || 0).toFixed(1)}h</strong>
+                      </div>
+                      <div class="d-flex gap-1 flex-wrap">
+                        <button type="button" class="btn btn-sm btn-success flex-grow-1 sup-att-btn" data-code="${esc(m.code)}" data-st="Present" data-ptype="CHECK_IN">Present / IN</button>
+                        <button type="button" class="btn btn-sm btn-primary flex-grow-1 sup-att-btn" data-code="${esc(m.code)}" data-st="Present" data-ptype="CHECK_OUT">Check-Out</button>
+                        <button type="button" class="btn btn-sm btn-warning text-dark sup-att-btn" data-code="${esc(m.code)}" data-st="Half Day">Half</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger sup-att-btn" data-code="${esc(m.code)}" data-st="Absent">Absent</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary sup-edit-btn" data-code="${esc(m.code)}">Edit ID</button>
+                      </div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>`;
+
+      root.querySelector('#supTabOnboardBtn').onclick = () => { activeTab = 'onboard'; render(); };
+      root.querySelector('#supTabAttBtn').onclick = () => { stopCam(); activeTab = 'attendance'; render(); };
+
+      // Camera photo capture
+      const photoPreviewBox = root.querySelector('#supPhotoPreviewBox');
+      if (formState.photoDataUrl) {
+        photoPreviewBox.innerHTML = `<img src="${formState.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+      }
+      root.querySelector('#supEmpPhotoIn').onchange = function() {
+        const f = this.files && this.files[0];
+        if (!f) return;
+        compressPhotoFile(f, url => {
+          formState.photoDataUrl = url;
+          photoPreviewBox.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+          toast('Employee portrait captured cleanly!', 'success');
+        });
+      };
+      root.querySelector('#btnSupOpenCam').onclick = async () => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          toast('Camera stream unavailable here; use Snap / Upload Photo.', 'warning');
+          return;
+        }
+        try {
+          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+          const box = root.querySelector('#supCamBox');
+          const vid = root.querySelector('#supCamVid');
+          box.classList.remove('d-none');
+          vid.srcObject = camStream;
+        } catch(err) {
+          toast('Camera fallback: use Snap / Upload Photo button.', 'warning');
+        }
+      };
+      root.querySelector('#btnSupSnapCam').onclick = () => {
+        const vid = root.querySelector('#supCamVid');
+        if (!vid || vid.readyState < 2) return;
+        const c = document.createElement('canvas');
+        c.width = 480;
+        c.height = Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 480) || 360;
+        c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+        formState.photoDataUrl = c.toDataURL('image/jpeg', 0.8);
+        photoPreviewBox.innerHTML = `<img src="${formState.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+        root.querySelector('#supCamBox').classList.add('d-none');
+        stopCam();
+        toast('Portrait snapped from camera!', 'success');
+      };
+
+      // Bind Aadhaar Front + Back OCR + Split First/Middle/Last Names
+      bindAadhaarUploader({
+        root,
+        fileId: 'supAadhaarFrontIn',
+        backFileId: 'supAadhaarBackIn',
+        numId: 'supAadhaarNum',
+        codeId: 'supEmpCode',
+        dobId: 'supDob',
+        ageId: 'supAge',
+        genderId: 'supGender',
+        fatherId: 'supFather',
+        addressId: 'supAddress',
+        previewId: 'supFilePreview',
+        statusId: 'supOcrStatus',
+        state: formState,
+        onScanDone: res => {
+          const fn = root.querySelector('#supFirstName');
+          const mn = root.querySelector('#supMiddleName');
+          const ln = root.querySelector('#supLastName');
+          if (res.firstName && fn && !fn.value.trim()) fn.value = res.firstName;
+          if (res.middleName && mn && !mn.value.trim()) mn.value = res.middleName;
+          if (res.lastName && ln && !ln.value.trim()) ln.value = res.lastName;
+        }
+      });
+
+      root.querySelector('#supPhoneOnboardForm').onsubmit = e => {
+        e.preventDefault();
+        const firstName = root.querySelector('#supFirstName').value.trim();
+        const middleName = root.querySelector('#supMiddleName').value.trim();
+        const lastName = root.querySelector('#supLastName').value.trim();
+        const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ').toUpperCase();
+        const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
+          existingCode: formState.existingCode,
+          aadhaarNumber: root.querySelector('#supAadhaarNum').value,
+          fileName: formState.fileName,
+          fileType: formState.fileType,
+          fileDataUrl: formState.fileDataUrl,
+          backFileName: formState.backFileName,
+          backFileType: formState.backFileType,
+          backFileDataUrl: formState.backFileDataUrl,
+          photoDataUrl: formState.photoDataUrl,
+          firstName,
+          middleName,
+          lastName,
+          employee: fullName,
+          dob: root.querySelector('#supDob').value,
+          age: Number(root.querySelector('#supAge').value || 30),
+          gender: root.querySelector('#supGender').value,
+          fatherName: root.querySelector('#supFather').value,
+          address: root.querySelector('#supAddress').value,
+          dept: root.querySelector('#supDept').value,
+          shift: root.querySelector('#supShift').value,
+          basic: 13500
+        });
+        if (res.error) {
+          toast(res.message, 'danger');
+          return;
+        }
+        if (root.querySelector('#supMarkPresentNow').checked) {
+          AlgoriseAttendance.recordPunch({
+            code: res.code,
+            employee: res.employee,
+            dept: res.dept,
+            method: 'Supervisor Phone Onboarding',
+            type: 'CHECK_IN',
+            location: 'JMFU2 Supervisor Phone',
+            bypassCooldown: true
+          });
+        }
+        stopCam();
+        toast(`Saved ${res.employee} (ID: ${res.code}) & updated Attendance!`, 'success');
+        activeTab = 'attendance';
+        formState.existingCode = '';
+        render();
+      };
+
+      // Attendance tab listeners
+      const attDept = root.querySelector('#supAttDept');
+      if (attDept) {
+        attDept.value = deptFilter;
+        attDept.onchange = e => { deptFilter = e.target.value; render(); };
+      }
+      const attSearch = root.querySelector('#supAttSearch');
+      if (attSearch) attSearch.oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+
+      root.querySelectorAll('.sup-att-btn').forEach(b => {
+        b.onclick = () => {
+          const code = b.dataset.code;
+          const st = b.dataset.st;
+          const ptype = b.dataset.ptype;
+          if (ptype) {
+            AlgoriseAttendance.recordPunch({ code, type: ptype, method: 'Supervisor Phone Tap', location: 'JMFU2 Mobile', bypassCooldown: true });
+          } else {
+            AlgoriseAttendance.markMuster(code, { status: st, source: 'Supervisor Phone Tap' }, today);
+          }
+          toast(`${st} recorded for ${code}`, 'success');
+          render();
+        };
+      });
+      root.querySelectorAll('.sup-edit-btn').forEach(b => {
+        b.onclick = () => {
+          const emp = roster.find(x => x.code === b.dataset.code);
+          if (!emp) return;
+          formState.existingCode = emp.code;
+          formState.photoDataUrl = emp.photoDataUrl || '';
+          activeTab = 'onboard';
+          render();
+          const split = (typeof AlgoriseAadhaarOCR !== 'undefined')
+            ? AlgoriseAadhaarOCR.splitIndianName(emp.employee, emp.fatherName)
+            : { firstName: emp.employee, middleName: '', lastName: '' };
+          root.querySelector('#supFirstName').value = emp.firstName || split.firstName || '';
+          root.querySelector('#supMiddleName').value = emp.middleName || split.middleName || '';
+          root.querySelector('#supLastName').value = emp.lastName || split.lastName || '';
+          root.querySelector('#supDob').value = emp.dob || '';
+          root.querySelector('#supAge').value = emp.age || 30;
+          root.querySelector('#supGender').value = emp.gender || '';
+          root.querySelector('#supFather').value = emp.fatherName || '';
+          root.querySelector('#supAddress').value = emp.address || '';
+          root.querySelector('#supDept').value = emp.dept || 'FOLDING';
+          toast(`Editing ${emp.employee} (${emp.code}) — upload photo & Aadhaar to update ID.`, 'info');
+        };
+      });
+    }
+    render();
+  }
+
   function autoMount() {
     if (window.AlgoriseRBAC && typeof window.AlgoriseRBAC.canAccessCurrentPage === 'function' && !window.AlgoriseRBAC.canAccessCurrentPage()) {
       return;
@@ -2126,7 +2549,8 @@ const AlgorisePages = (function() {
       'employee-master.html': mountEmployeesDirectoryPage,
       'employee-management.html': mountEmployeesDirectoryPage,
       'employee-create.html': mountEmployeeCreatePage,
-      'canteen.html': mountCanteenPage
+      'canteen.html': mountCanteenPage,
+      'supervisor.html': mountSupervisorPhoneView
     };
     const fn = map[page];
     if (fn) fn(root);
