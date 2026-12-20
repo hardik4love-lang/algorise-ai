@@ -523,7 +523,7 @@
           <button type="button" id="pricebookNavBtn" onclick="openPricebookModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Pricebook
           </button>
-          <button type="button" onclick="openCsvImportModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
+          <button type="button" id="importCsvNavBtn" onclick="openCsvImportModal(this)" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
             Import CSV
           </button>
           <button type="button" onclick="exportComplaintsCsv()" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">
@@ -547,6 +547,7 @@
         <button type="button" onclick="toggleQuickDrawer(false); openProductModal()" class="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold">+ Register Service Product</button>
         <button type="button" onclick="toggleQuickDrawer(false); openPricebookModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Manage Parts &amp; Tariff Pricebook</button>
         <button type="button" id="drawerTeamBtn" onclick="toggleQuickDrawer(false); openTeamModal()" class="w-full py-2 px-3 rounded-lg border border-purple-300 bg-purple-50 text-purple-900 text-xs font-semibold">Team &amp; Role Access (Admin / Office / Eng)</button>
+        <button type="button" id="drawerCsvImportBtn" onclick="toggleQuickDrawer(false); openCsvImportModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Import CSV Tickets</button>
         <button type="button" onclick="toggleQuickDrawer(false); switchCrmView('customers')" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Customer 360&deg; Directory</button>
         <button type="button" onclick="toggleQuickDrawer(false); openWorkspaceModal()" class="w-full py-2 px-3 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold">Switch / Go Live Workspace</button>
         <a href="/aria.html" class="block w-full text-center py-2 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">Open Aria AI Copilot &rarr;</a>
@@ -590,7 +591,8 @@
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" onclick="openWorkspaceModal(this)" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs font-semibold">Company Branding</button>
-          <button type="button" onclick="switchCrmView('gps'); openRepModal(this)" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">+ Add Technician</button>
+          <button type="button" onclick="openTeamModal(this)" class="px-3 py-1.5 rounded-lg border border-purple-300 bg-purple-50 text-purple-900 text-xs font-semibold">Team &amp; Roles</button>
+          <button type="button" onclick="openComplaintModal(null, this)" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">+ New Complaint</button>
           <button type="button" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Import CSV Tickets</button>
         </div>
       </section>
@@ -819,7 +821,7 @@
               <h2 class="text-base font-bold text-slate-900">Live Territory Map &amp; Rep Route Polylines</h2>
               <p class="text-xs text-slate-500">Dashed route lines connect chronological coordinate pings per technician.</p>
             </div>
-            <button type="button" onclick="openRepModal()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">+ Add Field Rep</button>
+            <button type="button" id="addFieldRepBtn" onclick="openRepModal()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">+ Add Field Rep</button>
           </div>
           <div id="fieldMap"></div>
         </div>
@@ -1410,6 +1412,9 @@
           </a>
           <button type="button" id="cmpArchiveBtn" hidden onclick="archiveCurrentComplaint()" class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold">
             Archive
+          </button>
+          <button type="button" id="cmpHardDeleteBtn" hidden onclick="hardDeleteCurrentComplaint()" class="px-3 py-2 rounded-lg border border-rose-300 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+            Delete Forever
           </button>
         </div>
         <button type="submit" form="complaintForm" id="cmpSaveBtn" class="ml-auto px-5 py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold">
@@ -2401,13 +2406,21 @@
       const dispTab = document.getElementById("crmTab-dispatch");
       const teamBtn = document.getElementById("teamNavBtn");
       const pbBtn = document.getElementById("pricebookNavBtn");
+      const csvBtn = document.getElementById("importCsvNavBtn");
       const drTeamBtn = document.getElementById("drawerTeamBtn");
+      const drCsvBtn = document.getElementById("drawerCsvImportBtn");
+      const addRepBtn = document.getElementById("addFieldRepBtn");
+      const pmBtn = document.getElementById("btnGenerateDuePm");
       if (pipeTab) pipeTab.hidden = isTech;
       if (custTab) custTab.hidden = isTech;
       if (dispTab) dispTab.hidden = false;
       if (teamBtn) teamBtn.hidden = isTech;
       if (drTeamBtn) drTeamBtn.hidden = isTech;
       if (pbBtn) pbBtn.hidden = isTech;
+      if (csvBtn) csvBtn.hidden = isTech;
+      if (drCsvBtn) drCsvBtn.hidden = isTech;
+      if (pmBtn) pmBtn.hidden = isTech;
+      if (addRepBtn) addRepBtn.hidden = !isAdm;
       const onbCard = document.getElementById("liveOnboardingCard");
       if (onbCard) {
         const needsSetup = !isDemo && isAdm && ((_overview.reps || []).length === 0 || (_overview.complaints || []).length === 0);
@@ -2817,6 +2830,7 @@
         return;
       }
       const todayIso = new Date().toISOString().slice(0, 10);
+      const isTech = isTechnicianSession();
       tbody.innerHTML = list.map((p) => {
         const dleft = typeof p.days_to_expiry === "number" ? p.days_to_expiry : null;
         const expBadge = dleft !== null && dleft <= 30
@@ -2842,7 +2856,7 @@
               <button type="button" onclick="prefillComplaintFromProduct('${AlgoriseShell.esc(p.asset_id)}', this)" class="px-2 py-1 rounded bg-[#0B5ED7] text-white text-[10px] font-semibold">+ Ticket</button>
               <button type="button" onclick="openProductModal(this, '${AlgoriseShell.esc(p.asset_id)}')" class="px-2 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[10px] font-semibold">Edit</button>
               <button type="button" onclick="renewServiceProduct('${AlgoriseShell.esc(p.asset_id)}')" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold">+1 Yr</button>
-              <button type="button" onclick="deleteServiceProduct('${AlgoriseShell.esc(p.asset_id)}')" class="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button>
+              ${isTech ? "" : `<button type="button" onclick="deleteServiceProduct('${AlgoriseShell.esc(p.asset_id)}')" class="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button>`}
             </div>
           </td>
         </tr>`;
@@ -3375,6 +3389,22 @@
       }
     }
 
+    async function hardDeleteCurrentComplaint() {
+      const cid = document.getElementById("cmpEditId").value;
+      if (!cid) return;
+      if (!window.confirm("Permanently delete this complaint, history, and line items? This cannot be undone.")) return;
+      try {
+        await crmFetch(`/field/complaints/${encodeURIComponent(cid)}?workspace_id=${encodeURIComponent(wsId())}&hard_delete=true&actor_name=${encodeURIComponent(_session.operatorName || "Admin")}`, {
+          method: "DELETE",
+        });
+        closeDialog("complaintModal");
+        showToast("Complaint permanently deleted", "ok");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
     const CMP_MODAL_TABS = ["details", "billing", "proof", "comms"];
 
     function switchCmpModalTab(tabKey) {
@@ -3515,6 +3545,7 @@
       const printInvBtn = document.getElementById("cmpPrintInvBtn");
       const navLink = document.getElementById("cmpNavLink");
       const archBtn = document.getElementById("cmpArchiveBtn");
+      const hardDelBtn = document.getElementById("cmpHardDeleteBtn");
       const slaHdr = document.getElementById("cmpSlaHeaderBadge");
 
       if (!complaintId) {
@@ -3551,6 +3582,7 @@
         if (printInvBtn) printInvBtn.hidden = true;
         navLink.hidden = true;
         archBtn.hidden = true;
+        if (hardDelBtn) hardDelBtn.hidden = true;
         openDialog("complaintModal", triggerEl);
         return;
       }
@@ -3611,6 +3643,7 @@
       printBtn.hidden = false;
       if (printInvBtn) printInvBtn.hidden = false;
       archBtn.hidden = isTechnicianSession();
+      if (hardDelBtn) hardDelBtn.hidden = !isAdminSession();
       toolsWrap.hidden = false;
       if (editBillingBox) editBillingBox.hidden = false;
       if (newBillingHint) newBillingHint.hidden = true;
@@ -4166,6 +4199,7 @@
 
       const reps = _overview.reps || [];
       const isTech = isTechnicianSession();
+      const isAdm = isAdminSession();
       document.getElementById("repsTableBody").innerHTML = reps.length
         ? reps.map((r) => {
             const nextDuty = r.duty_status === "ON_DUTY" ? "OFF_DUTY" : "ON_DUTY";
@@ -4179,7 +4213,7 @@
               </td>
               <td class="text-slate-600 text-[11px]">${AlgoriseShell.esc(r.last_label || "—")}</td>
               <td>
-                ${isTech ? `<span class="text-[10px] text-slate-400">Managed by Owner</span>` : `
+                ${!isAdm ? `<span class="text-[10px] text-slate-400">Admin managed</span>` : `
                 <div class="flex flex-wrap gap-1">
                   <button type="button" onclick="openRepModal(this, '${AlgoriseShell.esc(r.rep_code)}')" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-semibold">Edit</button>
                   <button type="button" onclick="deleteFieldRep('${AlgoriseShell.esc(r.rep_code)}')" class="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-semibold">Del</button>
@@ -4481,6 +4515,7 @@
           : `<div class="text-xs text-slate-500 p-4">Add active field engineers first to see schedule lanes.</div>`;
 
         const repOpts = (_overview.reps || []).map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+        const isTechDispatch = isTechnicianSession();
         queueEl.innerHTML = backlog.length
           ? backlog.map((b) => `
               <div class="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
@@ -4490,16 +4525,18 @@
                 </div>
                 <div class="font-semibold text-slate-900">${AlgoriseShell.esc(b.customer_name)} · ${AlgoriseShell.esc(b.city)}</div>
                 <div class="text-[11px] text-slate-600">${AlgoriseShell.esc(b.product_name)}</div>
-                <div class="flex flex-wrap gap-1 pt-1">
-                  <select id="dispRep-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick engineer for ${AlgoriseShell.esc(b.ticket_no)}" class="flex-1 rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white">
-                    ${repOpts}
-                  </select>
-                  <select id="dispHr-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick slot time" class="rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white num">
-                    <option value="09:30">09:30</option><option value="11:00">11:00</option><option value="12:30">12:30</option>
-                    <option value="14:30" selected>14:30</option><option value="16:00">16:00</option><option value="17:30">17:30</option>
-                  </select>
-                  <button type="button" onclick="assignFromDispatchQueue('${AlgoriseShell.esc(b.complaint_id)}')" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">Book</button>
-                </div>
+                ${isTechDispatch
+                  ? `<div class="text-[10px] text-slate-500 pt-1">Assign via Office Desk or Admin</div>`
+                  : `<div class="flex flex-wrap gap-1 pt-1">
+                      <select id="dispRep-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick engineer for ${AlgoriseShell.esc(b.ticket_no)}" class="flex-1 rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white">
+                        ${repOpts}
+                      </select>
+                      <select id="dispHr-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick slot time" class="rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white num">
+                        <option value="09:30">09:30</option><option value="11:00">11:00</option><option value="12:30">12:30</option>
+                        <option value="14:30" selected>14:30</option><option value="16:00">16:00</option><option value="17:30">17:30</option>
+                      </select>
+                      <button type="button" onclick="assignFromDispatchQueue('${AlgoriseShell.esc(b.complaint_id)}')" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">Book</button>
+                    </div>`}
               </div>`).join("")
           : `<div class="text-xs text-slate-500 text-center py-6">All open complaints are scheduled!</div>`;
       } catch (err) {
@@ -4927,6 +4964,7 @@
         _myJobsRep = isTechnicianSession() ? (res.rep_code || "") : "";
         _partsCatalog = [];
         closeDialog("workspaceModal");
+        switchCrmView("home");
         showToast(`Signed into ${res.company_name}`, "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
@@ -5184,6 +5222,7 @@
         _myJobsRep = "";
         _partsCatalog = [];
         closeDialog("workspaceModal");
+        switchCrmView("home");
         showToast(res.team_members && res.team_members.length ? `Created ${res.company_name} with ${res.team_members.length} team logins!` : `Live workspace ${res.company_name} created!`, "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
@@ -5204,6 +5243,7 @@
       _myJobsRep = "";
       _partsCatalog = [];
       closeDialog("workspaceModal");
+      switchCrmView("home");
       showToast("Switched to Demo Sandbox", "ok");
       await syncFieldWorkspace(false);
     }

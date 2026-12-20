@@ -1662,7 +1662,10 @@ const AlgorisePages = (function() {
         }
         if (res.name && nameEl && !nameEl.value.trim()) {
           nameEl.value = res.name;
+          state.name = res.name;
           filled.push(res.name);
+        } else if (nameEl && nameEl.value.trim()) {
+          filled.push(nameEl.value.trim());
         }
         if (res.dob && dobEl) {
           dobEl.value = res.dob;
@@ -1680,15 +1683,17 @@ const AlgorisePages = (function() {
         if (res.fatherName && fatherEl && !fatherEl.value.trim()) {
           fatherEl.value = res.fatherName;
           state.fatherName = res.fatherName;
+          filled.push(res.fatherName);
         }
         if (res.address && addressEl && !addressEl.value.trim()) {
           addressEl.value = res.address;
           state.address = res.address;
         }
 
+        const uniqueFilled = Array.from(new Set(filled));
         if (statusEl) {
-          statusEl.innerHTML = filled.length
-            ? `<span class="badge bg-success">Auto-OCR Verified: ${esc(filled.join(' • '))}</span>`
+          statusEl.innerHTML = uniqueFilled.length
+            ? `<span class="badge bg-success">Auto-OCR Verified: ${esc(uniqueFilled.join(' • '))}</span>`
             : `<span class="badge bg-secondary">Card attached (${res.verhoeffValid ? 'Checksum OK' : 'Verify 12-digit number below'})</span>`;
         }
       } catch (err) {

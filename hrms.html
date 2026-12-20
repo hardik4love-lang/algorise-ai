@@ -936,8 +936,13 @@
         if (res.fatherName || res.address) {
           document.getElementById("empAddrIn").value = [res.fatherName, res.address].filter(Boolean).join(", ").slice(0, 140);
         }
-        stEl.textContent = res.aadhaarNumber
-          ? `OCR Extracted: ID ${res.aadhaarNumber}${res.name ? " • " + res.name : ""}${res.dob ? " • DOB " + res.dob : ""}`
+        const parts = [];
+        if (res.aadhaarNumber) parts.push(`ID ${res.aadhaarNumber}`);
+        if (res.name || document.getElementById("empNameIn").value.trim()) parts.push(res.name || document.getElementById("empNameIn").value.trim());
+        if (res.dob) parts.push(`DOB ${res.dob}`);
+        if (res.fatherName) parts.push(res.fatherName);
+        stEl.textContent = parts.length
+          ? `OCR Extracted: ${parts.join(" • ")}`
           : "Aadhaar files attached (enter/confirm 12-digit number below).";
       } catch (err) {
         stEl.textContent = "Aadhaar attached; verify 12-digit number below.";

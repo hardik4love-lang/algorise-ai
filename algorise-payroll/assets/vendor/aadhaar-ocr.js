@@ -1,33 +1,23 @@
 /**
- * Algorise PeopleOS - Client-Side Aadhaar Card Front & Back Auto-OCR Scanner
- * Extracts Full 12-Digit Aadhaar (Employee ID), Name, DOB, Age, Gender, S/O & Address
+ * Algorise PeopleOS - High-Accuracy Front & Back Aadhaar Auto-OCR + QR Scanner
+ * - Singleton Tesseract Worker + Adaptive Pixel Thresholding (glare/moiré tolerant)
+ * - Dedicated Digit-Strip ROI (whitelist 0-9) for 12-digit UIDAI Aadhaar extraction
+ * - Dedicated Right-Column ROI on Aadhaar Back for clean S/O & English Address extraction
+ * - Verhoeff Checksum Validation + Optional QR Decode Fast-Path
  */
 
 const AlgoriseAadhaarOCR = (function() {
   let tesseractPromise = null;
+  let workerPromise = null;
+  let jsQrPromise = null;
 
-  // UIDAI Verhoeff Checksum Tables
   const D_TABLE = [
-    [0,1,2,3,4,5,6,7,8,9],
-    [1,2,3,4,0,6,7,8,9,5],
-    [2,3,4,0,1,7,8,9,5,6],
-    [3,4,0,1,2,8,9,5,6,7],
-    [4,0,1,2,3,9,5,6,7,8],
-    [5,9,8,7,6,0,4,3,2,1],
-    [6,5,9,8,7,1,0,4,3,2],
-    [7,6,5,9,8,2,1,0,4,3],
-    [8,7,6,5,9,3,2,1,0,4],
-    [9,8,7,6,5,4,3,2,1,0]
+    [0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],
+    [5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]
   ];
   const P_TABLE = [
-    [0,1,2,3,4,5,6,7,8,9],
-    [1,5,7,6,2,8,3,0,9,4],
-    [5,8,0,3,7,9,6,1,4,2],
-    [8,9,1,6,0,4,3,5,2,7],
-    [9,4,5,3,1,2,6,8,7,0],
-    [4,2,8,6,5,7,3,9,0,1],
-    [2,7,9,3,8,0,6,4,1,5],
-    [7,0,4,6,9,1,3,2,5,8]
+    [0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],
+    [9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]
   ];
 
   function isValidVerhoeff(numStr) {
@@ -35,30 +25,130 @@ const AlgoriseAadhaarOCR = (function() {
     if (!/^[2-9]\d{11}$/.test(clean)) return false;
     let c = 0;
     const rev = clean.split('').reverse().map(Number);
-    for (let i = 0; i < rev.length; i++) {
-      c = D_TABLE[c][P_TABLE[i % 8][rev[i]]];
-    }
+    for (let i = 0; i < rev.length; i++) c = D_TABLE[c][P_TABLE[i % 8][rev[i]]];
     return c === 0;
   }
 
-  function loadTesseract() {
-    if (typeof window === 'undefined') return Promise.reject(new Error('Browser required for OCR'));
-    if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
-      return Promise.resolve(window.Tesseract);
-    }
-    if (tesseractPromise) return tesseractPromise;
-    tesseractPromise = new Promise(function(resolve, reject) {
+  function loadScript(src, checkFn) {
+    return new Promise(function(resolve, reject) {
+      if (checkFn()) return resolve();
       const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.src = src;
       s.crossOrigin = 'anonymous';
-      s.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Tesseract loaded without global'));
-      s.onerror = () => reject(new Error('Failed to load Tesseract OCR engine'));
+      s.onload = () => checkFn() ? resolve() : reject(new Error('Loaded without global: ' + src));
+      s.onerror = () => reject(new Error('Failed to load: ' + src));
       document.head.appendChild(s);
     });
-    return tesseractPromise;
   }
 
-  function preprocessFileForOcr(file) {
+  function getWorker() {
+    if (typeof window === 'undefined') return Promise.reject(new Error('Browser required'));
+    if (workerPromise) return workerPromise;
+    workerPromise = (async function() {
+      if (!tesseractPromise) {
+        tesseractPromise = loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', () => window.Tesseract);
+      }
+      await tesseractPromise;
+      const w = await window.Tesseract.createWorker('eng');
+      return w;
+    })().catch(err => {
+      workerPromise = null;
+      throw err;
+    });
+    return workerPromise;
+  }
+
+  async function tryDecodeQrFromCanvas(canvas) {
+    if (!canvas || typeof window === 'undefined') return '';
+    try {
+      if ('BarcodeDetector' in window) {
+        const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+        const codes = await det.detect(canvas);
+        if (codes && codes[0] && codes[0].rawValue) return codes[0].rawValue;
+      }
+    } catch(e) {}
+    try {
+      if (!jsQrPromise) {
+        jsQrPromise = loadScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js', () => typeof window.jsQR === 'function');
+      }
+      await jsQrPromise;
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const qr = window.jsQR(imgData.data, imgData.width, imgData.height);
+      if (qr && qr.data) return qr.data;
+    } catch(e) {}
+    return '';
+  }
+
+  function parseUidaiXmlQr(raw) {
+    const s = String(raw || '');
+    if (!s.includes('PrintLetterBarcodeData') && !s.includes('uid=')) return null;
+    const attr = k => {
+      const m = s.match(new RegExp(k + '=["\']([^"\']+)["\']', 'i'));
+      return m ? m[1].trim() : '';
+    };
+    const uid = attr('uid').replace(/\D+/g, '');
+    const name = attr('name').toUpperCase();
+    const g = attr('gender');
+    const gender = /^M/i.test(g) ? 'Male' : /^F/i.test(g) ? 'Female' : g;
+    const dob = attr('dob') || attr('yob');
+    const yrM = dob.match(/((?:19|20)\d{2})/);
+    const age = yrM ? (new Date().getFullYear() - Number(yrM[1])) : null;
+    const co = attr('co');
+    const addrParts = [attr('house'), attr('street'), attr('loc'), attr('vtc'), attr('po'), attr('dist'), attr('state'), attr('pc')].filter(Boolean);
+    return {
+      aadhaarNumber: uid,
+      verhoeffValid: isValidVerhoeff(uid),
+      name,
+      dob,
+      age,
+      gender,
+      fatherName: co,
+      address: addrParts.join(', ')
+    };
+  }
+
+  function makeContrastCanvas(img, crop, targetWidth, binarize) {
+    const sx = Math.round((crop.x || 0) * img.width);
+    const sy = Math.round((crop.y || 0) * img.height);
+    const sw = Math.max(10, Math.round((crop.w || 1) * img.width));
+    const sh = Math.max(10, Math.round((crop.h || 1) * img.height));
+    const scale = targetWidth / sw;
+    const cw = Math.round(sw * scale);
+    const ch = Math.round(sh * scale);
+
+    const can = document.createElement('canvas');
+    can.width = cw;
+    can.height = ch;
+    const ctx = can.getContext('2d');
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+
+    // Pixel-level contrast stretch (+ optional binarization for crisp dark ink on glare photos)
+    const imgData = ctx.getImageData(0, 0, cw, ch);
+    const d = imgData.data;
+    let sum = 0, minL = 255, maxL = 0;
+    const lumArr = new Uint8Array(cw * ch);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const l = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      lumArr[p] = l;
+      sum += l;
+      if (l < minL) minL = l;
+      if (l > maxL) maxL = l;
+    }
+    const mean = sum / Math.max(1, lumArr.length);
+    const span = Math.max(40, maxL - minL);
+    const thresh = Math.max(40, mean * 0.78);
+
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const norm = Math.max(0, Math.min(255, Math.round(((lumArr[p] - minL) / span) * 255)));
+      const val = binarize ? (lumArr[p] < thresh ? 0 : 255) : norm;
+      d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return can;
+  }
+
+  function decodeImageFile(file) {
     return new Promise(function(resolve, reject) {
       if (!file) return reject(new Error('No file'));
       const isImg = (file.type || '').startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(file.name || '');
@@ -66,31 +156,18 @@ const AlgoriseAadhaarOCR = (function() {
       reader.onload = function(ev) {
         const rawUrl = ev.target.result;
         if (!isImg) {
-          resolve({ previewDataUrl: '', ocrCanvas: null, rawUrl });
+          resolve({ previewDataUrl: '', img: null, rawUrl });
           return;
         }
         const img = new Image();
         img.onload = function() {
-          // 1. Storage thumbnail (<= 720px)
           const pMax = 720;
           const pScale = Math.min(1, pMax / Math.max(img.width || 1, 1));
           const pCan = document.createElement('canvas');
           pCan.width = Math.round((img.width || 400) * pScale);
           pCan.height = Math.round((img.height || 260) * pScale);
           pCan.getContext('2d').drawImage(img, 0, 0, pCan.width, pCan.height);
-          const previewDataUrl = pCan.toDataURL('image/jpeg', 0.78);
-
-          // 2. High-contrast grayscale OCR canvas (~1400px wide for small phone photos)
-          const targetW = Math.min(1600, Math.max(1000, img.width || 1000));
-          const scale = targetW / Math.max(img.width || 1, 1);
-          const oCan = document.createElement('canvas');
-          oCan.width = Math.round((img.width || 1000) * scale);
-          oCan.height = Math.round((img.height || 640) * scale);
-          const ctx = oCan.getContext('2d');
-          ctx.filter = 'grayscale(100%) contrast(145%) brightness(106%)';
-          ctx.drawImage(img, 0, 0, oCan.width, oCan.height);
-
-          resolve({ previewDataUrl, ocrCanvas: oCan, rawUrl });
+          resolve({ previewDataUrl: pCan.toDataURL('image/jpeg', 0.78), img, rawUrl });
         };
         img.onerror = () => reject(new Error('Image decode failed'));
         img.src = rawUrl;
@@ -100,21 +177,33 @@ const AlgoriseAadhaarOCR = (function() {
     });
   }
 
+  function normalizeDigitCandidate(raw) {
+    return String(raw || '')
+      .replace(/[OoDQ]/g, '0')
+      .replace(/[Il|!]/g, '1')
+      .replace(/[Zz]/g, '2')
+      .replace(/[Ss]/g, '5')
+      .replace(/B/g, '8')
+      .replace(/\D+/g, '');
+  }
+
   function extractAadhaarNumber(text) {
     const cleanText = String(text || '');
-    // Match 4-4-4 triplets or 12 consecutive digits (allowing slight OCR spaces/hyphens)
-    const regex = /(?<!\d)([2-9]\d{3}[\s\-]?\d{4}[\s\-]?\d{4})(?!\d)/g;
+    // Match 4-4-4 numeric blocks with any spacing/dot/dash noise (excluding 1800 helpline or 16-digit VIDs)
+    const tripletRegex = /(?<!\d)([0-9OoIlBZS]{4}[\s.\-_:,]{1,4}[0-9OoIlBZS]{4}[\s.\-_:,]{1,4}[0-9OoIlBZS]{4})(?!\d)/g;
     const candidates = [];
     let m;
-    while ((m = regex.exec(cleanText)) !== null) {
-      const d = m[1].replace(/\D+/g, '');
-      if (d.length === 12 && !d.startsWith('1800')) candidates.push(d);
+    while ((m = tripletRegex.exec(cleanText)) !== null) {
+      const d = normalizeDigitCandidate(m[1]);
+      if (/^[2-9]\d{11}$/.test(d) && !d.startsWith('1800')) candidates.push(d);
+    }
+    // Also check contiguous 12-digit runs
+    const solidRegex = /(?<!\d)([2-9]\d{11})(?!\d)/g;
+    while ((m = solidRegex.exec(cleanText)) !== null) {
+      if (!m[1].startsWith('1800')) candidates.push(m[1]);
     }
     const verhoeffMatch = candidates.find(d => isValidVerhoeff(d));
     if (verhoeffMatch) return verhoeffMatch;
-    // Secondary fallback for VID/noisy OCR (exclude 16-digit VID slices or phone numbers)
-    const loose = cleanText.match(/\b(\d{4}\s+\d{4}\s+\d{4})\b/);
-    if (loose) return loose[1].replace(/\D+/g, '');
     return candidates[0] || '';
   }
 
@@ -153,12 +242,11 @@ const AlgoriseAadhaarOCR = (function() {
 
     const stopWords = /^(government|india|unique|identification|authority|aadhaar|aadhar|male|female|dob|birth|year|address|help|uidai|father|husband|enrollment|download|date|issue|print|bharat|sarkar|mer[ae]|pahchan)/i;
     const dobIdx = lines.findIndex(l => /dob|birth/i.test(l));
-
-    // Prefer clean 2-3 word Title/Upper name right above DOB line
     const searchPool = dobIdx > 0 ? lines.slice(Math.max(0, dobIdx - 4), dobIdx).reverse() : lines;
+
     for (const line of searchPool) {
       if (stopWords.test(line)) continue;
-      if (/\b(?:of|the|gov|uidai|govemment)\b/i.test(line)) continue;
+      if (/\b(?:of|the|gov|uidai|govemment|goverment)\b/i.test(line)) continue;
       const words = line.split(' ').filter(w => w.length >= 2);
       if (words.length >= 1 && words.length <= 4 && words.every(w => /^[A-Za-z.]+$/.test(w))) {
         return line.toUpperCase();
@@ -168,14 +256,24 @@ const AlgoriseAadhaarOCR = (function() {
   }
 
   function extractFatherAndAddress(backText, frontText) {
-    const src = String(backText || frontText || '');
-    const fatherMatch = src.match(/\b([SDWC]\/O[:.\s]+[A-Za-z .'-]{3,40}?)(?:,|\n|$)/i);
+    const src = String(backText || frontText || '')
+      .replace(/S\/0/gi, 'S/O')
+      .replace(/D\/0/gi, 'D/O')
+      .replace(/W\/0/gi, 'W/O')
+      .replace(/C\/0/gi, 'C/O');
+
+    const fatherMatch = src.match(/\b([SDWC]\/O[:.\s]+[A-Za-z .'-]{3,42}?)(?:,|\n|$)/i);
     const fatherName = fatherMatch ? fatherMatch[1].replace(/\s+/g, ' ').trim() : '';
 
-    const addrBlockMatch = src.match(/(?:Address\s*:?|S\/O\s*:?|D\/O\s*:?|W\/O\s*:?|C\/O\s*:?)([\s\S]{10,240}?\b[1-9]\d{5}\b)/i);
+    const addrBlockMatch =
+      src.match(/(?:Address\s*:?\s*)?([SDWC]\/O[\s\S]{10,240}?\b[1-9]\d{5}\b)/i) ||
+      src.match(/(?:Address\s*:?)([\s\S]{15,240}?\b[1-9]\d{5}\b)/i) ||
+      src.match(/(?:Address\s*:?\s*|S\/O\s*:?\s*)([\s\S]{15,180}?)(?=\n\s*\d{4}[\s\-]\d{4}|help@|$)/i);
+
     let address = '';
     if (addrBlockMatch) {
-      address = addrBlockMatch[0]
+      const chosen = addrBlockMatch[1] || addrBlockMatch[0];
+      address = chosen
         .replace(/^Address\s*:?\s*/i, '')
         .replace(/[^\x20-\x7E\n]/g, ' ')
         .replace(/[\r\n]+/g, ', ')
@@ -186,9 +284,13 @@ const AlgoriseAadhaarOCR = (function() {
     return { fatherName, address };
   }
 
-  function parseAadhaarOcrText(frontText, backText) {
-    const combined = (frontText || '') + '\n' + (backText || '');
-    const aadhaarNumber = extractAadhaarNumber(frontText) || extractAadhaarNumber(backText) || extractAadhaarNumber(combined);
+  function parseAadhaarOcrText(frontText, backText, digitsHintText) {
+    const combined = [frontText || '', backText || '', digitsHintText || ''].join('\n');
+    const aadhaarNumber =
+      extractAadhaarNumber(digitsHintText) ||
+      extractAadhaarNumber(frontText) ||
+      extractAadhaarNumber(backText) ||
+      extractAadhaarNumber(combined);
     const { dob, age } = extractDobAndAge(combined);
     const gender = extractGender(combined);
     const name = extractName(frontText) || extractName(combined);
@@ -210,55 +312,76 @@ const AlgoriseAadhaarOCR = (function() {
 
   async function scanFiles(opts) {
     const { frontFile, backFile, onProgress } = opts || {};
-    const result = {
-      frontPreview: '',
-      backPreview: '',
-      frontText: '',
-      backText: ''
+    const out = { frontPreview: '', backPreview: '', frontText: '', backText: '', digitsText: '' };
+
+    const [fDec, bDec] = await Promise.all([
+      frontFile ? decodeImageFile(frontFile) : Promise.resolve(null),
+      backFile ? decodeImageFile(backFile) : Promise.resolve(null)
+    ]);
+
+    if (fDec) out.frontPreview = fDec.previewDataUrl;
+    if (bDec) out.backPreview = bDec.previewDataUrl;
+
+    let qrParsed = null;
+    if (fDec && fDec.img) {
+      const fFull = makeContrastCanvas(fDec.img, { x: 0, y: 0, w: 1, h: 1 }, 960, false);
+      const qrRaw = await tryDecodeQrFromCanvas(fFull);
+      qrParsed = parseUidaiXmlQr(qrRaw);
+
+      if (onProgress) onProgress('Loading OCR Engine...');
+      const worker = await getWorker();
+
+      if (onProgress) onProgress('Scanning Aadhaar Front Side...');
+      const rFront = await worker.recognize(fFull);
+      out.frontText = (rFront && rFront.data && rFront.data.text) || '';
+
+      // Dedicated binarized bottom-strip pass for Aadhaar 12-digit number (whitelist 0-9 + space)
+      if (onProgress) onProgress('Reading 12-Digit Aadhaar ID...');
+      const fStrip = makeContrastCanvas(fDec.img, { x: 0.12, y: 0.60, w: 0.78, h: 0.28 }, 1100, true);
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789 ' });
+      const rStrip = await worker.recognize(fStrip);
+      out.digitsText += '\n' + ((rStrip && rStrip.data && rStrip.data.text) || '');
+      await worker.setParameters({ tessedit_char_whitelist: '' });
+    }
+
+    if (bDec && bDec.img) {
+      if (onProgress) onProgress('Scanning Aadhaar Back (Address & S/O)...');
+      const worker = await getWorker();
+      // Right half of Back card holds English S/O + Address cleanly separated from left Hindi block
+      const bRight = makeContrastCanvas(bDec.img, { x: 0.45, y: 0.10, w: 0.55, h: 0.64 }, 960, false);
+      const rBackAddr = await worker.recognize(bRight);
+      out.backText = (rBackAddr && rBackAddr.data && rBackAddr.data.text) || '';
+
+      // If digits still not resolved via Front, scan Back bottom strip too
+      if (!extractAadhaarNumber(out.digitsText + '\n' + out.frontText)) {
+        const bStrip = makeContrastCanvas(bDec.img, { x: 0.18, y: 0.58, w: 0.70, h: 0.26 }, 1100, true);
+        await worker.setParameters({ tessedit_char_whitelist: '0123456789 ' });
+        const rBStrip = await worker.recognize(bStrip);
+        out.digitsText += '\n' + ((rBStrip && rBStrip.data && rBStrip.data.text) || '');
+        await worker.setParameters({ tessedit_char_whitelist: '' });
+      }
+    }
+
+    const ocrParsed = parseAadhaarOcrText(out.frontText, out.backText, out.digitsText);
+    const merged = {
+      aadhaarNumber: (qrParsed && qrParsed.aadhaarNumber) || ocrParsed.aadhaarNumber,
+      verhoeffValid: (qrParsed && qrParsed.verhoeffValid) || ocrParsed.verhoeffValid,
+      name: (qrParsed && qrParsed.name) || ocrParsed.name,
+      dob: (qrParsed && qrParsed.dob) || ocrParsed.dob,
+      age: (qrParsed && qrParsed.age) || ocrParsed.age,
+      gender: (qrParsed && qrParsed.gender) || ocrParsed.gender,
+      fatherName: (qrParsed && qrParsed.fatherName) || ocrParsed.fatherName,
+      address: (qrParsed && qrParsed.address) || ocrParsed.address,
+      frontPreview: out.frontPreview,
+      backPreview: out.backPreview
     };
-
-    const tasks = [];
-    if (frontFile) {
-      tasks.push(preprocessFileForOcr(frontFile).then(res => {
-        result.frontPreview = res.previewDataUrl;
-        result._frontCanvas = res.ocrCanvas;
-      }));
-    }
-    if (backFile) {
-      tasks.push(preprocessFileForOcr(backFile).then(res => {
-        result.backPreview = res.previewDataUrl;
-        result._backCanvas = res.ocrCanvas;
-      }));
-    }
-    await Promise.all(tasks);
-
-    // Run OCR if canvas images exist
-    if (result._frontCanvas || result._backCanvas) {
-      if (onProgress) onProgress('Loading OCR model...');
-      const Tesseract = await loadTesseract();
-      if (result._frontCanvas) {
-        if (onProgress) onProgress('Scanning Aadhaar Front Side...');
-        const rFront = await Tesseract.recognize(result._frontCanvas, 'eng');
-        result.frontText = (rFront && rFront.data && rFront.data.text) || '';
-      }
-      if (result._backCanvas) {
-        if (onProgress) onProgress('Scanning Aadhaar Back Side...');
-        const rBack = await Tesseract.recognize(result._backCanvas, 'eng');
-        result.backText = (rBack && rBack.data && rBack.data.text) || '';
-      }
-    }
-
-    const parsed = parseAadhaarOcrText(result.frontText, result.backText);
-    return Object.assign(parsed, {
-      frontPreview: result.frontPreview,
-      backPreview: result.backPreview
-    });
+    return merged;
   }
 
   return {
     isValidVerhoeff,
     parseAadhaarOcrText,
-    preprocessFileForOcr,
+    parseUidaiXmlQr,
     scanFiles
   };
 })();

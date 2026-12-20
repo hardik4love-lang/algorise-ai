@@ -1,5 +1,5 @@
 /* Algorise FieldCRM Offline App-Shell Service Worker (Network-First, Zero API Interference) */
-const CRM_CACHE = "algorise-fieldcrm-shell-v1";
+const CRM_CACHE = "algorise-fieldcrm-shell-v2";
 const CRM_ASSETS = [
   "/crm.html",
   "/app.css?v=3.5.0",
