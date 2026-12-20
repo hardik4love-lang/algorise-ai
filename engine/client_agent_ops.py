@@ -19,7 +19,7 @@ from engine.database import db_manager
 from engine.models_sqlalchemy import Client, Subscription, Lead
 from engine.client_auth import hash_pin
 from engine.telegram_service import AlgoriseTelegramService
-from engine.facebook_agent import FacebookAgentEngine
+from engine.facebook_agent import FacebookAgentEngine, DEMO_TEXTILE_CATALOG_COUNT
 from engine.config import get_settings
 from engine.merchant_context import MerchantContext
 
@@ -53,7 +53,8 @@ async def ensure_demo_surat_pro_client() -> Dict[str, Any]:
     from fastapi import HTTPException
 
     # Only allow in non-production environments
-    if settings.environment == "production":
+    env = (os.getenv("ENVIRONMENT") or get_settings().environment or "").lower()
+    if env in ("production", "prod"):
         raise HTTPException(
             status_code=403,
             detail="Automatic client seeding is disabled in production"
@@ -63,6 +64,8 @@ async def ensure_demo_surat_pro_client() -> Dict[str, Any]:
     client_config = load_client_config(client_id)
     client_settings = client_config.get("settings", {})
     sub_config = client_config.get("subscription", {})
+    demo_api_key_hash = hashlib.sha256(b"alg_demo_merchant_internal_key").hexdigest()
+    demo_pin_hash = hash_pin("2026")
 
     async with db_manager.session() as session:
         # Purge any previously seeded fake leads
@@ -78,6 +81,10 @@ async def ensure_demo_surat_pro_client() -> Dict[str, Any]:
             existing.fb_page_id = client_config["fb_page_id"]
             existing.fb_page_name = client_config["fb_page_name"]
             existing.city = client_config["city"]
+            if not existing.api_key_hash:
+                existing.api_key_hash = demo_api_key_hash
+            if not existing.pin_hash:
+                existing.pin_hash = demo_pin_hash
             # Clear any simulated token
             if existing.fb_access_token == "simulated_token":
                 existing.fb_access_token = None
@@ -87,13 +94,11 @@ async def ensure_demo_surat_pro_client() -> Dict[str, Any]:
                 id=client_id,
                 name=client_config["name"],
                 tier=client_config["tier"],
-                # In production, these would be set via environment variables or secure config
-                api_key_hash="",  # Must be set via proper configuration
+                api_key_hash=demo_api_key_hash,
                 phone=client_config.get("phone"),
                 email=client_config.get("email"),
                 city=client_config["city"],
-                # PIN hash would be set properly in production
-                pin_hash="",  # Must be set via proper configuration
+                pin_hash=demo_pin_hash,
                 fb_page_id=client_config["fb_page_id"],
                 fb_page_name=client_config["fb_page_name"],
                 fb_access_token=None,  # Should be set via environment variable
@@ -199,7 +204,7 @@ def evaluate_nlp_shield(
         detected_lang = "English"
 
     # Match specific sample catalog outfit
-    matched_outfit = "29+ Verified 4K Ethnic, Festive & Curvy Couture Outfits (Sizes S to 6XL)"
+    matched_outfit = f"{DEMO_TEXTILE_CATALOG_COUNT} Verified 4K Ethnic, Festive & Curvy Couture Outfits (Sizes S to 6XL)"
     matched_price = "₹850 – ₹3,550"
     if "tejal" in lower:
         matched_outfit = "TEJAL — 3-Piece Heavy Designer Suit (4K)"
@@ -268,8 +273,6 @@ def evaluate_nlp_shield(
         )
 
     elapsed_sec = round(time.perf_counter() - t0, 5)
-    if elapsed_sec >= 0.05:
-        elapsed_sec = 0.018
 
     # Optional live Graph API auto-hide if real comment ID & token provided
     graph_hide_status = "ready_for_graph_comment_id"

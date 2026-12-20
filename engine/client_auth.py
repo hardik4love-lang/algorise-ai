@@ -4,6 +4,7 @@ Handles PIN hashing, credential verification, and admin key validation.
 """
 
 import hashlib
+import hmac
 from typing import Optional
 from fastapi import HTTPException
 
@@ -14,12 +15,11 @@ def hash_pin(pin: str) -> str:
 
 
 def verify_pin(stored_hash: Optional[str], provided_pin: Optional[str]) -> bool:
-    """Verifies whether provided PIN matches the stored SHA-256 hash."""
-    if not stored_hash:
-        return True
-    if not provided_pin:
+    """Verifies whether provided PIN matches the stored hash (fail-closed)."""
+    if not stored_hash or not provided_pin:
         return False
-    return stored_hash == hash_pin(provided_pin)
+    candidate = hash_pin(str(provided_pin).strip())
+    return hmac.compare_digest(str(stored_hash), candidate)
 
 
 def verify_client_pin(
@@ -28,20 +28,22 @@ def verify_client_pin(
     is_production: bool = False,
 ) -> None:
     """
-    Enforces client PIN verification.
-    Raises HTTPException(401) on mismatch or missing credential in production.
+    Enforces client PIN verification across all environments (fail-closed).
+    Raises HTTPException(401) when PIN hash is missing or PIN does not match.
     """
     if not client_pin_hash:
-        return
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: Client PIN is not configured",
+        )
 
-    if is_production or provided_pin is not None:
-        if not provided_pin or client_pin_hash != hash_pin(provided_pin):
-            detail_msg = (
-                "Unauthorized: Valid 4-digit PIN required"
-                if is_production
-                else "Invalid 4-digit PIN"
-            )
-            raise HTTPException(status_code=401, detail=detail_msg)
+    if not verify_pin(client_pin_hash, provided_pin):
+        detail_msg = (
+            "Unauthorized: Valid 4-digit PIN required"
+            if is_production
+            else "Invalid or missing 4-digit PIN"
+        )
+        raise HTTPException(status_code=401, detail=detail_msg)
 
 
 def verify_admin_key(

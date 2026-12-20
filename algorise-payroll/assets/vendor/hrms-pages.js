@@ -2146,8 +2146,18 @@ const AlgorisePages = (function() {
         state.backFileType = bFile.type || (bFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
       }
 
+      if (typeof AlgoriseAadhaarOCR === 'undefined' && typeof document !== 'undefined') {
+        if (statusEl) statusEl.innerHTML = '<span class="badge bg-warning text-dark">Loading Aadhaar OCR Engine...</span>';
+        await new Promise(resolve => {
+          const s = document.createElement('script');
+          s.src = 'assets/vendor/aadhaar-ocr.js?v=2026122106';
+          s.onload = resolve;
+          s.onerror = resolve;
+          document.head.appendChild(s);
+        });
+      }
+
       if (typeof AlgoriseAadhaarOCR === 'undefined') {
-        // Basic FileReader fallback if OCR script didn't load
         renderThumbnails();
         return;
       }

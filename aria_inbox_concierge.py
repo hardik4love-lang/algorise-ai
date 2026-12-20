@@ -40,23 +40,29 @@ DEFAULT_CONFIG = {
     "imap_server": "imap.gmail.com",
     "imap_port": 993,
     "email_app_password": "",  # 16-character Google App Password
-    "telegram_bot_token": "",   # Telegram Bot Token from @BotFather
-    "telegram_chat_id": "8737013099",
+    "telegram_bot_token": "",   # Loaded from TELEGRAM_BOT_TOKEN env var
+    "telegram_chat_id": "",     # Loaded from TELEGRAM_CHAT_ID env var
     "poll_interval_seconds": 120,
     "auto_suggest": True
 }
 
 
 def load_config() -> dict:
+    merged = DEFAULT_CONFIG.copy()
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
-                merged = {**DEFAULT_CONFIG, **cfg}
-                return merged
+                merged = {**merged, **cfg}
         except Exception as e:
             print(f"[WARN] Error loading config: {e}")
-    return DEFAULT_CONFIG.copy()
+    merged["telegram_bot_token"] = (
+        merged.get("telegram_bot_token") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+    ).strip()
+    merged["telegram_chat_id"] = (
+        str(merged.get("telegram_chat_id") or os.getenv("TELEGRAM_CHAT_ID", ""))
+    ).strip()
+    return merged
 
 
 def save_config(cfg: dict):

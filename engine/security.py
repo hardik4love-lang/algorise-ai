@@ -5,6 +5,7 @@ Handles encryption, API key management, rate limiting, and input validation.
 import hashlib
 import hmac
 import json
+import os
 import time
 from collections import deque
 from typing import Dict, Any, Optional, Tuple
@@ -14,7 +15,8 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 import base64
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from engine.config import get_settings
 from engine.cache import redis_manager, CacheKeys
 from engine.logging import get_logger
@@ -486,3 +488,125 @@ def validate_request_payload(payload: Dict[str, Any]) -> Tuple[bool, str]:
 def validate_query_string(query: str) -> Tuple[bool, str]:
     """Validate query string."""
     return input_validator.validate_query(query)
+
+
+def compute_meta_signature(raw_body: bytes, app_secret: str) -> str:
+    """Compute Meta X-Hub-Signature-256 HMAC-SHA256 digest."""
+    return "sha256=" + hmac.new(
+        app_secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_meta_signature(
+    raw_body: bytes,
+    signature_header: Optional[str],
+    app_secret: str,
+) -> bool:
+    """Verify Meta X-Hub-Signature-256 header against raw request bytes."""
+    if not signature_header or not app_secret:
+        return False
+    supplied = signature_header.strip()
+    if not supplied.startswith("sha256="):
+        return False
+    expected = compute_meta_signature(raw_body, app_secret)
+    return hmac.compare_digest(supplied, expected)
+
+
+def is_placeholder_meta_secret(secret: Optional[str]) -> bool:
+    """Return True if the Meta App Secret is missing or a known placeholder."""
+    val = (secret or "").strip()
+    if not val:
+        return True
+    lower = val.lower()
+    return (
+        val == "dev_fb_secret_key"
+        or lower.startswith("dev_")
+        or lower in ("changeme", "placeholder", "your_fb_app_secret")
+    )
+
+
+def resolve_meta_app_secret() -> str:
+    """Resolve the active Meta App Secret from environment or Settings."""
+    env_secret = (
+        os.getenv("FB_APP_SECRET")
+        or os.getenv("META_APP_SECRET")
+        or ""
+    ).strip()
+    if env_secret:
+        return env_secret
+    return (get_settings().fb_app_secret or "").strip()
+
+
+def enforce_meta_webhook_signature(
+    raw_body: bytes,
+    signature_header: Optional[str],
+) -> None:
+    """Enforce X-Hub-Signature-256 verification on Meta webhook POSTs.
+
+    - In production, fails closed with 503 if the Meta App Secret is unset or
+      still a placeholder, and 403 if the signature is missing or invalid.
+    - When a real secret is configured in any environment, requires a valid
+      signature (403 on missing/invalid).
+    - When only a placeholder secret exists in dev/test, rejects malformed
+      signatures whenever an X-Hub-Signature-256 header is supplied.
+    """
+    env = (os.getenv("ENVIRONMENT") or get_settings().environment or "").lower()
+    is_prod = env in ("production", "prod")
+    app_secret = resolve_meta_app_secret()
+    placeholder = is_placeholder_meta_secret(app_secret)
+
+    if is_prod and placeholder:
+        logger.error("Meta webhook rejected: FB_APP_SECRET is not configured in production")
+        raise HTTPException(
+            status_code=503,
+            detail="Meta webhook signature verification is not configured",
+        )
+
+    if not placeholder:
+        if not verify_meta_signature(raw_body, signature_header, app_secret):
+            logger.warning("Meta webhook rejected: invalid or missing X-Hub-Signature-256")
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or missing X-Hub-Signature-256",
+            )
+        return
+
+    if signature_header is not None and not verify_meta_signature(
+        raw_body, signature_header, app_secret
+    ):
+        logger.warning("Meta webhook rejected: invalid X-Hub-Signature-256 header")
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid X-Hub-Signature-256",
+        )
+
+
+def verify_meta_hub_challenge(
+    request: Request,
+    expected_token: str,
+) -> PlainTextResponse:
+    """Shared constant-time Meta webhook hub.challenge verification handler."""
+    if not expected_token:
+        logger.error("Meta webhook verify token is not configured")
+        return PlainTextResponse("verification not configured", status_code=503)
+
+    params = request.query_params
+    mode = params.get("hub.mode", "")
+    supplied = params.get("hub.verify_token", "")
+    challenge = params.get("hub.challenge", "")
+
+    matched = hmac.compare_digest(
+        (supplied or "").encode("utf-8"),
+        expected_token.encode("utf-8"),
+    )
+    if mode == "subscribe" and matched:
+        return PlainTextResponse(content=challenge or "", status_code=200)
+
+    logger.warning(
+        "Meta webhook verification failed",
+        mode=mode,
+        token_match=matched,
+    )
+    return PlainTextResponse("forbidden", status_code=403)

@@ -43,8 +43,18 @@ class WhatsAppCloudAPIService:
         self.phone_number_id = phone_number_id or WHATSAPP_PHONE_NUMBER_ID
         self.access_token = access_token or WHATSAPP_TOKEN
         self.base_url = f"https://graph.facebook.com/{WHATSAPP_API_VERSION}/{self.phone_number_id}/messages"
-        # Maps customer phone -> datetime until which AI is paused ("Until I Jump In")
-        self.human_takeover_until: Dict[str, datetime] = {}
+        # L1 cache: (client_id, customer_phone) -> datetime until which AI is paused
+        self.human_takeover_until: Dict[tuple[str, str], datetime] = {}
+        self._takeover_table_url: Optional[str] = None
+
+    def _ensure_takeover_table(self, session) -> None:
+        from engine.database import _database_url
+        from engine.models_sqlalchemy import WhatsAppTakeoverState
+
+        cur_url = _database_url()
+        if self._takeover_table_url != cur_url:
+            WhatsAppTakeoverState.__table__.create(bind=session.get_bind(), checkfirst=True)
+            self._takeover_table_url = cur_url
 
     def format_phone_number(self, phone: str) -> str:
         """Cleans and standardizes Indian phone numbers to 91XXXXXXXXXX."""
@@ -55,23 +65,103 @@ class WhatsAppCloudAPIService:
             return clean
         return clean
 
-    def activate_human_takeover(self, customer_phone: str) -> None:
+    def activate_human_takeover(self, customer_phone: str, client_id: str = "") -> None:
         norm = self.format_phone_number(customer_phone)
-        self.human_takeover_until[norm] = datetime.now(timezone.utc) + timedelta(hours=HUMAN_TAKEOVER_PAUSE_HOURS)
+        cid = client_id or ""
+        until = datetime.now(timezone.utc) + timedelta(hours=HUMAN_TAKEOVER_PAUSE_HOURS)
+        self.human_takeover_until[(cid, norm)] = until
+        try:
+            from engine.database import sync_session
+            from engine.models_sqlalchemy import WhatsAppTakeoverState
 
-    def resume_ai_mode(self, customer_phone: str) -> None:
-        norm = self.format_phone_number(customer_phone)
-        self.human_takeover_until.pop(norm, None)
+            session = sync_session()
+            try:
+                self._ensure_takeover_table(session)
+                existing = (
+                    session.query(WhatsAppTakeoverState)
+                    .filter(
+                        WhatsAppTakeoverState.client_id == cid,
+                        WhatsAppTakeoverState.customer_phone == norm,
+                    )
+                    .first()
+                )
+                if existing is None:
+                    session.add(
+                        WhatsAppTakeoverState(
+                            client_id=cid,
+                            customer_phone=norm,
+                            paused_until=until,
+                        )
+                    )
+                else:
+                    existing.paused_until = until
+                session.commit()
+            finally:
+                session.close()
+        except Exception:
+            pass
 
-    def is_human_takeover_active(self, customer_phone: str) -> bool:
+    def resume_ai_mode(self, customer_phone: str, client_id: str = "") -> None:
         norm = self.format_phone_number(customer_phone)
-        until = self.human_takeover_until.get(norm)
-        if not until:
+        cid = client_id or ""
+        self.human_takeover_until.pop((cid, norm), None)
+        try:
+            from engine.database import sync_session
+            from engine.models_sqlalchemy import WhatsAppTakeoverState
+
+            session = sync_session()
+            try:
+                self._ensure_takeover_table(session)
+                session.query(WhatsAppTakeoverState).filter(
+                    WhatsAppTakeoverState.client_id == cid,
+                    WhatsAppTakeoverState.customer_phone == norm,
+                ).delete()
+                session.commit()
+            finally:
+                session.close()
+        except Exception:
+            pass
+
+    def is_human_takeover_active(self, customer_phone: str, client_id: str = "") -> bool:
+        norm = self.format_phone_number(customer_phone)
+        cid = client_id or ""
+        now = datetime.now(timezone.utc)
+        until = self.human_takeover_until.get((cid, norm))
+        if until is not None:
+            if now < until:
+                return True
+            self.human_takeover_until.pop((cid, norm), None)
+
+        try:
+            from engine.database import sync_session
+            from engine.models_sqlalchemy import WhatsAppTakeoverState
+
+            session = sync_session()
+            try:
+                self._ensure_takeover_table(session)
+                row = (
+                    session.query(WhatsAppTakeoverState)
+                    .filter(
+                        WhatsAppTakeoverState.client_id == cid,
+                        WhatsAppTakeoverState.customer_phone == norm,
+                    )
+                    .first()
+                )
+                if row is None:
+                    return False
+                paused_until = row.paused_until
+                if paused_until.tzinfo is None:
+                    paused_until = paused_until.replace(tzinfo=timezone.utc)
+                if now >= paused_until:
+                    session.delete(row)
+                    session.commit()
+                    return False
+                self.human_takeover_until[(cid, norm)] = paused_until
+                return True
+            finally:
+                session.close()
+        except Exception:
             return False
-        if datetime.now(timezone.utc) >= until:
-            self.human_takeover_until.pop(norm, None)
-            return False
-        return True
 
     def generate_whatsapp_ai_reply(
         self,
@@ -79,6 +169,7 @@ class WhatsAppCloudAPIService:
         incoming_text: str,
         is_from_owner: bool = False,
         merchant: Optional[MerchantContext] = None,
+        client_id: str = "",
     ) -> Optional[str]:
         """
         Generates the 24/7 concierge response for WhatsApp unless the
@@ -88,27 +179,50 @@ class WhatsAppCloudAPIService:
         context, so each client is answered with its own details.
         """
         ctx = merchant or MerchantContext(
+            client_id=client_id,
             business_name=os.getenv("WHATSAPP_BUSINESS_NAME", "our store"),
             whatsapp_number=OFFICIAL_BUSINESS_WHATSAPP,
             domain=os.getenv("WHATSAPP_BUSINESS_DOMAIN", ""),
         )
+        cid = ctx.client_id or client_id or ""
         text = (incoming_text or "").strip()
         lower = text.lower()
 
         if is_from_owner or lower in ("!takeover", "/takeover"):
-            self.activate_human_takeover(customer_phone)
+            self.activate_human_takeover(customer_phone, client_id=cid)
             return None
 
         if lower in ("!ai", "/ai"):
-            self.resume_ai_mode(customer_phone)
+            self.resume_ai_mode(customer_phone, client_id=cid)
             return (
                 f"🤖 *{ctx.business_name} 24/7 AI Concierge Resumed!* "
-                f"How may we assist you with our {DEMO_TEXTILE_CATALOG_COUNT}+ "
-                f"verified designs today?"
+                "How may we assist you today?"
             )
 
-        if self.is_human_takeover_active(customer_phone):
+        if self.is_human_takeover_active(customer_phone, client_id=cid):
             return None
+
+        if ctx.sector and ctx.sector.lower() not in ("textile", "default"):
+            if ctx.catalog_items:
+                for item in ctx.catalog_items:
+                    name = str(item.get("item") or item.get("name") or item.get("service") or "").strip()
+                    rate = str(item.get("ex_factory_rate") or item.get("price") or "Quote on request")
+                    moq = str(item.get("moq") or item.get("eta") or "Available")
+                    if name and any(tok in lower for tok in re.findall(r"[a-z0-9]{3,}", name.lower())):
+                        return (
+                            f"Namaste! 🙏 Welcome to *{ctx.business_name}*\n\n"
+                            f"✨ *{name}*\n"
+                            f"• *Rate:* {rate}\n"
+                            f"• *Details:* {moq}\n\n"
+                            "Please share your requirement or preferred callback time and our specialist will confirm immediately!"
+                        )
+            if ctx.custom_greeting:
+                return ctx.custom_greeting
+            return (
+                f"Namaste! 🙏 Welcome to *{ctx.business_name}* "
+                f"(Official WhatsApp: *{ctx.whatsapp_display}*).\n"
+                f"Please share your requirement and our team will assist you right away!"
+            )
 
         # Match specific product from 29-outfit catalog
         for item in DEMO_TEXTILE_CATALOG:

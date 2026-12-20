@@ -10,12 +10,13 @@ Decomposed into clean bounded contexts:
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import random
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request, Header
 from fastapi.responses import RedirectResponse, PlainTextResponse
@@ -27,8 +28,10 @@ from engine.telegram_service import AlgoriseTelegramService
 from engine.facebook_agent import FacebookAgentEngine
 from engine.database import db_manager
 from engine.hero_registry import HERO_BOT_REGISTRY_MAP, HeroBotRunner
+from engine.merchant_context import MerchantContext, load_merchant_context
 from engine.models_sqlalchemy import Client, Subscription, Lead, FacebookAgentJob
 from engine.scheduler import _safe_decrypt
+from engine.security import enforce_meta_webhook_signature, verify_meta_hub_challenge
 
 # Domain Services & Bounded Contexts
 from engine.client_billing import PLAN_PRICING, resolve_plan_tier, get_tier_pricing
@@ -47,6 +50,11 @@ telegram = AlgoriseTelegramService()
 fb_engine = FacebookAgentEngine(api_version=settings.fb_graph_api_version)
 
 
+def _is_production_env() -> bool:
+    env = (os.getenv("ENVIRONMENT") or get_settings().environment or "").lower()
+    return env in ("production", "prod")
+
+
 async def _ensure_seeded_client(client_id: str) -> None:
     """Seed the demo client outside production, and never inside it.
 
@@ -58,12 +66,45 @@ async def _ensure_seeded_client(client_id: str) -> None:
     """
     if client_id != "client_demo_merchant":
         return
-    if settings.environment.lower() in ("production", "prod"):
+    if _is_production_env():
         return
     try:
         await ensure_demo_surat_pro_client()
     except Exception:
         logger.warning("Could not seed the demo client", exc_info=True)
+
+
+async def _authorized_client(
+    session,
+    client_id: str,
+    provided_pin: Optional[str],
+) -> Client:
+    """Load a Client record and verify its PIN fail-closed."""
+    result = await session.execute(select(Client).where(Client.id == client_id))
+    client = result.scalar_one_or_none()
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+    verify_client_pin(client.pin_hash, provided_pin, is_production=_is_production_env())
+    return client
+
+
+async def _resolve_client_for_page(session, page_id: str) -> Optional[Client]:
+    """Resolve the Client owning a Facebook Page ID (primary or secondary slot)."""
+    if not page_id:
+        return None
+    result = await session.execute(
+        select(Client).where(Client.fb_page_id == page_id)
+    )
+    client = result.scalars().first()
+    if client is not None:
+        return client
+    all_res = await session.execute(select(Client).where(Client.is_active.is_(True)))
+    for candidate in all_res.scalars().all():
+        cfg = candidate.settings if isinstance(candidate.settings, dict) else {}
+        for slot in cfg.get("connected_meta_pages") or []:
+            if isinstance(slot, dict) and str(slot.get("page_id", "")).strip() == page_id:
+                return candidate
+    return None
 
 
 # ============================================================================
@@ -119,7 +160,7 @@ class MetaPageSlot(BaseModel):
 
 
 class MultiPageUpdateRequest(BaseModel):
-    pin: str = "2026"
+    pin: Optional[str] = None
     pages: List[MetaPageSlot]
 
 
@@ -140,13 +181,13 @@ class TelegramDispatchRequest(BaseModel):
 
 
 class ClientHeroBotExecuteRequest(BaseModel):
-    pin: str = "2026"
+    pin: Optional[str] = None
     bot_name: str
     query: str
 
 
 class PriorityOnboardingRequest(BaseModel):
-    pin: str = "2026"
+    pin: Optional[str] = None
     contact_name: str = "Client Management"
     # The number is supplied by the caller. A default here would point
     # every new client at the first merchant.
@@ -352,14 +393,7 @@ async def get_client_dashboard(
 
     provided_pin = pin or x_client_pin
     async with db_manager.session() as session:
-        # Fetch client
-        c_res = await session.execute(select(Client).where(Client.id == client_id))
-        client = c_res.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        # Object-level authorization
-        verify_client_pin(client.pin_hash, provided_pin, is_production=(settings.environment == "production"))
+        client = await _authorized_client(session, client_id, provided_pin)
 
         # Fetch active subscription
         sub_res = await session.execute(
@@ -446,13 +480,7 @@ async def connect_manual_facebook_token(payload: ManualTokenRequest):
         raise HTTPException(status_code=400, detail="An access token is required")
 
     async with db_manager.session() as session:
-        query = select(Client).where(Client.id == payload.client_id)
-        result = await session.execute(query)
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, payload.pin)
+        client = await _authorized_client(session, payload.client_id, payload.pin)
 
         client.fb_page_id = payload.page_id.strip()
         client.fb_page_name = payload.page_name.strip()
@@ -489,13 +517,7 @@ async def disconnect_facebook_token(payload: ClientLoginRequest):
     await _ensure_seeded_client("client_demo_merchant")
 
     async with db_manager.session() as session:
-        query = select(Client).where(Client.id == payload.client_id)
-        result = await session.execute(query)
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, payload.pin)
+        client = await _authorized_client(session, payload.client_id, payload.pin)
 
         had_token = bool(client.fb_access_token)
         client.fb_access_token = None
@@ -533,13 +555,7 @@ async def trigger_agent_run(
 
     provided_pin = pin or x_client_pin
     async with db_manager.session() as session:
-        query = select(Client).where(Client.id == client_id)
-        result = await session.execute(query)
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, provided_pin, is_production=(settings.environment == "production"))
+        client = await _authorized_client(session, client_id, provided_pin)
 
         # A client with no page configured has nothing to sweep. The
         # page id comes from the client record; it is never assumed.
@@ -559,32 +575,43 @@ async def trigger_agent_run(
                 ),
             )
 
-        sector = "textile"
-        if client.settings and isinstance(client.settings, dict):
-            sector = client.settings.get("sector") or client.settings.get("agent_rules", {}).get("sector", "textile")
+        merchant = load_merchant_context(client)
 
         run_result = await asyncio.to_thread(
             fb_engine.process_client_agent_run,
             client_id=client.id,
             client_name=client.name,
-            business_name=client.name.split("(")[0].strip(),
+            business_name=merchant.business_name or client.name.split("(")[0].strip(),
             page_id=page_id,
             access_token=access_token,
-            sector=sector,
+            sector=merchant.sector,
             force_simulation=False,
+            merchant=merchant,
         )
 
         if run_result.get("status") == "token_required":
             return run_result
 
-        # Store real detected leads in DB
+        # Store real detected leads in DB (deduped per client & comment_id)
         for lead_info in run_result.get("leads", []):
+            cid_ref = lead_info.get("fb_comment_id")
+            if cid_ref:
+                existing_lead = (
+                    await session.execute(
+                        select(Lead).where(
+                            Lead.client_id == client_id,
+                            Lead.fb_comment_id == cid_ref,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing_lead is not None:
+                    continue
             new_lead = Lead(
                 client_id=client_id,
                 name=lead_info["name"],
                 phone=lead_info["phone"],
                 fb_user_id=lead_info.get("fb_user_id"),
-                fb_comment_id=lead_info.get("fb_comment_id"),
+                fb_comment_id=cid_ref,
                 source="facebook_comment",
                 status=lead_info["status"],
                 qualification_score=lead_info["score"],
@@ -683,12 +710,7 @@ async def get_client_rules(
 
     provided_pin = pin or x_client_pin
     async with db_manager.session() as session:
-        result = await session.execute(select(Client).where(Client.id == client_id))
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, provided_pin, is_production=(settings.environment == "production"))
+        client = await _authorized_client(session, client_id, provided_pin)
 
         settings_dict = client.settings or {}
         rules = settings_dict.get("agent_rules")
@@ -709,17 +731,16 @@ async def get_client_rules(
 
 
 @router.post("/client/{client_id}/rules")
-async def update_client_rules(client_id: str, payload: ClientRulesUpdateRequest):
+async def update_client_rules(
+    client_id: str,
+    payload: ClientRulesUpdateRequest,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Updates client catalog, pricing matrix, and agent sensitivity."""
-    await _ensure_seeded_client("client_demo_merchant")
+    await _ensure_seeded_client(client_id)
 
     async with db_manager.session() as session:
-        result = await session.execute(select(Client).where(Client.id == client_id))
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, payload.pin)
+        client = await _authorized_client(session, client_id, payload.pin or x_client_pin)
 
         current_settings = dict(client.settings or {})
         current_settings["agent_rules"] = {
@@ -741,97 +762,142 @@ async def update_client_rules(client_id: str, payload: ClientRulesUpdateRequest)
 
 
 # ============================================================================
-# META WHATSAPP CLOUD API & FACEBOOK 24/7 COMMENT WEBHOOKS
+# META FACEBOOK 24/7 COMMENT WEBHOOK (WHATSAPP HANDLED BY engine.whatsapp_webhook)
 # ============================================================================
 
-from engine.whatsapp_cloud_api import WhatsAppCloudAPIService, WHATSAPP_VERIFY_TOKEN
-wa_service = WhatsAppCloudAPIService()
 
-
-@router.get("/whatsapp/webhook")
-async def verify_whatsapp_webhook(request: Request):
-    """Meta WhatsApp webhook verification handshake."""
-    params = request.query_params
-    mode = params.get("hub.mode")
-    token = params.get("hub.verify_token")
-    challenge = params.get("hub.challenge")
-
-    if mode == "subscribe" and token == WHATSAPP_VERIFY_TOKEN:
-        return PlainTextResponse(content=challenge or "", status_code=200)
-    raise HTTPException(status_code=403, detail="Verification token mismatch")
-
-
-@router.post("/whatsapp/webhook")
-async def receive_whatsapp_webhook(request: Request):
-    """Processes inbound WhatsApp messages with the 24/7 concierge AI ('Until I Jump In')."""
-    try:
-        body = await request.json()
-        entry = body.get("entry", [{}])[0]
-        changes = entry.get("changes", [{}])[0]
-        value = changes.get("value", {})
-        messages = value.get("messages", [])
-
-        if messages:
-            msg = messages[0]
-            from_phone = msg.get("from", "")
-            text = msg.get("text", {}).get("body", "")
-            reply_text = wa_service.generate_whatsapp_ai_reply(from_phone, text)
-            if reply_text:
-                wa_service.send_text_message(from_phone, reply_text)
-
-        return {"status": "received", "bot": "algorise_24x7_whatsapp_ai"}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+def _fb_verify_token() -> str:
+    return (
+        os.getenv("FB_VERIFY_TOKEN")
+        or os.getenv("META_VERIFY_TOKEN")
+        or os.getenv("WHATSAPP_VERIFY_TOKEN")
+        or ""
+    )
 
 
 @router.get("/facebook/webhook")
 async def verify_facebook_webhook(request: Request):
     """Meta Facebook Page & Group Comment webhook verification handshake."""
-    params = request.query_params
-    mode = params.get("hub.mode")
-    token = params.get("hub.verify_token")
-    challenge = params.get("hub.challenge")
+    return verify_meta_hub_challenge(request, _fb_verify_token())
 
-    if mode == "subscribe" and token == WHATSAPP_VERIFY_TOKEN:
-        return PlainTextResponse(content=challenge or "", status_code=200)
-    raise HTTPException(status_code=403, detail="Facebook verification token mismatch")
 
 @router.post("/facebook/webhook")
 async def receive_facebook_webhook(request: Request):
     """Processes real-time Facebook Page & Group comments 24/7 and guides buyers to the merchant's WhatsApp."""
+    raw_body = await request.body()
+    enforce_meta_webhook_signature(raw_body, request.headers.get("X-Hub-Signature-256"))
+
     try:
-        body = await request.json()
+        body = json.loads(raw_body.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return PlainTextResponse("bad request", status_code=400)
+
+    try:
         replied = []
-        for entry in body.get("entry", []):
+        for entry in body.get("entry", []) or []:
             # The page id comes from the webhook payload. It is not
             # assumed, because a comment on one page must not be
             # attributed to another.
             page_id = str(entry.get("id", "") or "")
-            # The token is resolved from the client record for that
-            # page, not from an environment variable, so a webhook for
-            # a second client uses that client's own credential.
-            token = await _page_access_token(page_id)
-            for change in entry.get("changes", []):
-                val = change.get("value", {})
+            # The token and merchant context are resolved from the client
+            # record for that page, so every tenant uses its own identity.
+            client, token = await _resolve_client_and_token(page_id)
+            merchant = load_merchant_context(client) if client is not None else MerchantContext(sector="default")
+            for change in entry.get("changes", []) or []:
+                val = change.get("value", {}) or {}
                 if change.get("field") == "feed" and val.get("item") == "comment" and val.get("verb") == "add":
                     comment_id = val.get("comment_id", "")
                     comment_text = val.get("message", "")
                     sender = val.get("from", {}) or {}
                     buyer_name = sender.get("name", "Valued Shopper")
                     buyer_id = str(sender.get("id", ""))
-                    res = fb_engine.process_single_comment_event(
+                    res = await asyncio.to_thread(
+                        fb_engine.process_single_comment_event,
                         page_id=page_id,
                         comment_id=comment_id,
                         comment_text=comment_text,
                         buyer_name=buyer_name,
                         buyer_id=buyer_id,
                         access_token=token,
-                        sector="textile",
+                        sector=merchant.sector,
+                        merchant=merchant,
                     )
                     replied.append(res)
+                    if (
+                        not res.get("skipped")
+                        and client is not None
+                        and res.get("status") in ("hot", "warm")
+                    ):
+                        await _persist_webhook_lead(
+                            client_id=client.id,
+                            comment_id=comment_id,
+                            buyer_name=buyer_name,
+                            buyer_id=buyer_id,
+                            comment_text=comment_text,
+                            result=res,
+                            merchant=merchant,
+                        )
         return {"status": "processed", "events": len(replied), "results": replied}
+    except HTTPException:
+        raise
     except Exception as e:
+        logger.exception("facebook webhook processing error")
         return {"status": "error", "message": str(e)}
+
+
+async def _persist_webhook_lead(
+    client_id: str,
+    comment_id: str,
+    buyer_name: str,
+    buyer_id: str,
+    comment_text: str,
+    result: Dict[str, Any],
+    merchant: MerchantContext,
+) -> None:
+    """Persist a webhook-captured comment lead idempotently per client."""
+    try:
+        async with db_manager.session() as session:
+            if comment_id:
+                existing = (
+                    await session.execute(
+                        select(Lead).where(
+                            Lead.client_id == client_id,
+                            Lead.fb_comment_id == comment_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing is not None:
+                    return
+            phone_val = result.get("extracted_phone") or (
+                f"Guided to WhatsApp {merchant.whatsapp_display}"
+            )
+            session.add(
+                Lead(
+                    client_id=client_id,
+                    name=buyer_name,
+                    phone=phone_val,
+                    fb_user_id=buyer_id or None,
+                    fb_comment_id=comment_id or None,
+                    source="facebook_comment",
+                    status=result.get("status", "warm"),
+                    qualification_score=float(result.get("score", 50.0)),
+                    intent_summary=result.get("intent", ""),
+                    original_message=comment_text[:2000] if comment_text else None,
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to persist Facebook webhook lead: %s", exc)
+
+
+async def _resolve_client_and_token(page_id: str) -> Tuple[Optional[Client], str]:
+    """Resolve the owning Client and decrypted Meta token for a Facebook Page ID."""
+    if page_id:
+        async with db_manager.session() as session:
+            client = await _resolve_client_for_page(session, page_id)
+            if client is not None:
+                return client, _safe_decrypt(client.fb_access_token)
+    return None, os.getenv("FB_PAGE_ACCESS_TOKEN", "")
 
 
 async def _page_access_token(page_id: str) -> str:
@@ -840,15 +906,8 @@ async def _page_access_token(page_id: str) -> str:
     The token is stored encrypted on the client record. The environment
     variable is only a fallback for a single-page deployment.
     """
-    if page_id:
-        async with db_manager.session() as session:
-            result = await session.execute(
-                select(Client).where(Client.fb_page_id == page_id)
-            )
-            client = result.scalars().first()
-            if client is not None:
-                return _safe_decrypt(client.fb_access_token)
-    return os.getenv("FB_PAGE_ACCESS_TOKEN", "")
+    _, token = await _resolve_client_and_token(page_id)
+    return token
 
 
 # ============================================================================
@@ -890,15 +949,17 @@ async def seed_demo_pro_endpoint():
 
 
 @router.get("/client/{client_id}/meta-pages")
-async def get_client_meta_pages(client_id: str, pin: Optional[str] = "2026"):
+async def get_client_meta_pages(
+    client_id: str,
+    pin: Optional[str] = None,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Returns the up to 3 connected & auto-updated Meta Pages for a SURAT PRO TIER client."""
     await _ensure_seeded_client(client_id)
 
+    provided_pin = pin or x_client_pin
     async with db_manager.session() as session:
-        result = await session.execute(select(Client).where(Client.id == client_id))
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
+        client = await _authorized_client(session, client_id, provided_pin)
 
         settings_dict = dict(client.settings or {})
         saved_pages = settings_dict.get("connected_meta_pages")
@@ -919,27 +980,28 @@ async def get_client_meta_pages(client_id: str, pin: Optional[str] = "2026"):
 
 
 @router.get("/client/{client_id}/groups-and-reel")
-async def get_client_100_groups_and_viral_reel(client_id: str):
+async def get_client_100_groups_and_viral_reel(
+    client_id: str,
+    pin: Optional[str] = None,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Returns the joined Facebook marketing groups, the Viral Product Sales Reel, and the 24/7 customer reply handoff.
 
     The connected pages and the reply handoff come from the client
     record. Returning a fixed set of pages meant a second client was
     shown another merchant's pages.
     """
+    await _ensure_seeded_client(client_id)
     groups_data = load_100_facebook_groups()
 
     saved_pages = []
     merchant = None
-    try:
-        async with db_manager.session() as session:
-            result = await session.execute(select(Client).where(Client.id == client_id))
-            client = result.scalar_one_or_none()
-            if client is not None:
-                settings_dict = client.settings if isinstance(client.settings, dict) else {}
-                saved_pages = settings_dict.get("connected_meta_pages") or []
-                merchant = load_merchant_context(client)
-    except Exception:
-        saved_pages = []
+    provided_pin = pin or x_client_pin
+    async with db_manager.session() as session:
+        client = await _authorized_client(session, client_id, provided_pin)
+        settings_dict = client.settings if isinstance(client.settings, dict) else {}
+        saved_pages = settings_dict.get("connected_meta_pages") or []
+        merchant = load_merchant_context(client)
 
     contact = merchant.contact_line() if merchant else "📲 Order on WhatsApp: our WhatsApp"
     website = merchant.domain if merchant and merchant.domain else ""
@@ -966,20 +1028,19 @@ async def get_client_100_groups_and_viral_reel(client_id: str):
 
 
 @router.post("/client/{client_id}/meta-pages")
-async def update_client_meta_pages(client_id: str, payload: MultiPageUpdateRequest):
+async def update_client_meta_pages(
+    client_id: str,
+    payload: MultiPageUpdateRequest,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Saves up to 3 Connected Meta Pages for a SURAT PRO TIER client."""
-    await _ensure_seeded_client("client_demo_merchant")
+    await _ensure_seeded_client(client_id)
 
     if len(payload.pages) > 3:
         raise HTTPException(status_code=400, detail="SURAT PRO TIER supports up to 3 Connected Meta Pages.")
 
     async with db_manager.session() as session:
-        result = await session.execute(select(Client).where(Client.id == client_id))
-        client = result.scalar_one_or_none()
-        if not client:
-            raise HTTPException(status_code=404, detail="Client not found")
-
-        verify_client_pin(client.pin_hash, payload.pin)
+        client = await _authorized_client(session, client_id, payload.pin or x_client_pin)
 
         normalized_pages = []
         for p in payload.pages:
@@ -1118,8 +1179,16 @@ async def list_client_hero_bots(client_id: str):
 
 
 @router.post("/client/{client_id}/hero-bots/execute")
-async def execute_client_hero_bot(client_id: str, payload: ClientHeroBotExecuteRequest):
+async def execute_client_hero_bot(
+    client_id: str,
+    payload: ClientHeroBotExecuteRequest,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Executes any of the 100 Hero Bots for a SURAT PRO TIER client."""
+    await _ensure_seeded_client(client_id)
+    async with db_manager.session() as session:
+        await _authorized_client(session, client_id, payload.pin or x_client_pin)
+
     bot_key = payload.bot_name.lower().strip()
     BOT_ALIASES = {
         "textile-01": "stylist_3d",
@@ -1164,8 +1233,16 @@ async def execute_client_hero_bot(client_id: str, payload: ClientHeroBotExecuteR
 
 
 @router.post("/client/{client_id}/priority-onboarding")
-async def request_priority_onboarding_call(client_id: str, payload: PriorityOnboardingRequest):
+async def request_priority_onboarding_call(
+    client_id: str,
+    payload: PriorityOnboardingRequest,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+):
     """Dispatches a live Priority Onboarding & Setup Call alert to @Aassqqee_bot."""
+    await _ensure_seeded_client(client_id)
+    async with db_manager.session() as session:
+        await _authorized_client(session, client_id, payload.pin or x_client_pin)
+
     alert_html = (
         f"🚨 <b>PRIORITY ONBOARDING &amp; SETUP CALL REQUESTED</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"

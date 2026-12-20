@@ -165,9 +165,120 @@ class FacebookAgentEngine:
         self.api_version = api_version
         self.base_url = f"https://graph.facebook.com/{self.api_version}"
         self.replied_comment_ids = BoundedDeduplicationCache(maxsize=5000, ttl_seconds=604800.0)
+        self._processed_table_url: Optional[str] = None
 
-    def match_catalog_product(self, text: str) -> Dict[str, str]:
+    def _ensure_processed_table(self, session) -> None:
+        from engine.database import _database_url
+        from engine.models_sqlalchemy import ProcessedComment
+
+        cur_url = _database_url()
+        if self._processed_table_url != cur_url:
+            ProcessedComment.__table__.create(bind=session.get_bind(), checkfirst=True)
+            self._processed_table_url = cur_url
+
+    def _is_comment_processed(self, comment_id: str) -> bool:
+        if not comment_id:
+            return False
+        if comment_id in self.replied_comment_ids:
+            return True
+        try:
+            from engine.database import sync_session
+            from engine.models_sqlalchemy import ProcessedComment
+
+            session = sync_session()
+            try:
+                self._ensure_processed_table(session)
+                found = (
+                    session.query(ProcessedComment)
+                    .filter(ProcessedComment.comment_id == comment_id)
+                    .first()
+                )
+                if found is not None:
+                    self.replied_comment_ids.add(comment_id)
+                    return True
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("persistent comment dedupe read failed", error=str(exc))
+        return False
+
+    def _mark_comment_processed(
+        self,
+        comment_id: str,
+        page_id: str = "",
+        client_id: str = "",
+        reply_id: Optional[str] = None,
+        dm_id: Optional[str] = None,
+        hidden: bool = False,
+        hide_reason: str = "",
+    ) -> None:
+        if not comment_id:
+            return
+        self.replied_comment_ids.add(comment_id)
+        try:
+            from engine.database import sync_session
+            from engine.models_sqlalchemy import ProcessedComment
+
+            session = sync_session()
+            try:
+                self._ensure_processed_table(session)
+                existing = (
+                    session.query(ProcessedComment)
+                    .filter(ProcessedComment.comment_id == comment_id)
+                    .first()
+                )
+                if existing is None:
+                    session.add(
+                        ProcessedComment(
+                            comment_id=comment_id,
+                            page_id=page_id or None,
+                            client_id=client_id or None,
+                            reply_id=reply_id,
+                            dm_id=dm_id,
+                            hidden=hidden,
+                            hide_reason=hide_reason or None,
+                        )
+                    )
+                else:
+                    existing.reply_id = reply_id or existing.reply_id
+                    existing.dm_id = dm_id or existing.dm_id
+                    existing.hidden = existing.hidden or hidden
+                    existing.hide_reason = hide_reason or existing.hide_reason
+                session.commit()
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("persistent comment dedupe write failed", error=str(exc))
+
+    def match_catalog_product(
+        self,
+        text: str,
+        merchant: Optional[MerchantContext] = None,
+    ) -> Dict[str, str]:
         lower = (text or "").lower()
+        if merchant and merchant.catalog_items:
+            for item in merchant.catalog_items:
+                item_name = str(item.get("item") or item.get("name") or item.get("service") or "").strip()
+                keys = item.get("keys") or [tok for tok in re.findall(r"[a-z0-9]{3,}", item_name.lower())]
+                if any(str(k).lower() in lower for k in keys if k):
+                    return {
+                        "name": item_name or f"{merchant.business_name} Offering",
+                        "price": str(item.get("ex_factory_rate") or item.get("price") or "Quote on WhatsApp"),
+                        "sizes": str(item.get("moq") or item.get("sizes") or item.get("eta") or "Available"),
+                    }
+            return {
+                "name": f"{merchant.business_name} Catalog ({len(merchant.catalog_items)} verified items)",
+                "price": merchant.catalogue_range or "Contact on WhatsApp",
+                "sizes": "Standard & Custom",
+            }
+
+        if merchant and merchant.sector and merchant.sector.lower() not in ("textile", "default"):
+            return {
+                "name": f"{merchant.business_name} Solutions & Services",
+                "price": merchant.catalogue_range or "Quote on WhatsApp",
+                "sizes": "Standard / Custom",
+            }
+
         for item in DEMO_TEXTILE_CATALOG:
             if any(k in lower for k in item["keys"]):
                 return item
@@ -249,7 +360,7 @@ class FacebookAgentEngine:
                 contact=ctx.contact_line(),
             )
 
-        matched = self.match_catalog_product(text)
+        matched = self.match_catalog_product(text, merchant=ctx)
         has_gujarati = bool(re.search(r"[\u0a80-\u0aff]", text or ""))
         has_hindi = bool(re.search(r"[\u0900-\u097f]", text or ""))
 
@@ -277,6 +388,7 @@ class FacebookAgentEngine:
         buyer_name: str = "Valued Shopper",
         comment_id: str = "",
         merchant: Optional[MerchantContext] = None,
+        page_id: str = "",
     ) -> str:
         """Build the private DM sent to a commenter.
 
@@ -286,14 +398,27 @@ class FacebookAgentEngine:
         message gains a reference line.
         """
         ctx = merchant or MerchantContext()
-        matched = self.match_catalog_product(text)
+        matched = self.match_catalog_product(text, merchant=ctx)
+        is_non_textile = bool(ctx.sector and ctx.sector.lower() not in ("textile", "default"))
         prefill = (
-            f"Hi {ctx.business_name}! I saw your post on Facebook and want to "
-            f"order {matched['name']} ({matched['price']})."
+            f"Hi {ctx.business_name}! I saw your post on Facebook and want details on "
+            f"{matched['name']} ({matched['price']})."
+            if is_non_textile
+            else (
+                f"Hi {ctx.business_name}! I saw your post on Facebook and want to "
+                f"order {matched['name']} ({matched['price']})."
+            )
         )
         if comment_id:
             try:
-                prefill = embed_code(prefill, register_comment(comment_id))
+                prefill = embed_code(
+                    prefill,
+                    register_comment(
+                        comment_id,
+                        page_id=page_id,
+                        client_id=ctx.client_id or None,
+                    ),
+                )
             except Exception:  # noqa: BLE001
                 # Never fail a customer reply over attribution.
                 pass
@@ -301,15 +426,26 @@ class FacebookAgentEngine:
         wa_link = ctx.whatsapp_link
         if wa_link:
             contact_block = (
-                f"\U0001f4f2 *Click to Order on Official WhatsApp ({ctx.whatsapp_display}):*\n"
-                f"{wa_link}?text={wa_text}\n\n"
-            )
+                f"\U0001f4f2 *Click to Connect on Official WhatsApp ({ctx.whatsapp_display}):*\n"
+                if is_non_textile
+                else f"\U0001f4f2 *Click to Order on Official WhatsApp ({ctx.whatsapp_display}):*\n"
+            ) + f"{wa_link}?text={wa_text}\n\n"
         else:
             contact_block = (
-                f"\U0001f4f2 *Order on WhatsApp ({ctx.whatsapp_display}):*\n"
-                f"Please reply here and we will share the order link.\n\n"
+                f"\U0001f4f2 *Connect on WhatsApp ({ctx.whatsapp_display}):*\n"
+                f"Please reply here and we will share the direct link.\n\n"
             )
         storefront = ctx.domain or "our online store"
+        if is_non_textile:
+            return (
+                f"Namaste {buyer_name}! \u0af7\n\n"
+                f"\u2728 *{ctx.business_name}*\n"
+                f"\u2022 Selected Inquiry: *{matched['name']}*\n"
+                f"\u2022 Pricing / Estimate: *{matched['price']}*\n"
+                f"\u2022 Scope / SLA: *{matched['sizes']}*\n\n"
+                f"{contact_block}"
+                f"\U0001f310 *Website:* {storefront}"
+            )
         return (
             f"Namaste {buyer_name}! \u0af7\n\n"
             f"\u2728 *{ctx.business_name} \u2014 Official Online Store*\n"
@@ -364,11 +500,28 @@ class FacebookAgentEngine:
         except Exception:
             return False
 
+    def hide_comment_if_risky(
+        self,
+        comment_id: str,
+        text: str,
+        access_token: str,
+    ) -> Tuple[bool, str]:
+        """Auto-Hide Shield: hides comment if buyer posted a phone number or competitor poaching link."""
+        has_phone = bool(
+            re.search(r'(?:\+?91[\s-]?)?[6789]\d{9}', text or "")
+            or self.extract_phone_digits(text)
+        )
+        poach_hits = self.detect_poaching_risk(text)
+        if not has_phone and not poach_hits:
+            return False, ""
+        reason = "phone_exposed" if has_phone else "poach_risk"
+        hidden = self.hide_comment_for_privacy(comment_id, access_token)
+        return hidden, (reason if hidden else "")
+
     def hide_comment_if_phone(self, comment_id: str, text: str, access_token: str) -> bool:
-        """Sub-0.05s Auto-Hide Shield: hides comment on Graph API if buyer posted a phone number."""
-        if not re.search(r'(?:\+?91[\s-]?)?[6789]\d{9}', text or ""):
-            return False
-        return self.hide_comment_for_privacy(comment_id, access_token)
+        """Sub-0.05s Auto-Hide Shield: hides comment on Graph API for exposed phones or poachers."""
+        hidden, _ = self.hide_comment_if_risky(comment_id, text, access_token)
+        return hidden
 
     def reply_to_comment(self, comment_id: str, message: str, access_token: str) -> Dict[str, Any]:
         try:
@@ -415,18 +568,22 @@ class FacebookAgentEngine:
         merchant: Optional[MerchantContext] = None,
     ) -> Dict[str, Any]:
         """Processes a single real-time webhook or polled comment (24/7 auto-reply + DM + shield)."""
-        if not comment_id or comment_id in self.replied_comment_ids:
+        if not comment_id or self._is_comment_processed(comment_id):
             return {"skipped": True, "reason": "already_replied"}
         if buyer_id and buyer_id == page_id:
             return {"skipped": True, "reason": "self_comment"}
 
         hidden = False
+        hide_reason = ""
         if access_token and access_token.startswith("EAA"):
-            hidden = self.hide_comment_if_phone(comment_id, comment_text, access_token)
+            hidden, hide_reason = self.hide_comment_if_risky(comment_id, comment_text, access_token)
 
+        extracted_phone = self.extract_phone_digits(comment_text)
+        poach_hits = self.detect_poaching_risk(comment_text)
         score, status, intent = self.classify_lead_intent(comment_text)
         if hidden:
-            intent = f"[Shield Hidden Phone] {intent}"
+            prefix = "[Shield Hidden Poacher]" if hide_reason == "poach_risk" else "[Shield Hidden Phone]"
+            intent = f"{prefix} {intent}"
 
         public_reply = self.select_auto_reply(
             comment_text, sector, buyer_name=buyer_name, merchant=merchant
@@ -435,7 +592,7 @@ class FacebookAgentEngine:
         # resolves back to this comment instead of merely being captured.
         private_dm = self.build_private_dm(
             comment_text, buyer_name=buyer_name, comment_id=comment_id,
-            merchant=merchant,
+            merchant=merchant, page_id=page_id,
         )
 
         reply_res = {}
@@ -444,15 +601,27 @@ class FacebookAgentEngine:
             reply_res = self.reply_to_comment(comment_id, public_reply, access_token)
             dm_res = self.send_private_reply(page_id, comment_id, private_dm, access_token)
             if reply_res.get("id"):
-                self.replied_comment_ids.add(comment_id)
+                self._mark_comment_processed(
+                    comment_id,
+                    page_id=page_id,
+                    client_id=merchant.client_id if merchant else "",
+                    reply_id=reply_res.get("id"),
+                    dm_id=dm_res.get("message_id"),
+                    hidden=hidden,
+                    hide_reason=hide_reason,
+                )
 
         return {
             "comment_id": comment_id,
             "buyer_name": buyer_name,
+            "buyer_id": buyer_id,
+            "extracted_phone": extracted_phone,
+            "poach_signals": poach_hits,
             "score": score,
             "status": status,
             "intent": intent,
             "shield_hidden": hidden,
+            "hide_reason": hide_reason,
             "public_reply": public_reply,
             "private_dm": private_dm,
             "graph_reply_id": reply_res.get("id"),
@@ -519,30 +688,44 @@ class FacebookAgentEngine:
 
             if user_id and user_id == page_id:
                 continue
-            if comm_id in self.replied_comment_ids:
+            if self._is_comment_processed(comm_id):
                 continue
 
-            # Sub-0.05s Auto-Hide Shield for phone numbers
-            hidden = self.hide_comment_if_phone(comm_id, text, access_token) if not force_simulation else True
+            # Sub-0.05s Auto-Hide Shield for exposed phones & competitor poachers
+            if not force_simulation:
+                hidden, hide_reason = self.hide_comment_if_risky(comm_id, text, access_token)
+            else:
+                hidden, hide_reason = True, "phone_exposed"
 
             score, status, intent = self.classify_lead_intent(text)
             if hidden:
-                intent = f"[Shield Hidden Phone] {intent}"
+                prefix = "[Shield Hidden Poacher]" if hide_reason == "poach_risk" else "[Shield Hidden Phone]"
+                intent = f"{prefix} {intent}"
 
             reply_msg = self.select_auto_reply(
                 text, sector, buyer_name=user_name, merchant=merchant
             )
             reply_res = self.reply_to_comment(comm_id, reply_msg, access_token) if not force_simulation else {"id": "sim_rep_01"}
-            if reply_res.get("id"):
-                replies_sent += 1
-                self.replied_comment_ids.add(comm_id)
 
             # The private DM carries the merchant's own order link.
             dm_msg = self.build_private_dm(
-                text, buyer_name=user_name, comment_id=comm_id, merchant=merchant
+                text, buyer_name=user_name, comment_id=comm_id, merchant=merchant, page_id=page_id
             )
+            dm_res = {}
             if not force_simulation:
-                self.send_private_reply(page_id, comm_id, dm_msg, access_token)
+                dm_res = self.send_private_reply(page_id, comm_id, dm_msg, access_token)
+
+            if reply_res.get("id"):
+                replies_sent += 1
+                self._mark_comment_processed(
+                    comm_id,
+                    page_id=page_id,
+                    client_id=client_id,
+                    reply_id=reply_res.get("id"),
+                    dm_id=dm_res.get("message_id"),
+                    hidden=hidden,
+                    hide_reason=hide_reason,
+                )
 
             phone_match = re.search(r'(?:\+?91[\s-]?)?[6789]\d{9}', text)
             # A comment without a phone number is guided to the

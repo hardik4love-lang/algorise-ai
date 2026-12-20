@@ -47,6 +47,7 @@ class DatabaseManager:
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
 
     def initialize(self, force_sqlite: bool = False) -> None:
+        global _sync_engine, _sync_engine_url
         settings = get_settings()
         db_url = _normalize_db_url(settings.database_url)
         if settings.environment == "production":
@@ -58,6 +59,19 @@ class DatabaseManager:
 
         if force_sqlite or "localhost:5432" in db_url or not db_url:
             db_url = "sqlite+aiosqlite:///./algorise_prod.db"
+
+        if self._engine is not None:
+            try:
+                self._engine.sync_engine.dispose()
+            except Exception:
+                pass
+        if _sync_engine is not None:
+            try:
+                _sync_engine.dispose()
+            except Exception:
+                pass
+            _sync_engine = None
+            _sync_engine_url = None
 
         if db_url.startswith("sqlite"):
             self._engine = create_async_engine(
@@ -138,6 +152,7 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 
 # --- sync engine for analytics and audit recording ---------------------------
 _sync_engine = None
+_sync_engine_url: str | None = None
 
 
 ASYNC_TO_SYNC_DRIVERS = {
@@ -167,15 +182,21 @@ def _database_url() -> str:
 
 
 def sync_engine():
-    global _sync_engine
-    if _sync_engine is None:
+    global _sync_engine, _sync_engine_url
+    url = _database_url()
+    if _sync_engine is None or _sync_engine_url != url:
         from sqlalchemy import create_engine
 
-        url = _database_url()
+        if _sync_engine is not None:
+            try:
+                _sync_engine.dispose()
+            except Exception:
+                pass
         connect_args = {"check_same_thread": False, "timeout": 15} if url.startswith("sqlite") else {}
         _sync_engine = create_engine(url, connect_args=connect_args)
         if url.startswith("sqlite"):
             event.listen(_sync_engine, "connect", _configure_sqlite_pragmas)
+        _sync_engine_url = url
     return _sync_engine
 
 

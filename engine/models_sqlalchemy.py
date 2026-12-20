@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB as PG_JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 JSONB = JSON().with_variant(PG_JSONB(), 'postgresql')
@@ -313,3 +313,40 @@ class FacebookAgentJob(Base):
 
     def to_dict(self) -> Dict[str, Any]:
         return {'id': self.id, 'client_id': self.client_id, 'job_type': self.job_type, 'status': self.status, 'comments_scanned': self.comments_scanned, 'replies_sent': self.replies_sent, 'leads_detected': self.leads_detected, 'log_summary': self.log_summary, 'run_at': self.run_at.isoformat() if self.run_at else None}
+
+
+class ProcessedComment(Base):
+    """Persistent deduplication log for Facebook/Instagram comment replies."""
+
+    __tablename__ = 'processed_comments'
+    comment_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    page_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    client_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    reply_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    dm_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    hide_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    processed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class WhatsAppTakeoverState(Base):
+    """Persistent per-tenant 'Until I Jump In' human takeover pause window."""
+
+    __tablename__ = 'whatsapp_takeover_states'
+    __table_args__ = (
+        UniqueConstraint('client_id', 'customer_phone', name='uq_wa_takeover_client_phone'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, default='', index=True)
+    customer_phone: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    paused_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
