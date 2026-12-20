@@ -264,10 +264,18 @@
         box-shadow: 0 25px 60px rgba(0,0,0,0.35); overflow: hidden; color: #0f172a;
       }
       #algoriseEmpHistoryModal .alg-tab-btn {
-        border: none; background: transparent; padding: 8px 14px; font-size: 12px;
+        border: none; background: transparent; padding: 8px 10px; font-size: 11px;
         font-weight: 700; color: #64748b; border-bottom: 2px solid transparent; cursor: pointer;
+        white-space: nowrap;
       }
       #algoriseEmpHistoryModal .alg-tab-btn.active { color: #0f766e; border-bottom-color: #0f766e; }
+      #algoriseEmpHistoryModal .alg-kpi-grid {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+        padding: 14px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+      }
+      @media (max-width: 640px) {
+        #algoriseEmpHistoryModal .alg-kpi-grid { grid-template-columns: repeat(2, 1fr); padding: 12px 14px; }
+      }
     `;
     document.head.appendChild(style);
 
@@ -298,7 +306,7 @@
     shell.innerHTML = `
       <div style="background:linear-gradient(135deg,#0f766e 0%,#134e4a 100%);color:#fff;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
         <div style="display:flex;gap:14px;align-items:center;">
-          <div style="width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);overflow:hidden;">
+          <div style="width:52px;height:52px;min-width:52px;flex-shrink:0;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);overflow:hidden;">
             ${emp.photoDataUrl ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Portrait">` : esc(initials)}
           </div>
           <div>
@@ -322,7 +330,7 @@
         <button type="button" id="algCloseCardBtn" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">Close &times;</button>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px 24px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+      <div class="alg-kpi-grid">
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
           <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Attendance / OT</div>
           <div style="font-size:16px;font-weight:800;color:#0f172a;">${payRec ? payRec.presentDays + '/' + payRec.workingDays + 'd' : (todayMuster ? todayMuster.status : 'Present')}</div>
@@ -345,7 +353,7 @@
         </div>
       </div>
 
-      <div style="display:flex;gap:6px;padding:0 24px;border-bottom:1px solid #e2e8f0;background:#fff;overflow-x:auto;">
+      <div style="display:flex;gap:4px;padding:0 16px;border-bottom:1px solid #e2e8f0;background:#fff;flex-wrap:wrap;">
         <button type="button" class="alg-tab-btn active" data-alg-tab="att">1. Attendance &amp; Punches (${punches.length})</button>
         <button type="button" class="alg-tab-btn" data-alg-tab="pay">2. Payroll &amp; Statutory</button>
         <button type="button" class="alg-tab-btn" data-alg-tab="adv">3. Advances &amp; Loans (${advList.length + loanList.length})</button>

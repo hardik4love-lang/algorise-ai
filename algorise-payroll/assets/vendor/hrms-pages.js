@@ -34,7 +34,7 @@ const AlgorisePages = (function() {
     if (!box) {
       box = document.createElement('div');
       box.id = 'algorisePageToast';
-      box.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:99999;padding:12px 18px;border-radius:10px;font-weight:600;font-size:13px;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,0.2);transition:opacity .2s;';
+      box.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;padding:10px 16px;border-radius:10px;font-weight:600;font-size:13px;color:#fff;max-width:92vw;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,0.22);transition:opacity .2s;';
       document.body.appendChild(box);
     }
     box.style.background = type === 'danger' ? '#dc2626' : type === 'warning' ? '#d97706' : '#0f766e';
@@ -2138,7 +2138,16 @@ const AlgorisePages = (function() {
       );
 
       root.innerHTML = `
-        <div style="max-width:740px;margin:0 auto;">
+        <style>
+          @media (max-width: 767px) {
+            body, .main-wrapper, .page-wrapper, .page-content { max-width: 100vw !important; overflow-x: hidden !important; }
+            .page-wrapper { margin-left: 0 !important; width: 100% !important; }
+            .page-content { padding: 70px 12px 92px 12px !important; }
+            #hm-ai-fab { display: none !important; }
+          }
+          .sup-phone-shell select.form-select { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        </style>
+        <div class="sup-phone-shell" style="max-width:740px;margin:0 auto;">
           <!-- Phone App Header -->
           <div class="card border-0 shadow-sm mb-3 text-white" style="border-radius:14px;background:linear-gradient(135deg,#0f766e 0%,#115e59 100%);">
             <div class="card-body p-3">
@@ -2236,43 +2245,43 @@ const AlgorisePages = (function() {
                       <label class="form-label small fw-bold mb-1">Employee ID (Full 12-Digit Aadhaar)</label>
                       <input id="supEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar ID">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">First Name *</label>
                       <input id="supFirstName" required class="form-control form-control-sm" placeholder="First">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Middle Name</label>
                       <input id="supMiddleName" class="form-control form-control-sm" placeholder="Middle / S/O">
                     </div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Last Name</label>
                       <input id="supLastName" class="form-control form-control-sm" placeholder="Surname">
                     </div>
-                    <div class="col-5">
+                    <div class="col-6 col-sm-5">
                       <label class="form-label small fw-bold mb-1">Date of Birth</label>
                       <input id="supDob" class="form-control form-control-sm" placeholder="01/01/1994">
                     </div>
-                    <div class="col-3">
+                    <div class="col-3 col-sm-3">
                       <label class="form-label small fw-bold mb-1">Age</label>
                       <input type="number" id="supAge" class="form-control form-control-sm" value="30">
                     </div>
-                    <div class="col-4">
+                    <div class="col-3 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Gender</label>
                       <select id="supGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select>
                     </div>
-                    <div class="col-6">
+                    <div class="col-12 col-sm-6">
                       <label class="form-label small fw-bold mb-1">Father / Guardian (S/O)</label>
                       <input id="supFather" class="form-control form-control-sm" placeholder="S/O Name">
                     </div>
-                    <div class="col-6">
+                    <div class="col-12 col-sm-6">
                       <label class="form-label small fw-bold mb-1">Department</label>
                       <select id="supDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                     </div>
-                    <div class="col-7">
+                    <div class="col-12 col-sm-7">
                       <label class="form-label small fw-bold mb-1">Address (From Aadhaar Back)</label>
                       <input id="supAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN">
                     </div>
-                    <div class="col-5">
+                    <div class="col-12 col-sm-5">
                       <label class="form-label small fw-bold mb-1">Shift</label>
                       <select id="supShift" class="form-select form-select-sm">
                         <option value="Day Shift A (08:30-19:00)">Day Shift A</option>
@@ -2300,8 +2309,8 @@ const AlgorisePages = (function() {
             <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
               <div class="card-body p-3">
                 <div class="row g-2">
-                  <div class="col-7"><input id="supAttSearch" class="form-control form-control-sm" placeholder="Search Name or 12-digit ID..." value="${esc(searchQ)}"></div>
-                  <div class="col-5"><select id="supAttDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+                  <div class="col-12 col-sm-7"><input id="supAttSearch" class="form-control form-control-sm" placeholder="Search Name or 12-digit ID..." value="${esc(searchQ)}"></div>
+                  <div class="col-12 col-sm-5"><select id="supAttDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
                 </div>
               </div>
             </div>
