@@ -108,7 +108,7 @@ const AlgoriseAadhaarOCR = (function() {
     };
   }
 
-  function makeContrastCanvas(img, crop, targetWidth, binarize) {
+  function makeContrastCanvas(img, crop, targetWidth, mode) {
     const sx = Math.round((crop.x || 0) * img.width);
     const sy = Math.round((crop.y || 0) * img.height);
     const sw = Math.max(10, Math.round((crop.w || 1) * img.width));
@@ -123,13 +123,18 @@ const AlgoriseAadhaarOCR = (function() {
     const ctx = can.getContext('2d');
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
 
-    // Pixel-level contrast stretch (+ optional binarization for crisp dark ink on glare photos)
+    if (mode === 'raw') return can;
+
+    // Pixel-level contrast stretch (and red-ink suppression for Aadhaar bottom line!)
     const imgData = ctx.getImageData(0, 0, cw, ch);
     const d = imgData.data;
     let sum = 0, minL = 255, maxL = 0;
     const lumArr = new Uint8Array(cw * ch);
     for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-      const l = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      // Suppress red channel lines below digits: use max(R, G*0.6 + B*0.4) for strips so red line turns near-white while black digits stay dark!
+      const l = mode === 'strip'
+        ? Math.min(255, Math.round(d[i] * 0.72 + d[i + 1] * 0.20 + d[i + 2] * 0.08))
+        : Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
       lumArr[p] = l;
       sum += l;
       if (l < minL) minL = l;
@@ -137,11 +142,11 @@ const AlgoriseAadhaarOCR = (function() {
     }
     const mean = sum / Math.max(1, lumArr.length);
     const span = Math.max(40, maxL - minL);
-    const thresh = Math.max(40, mean * 0.78);
+    const thresh = Math.max(40, mean * 0.72);
 
     for (let i = 0, p = 0; i < d.length; i += 4, p++) {
       const norm = Math.max(0, Math.min(255, Math.round(((lumArr[p] - minL) / span) * 255)));
-      const val = binarize ? (lumArr[p] < thresh ? 0 : 255) : norm;
+      const val = mode === 'binarize' ? (lumArr[p] < thresh ? 0 : 255) : norm;
       d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255;
     }
     ctx.putImageData(imgData, 0, 0);
@@ -189,15 +194,14 @@ const AlgoriseAadhaarOCR = (function() {
 
   function extractAadhaarNumber(text) {
     const cleanText = String(text || '');
-    // Match 4-4-4 numeric blocks with any spacing/dot/dash noise (excluding 1800 helpline or 16-digit VIDs)
-    const tripletRegex = /(?<!\d)([0-9OoIlBZS]{4}[\s.\-_:,]{1,4}[0-9OoIlBZS]{4}[\s.\-_:,]{1,4}[0-9OoIlBZS]{4})(?!\d)/g;
+    // Strictly horizontal separators only (never fuse across newlines!)
+    const tripletRegex = /(?<!\d)([0-9OoIlBZS]{4}[ \t.\-_:,]{1,4}[0-9OoIlBZS]{4}[ \t.\-_:,]{1,4}[0-9OoIlBZS]{4})(?!\d)/g;
     const candidates = [];
     let m;
     while ((m = tripletRegex.exec(cleanText)) !== null) {
       const d = normalizeDigitCandidate(m[1]);
       if (/^[2-9]\d{11}$/.test(d) && !d.startsWith('1800')) candidates.push(d);
     }
-    // Also check contiguous 12-digit runs
     const solidRegex = /(?<!\d)([2-9]\d{11})(?!\d)/g;
     while ((m = solidRegex.exec(cleanText)) !== null) {
       if (!m[1].startsWith('1800')) candidates.push(m[1]);
@@ -324,10 +328,11 @@ const AlgoriseAadhaarOCR = (function() {
 
     let qrParsed = null;
     if (fDec && fDec.img) {
-      const fFull = makeContrastCanvas(fDec.img, { x: 0, y: 0, w: 1, h: 1 }, 960, false);
-      const qrRaw = await tryDecodeQrFromCanvas(fFull);
+      const fQr = makeContrastCanvas(fDec.img, { x: 0.68, y: 0.28, w: 0.30, h: 0.56 }, 600, 'contrast');
+      const qrRaw = await tryDecodeQrFromCanvas(fQr);
       qrParsed = parseUidaiXmlQr(qrRaw);
 
+      const fFull = makeContrastCanvas(fDec.img, { x: 0, y: 0, w: 1, h: 1 }, 960, 'contrast');
       if (onProgress) onProgress('Loading OCR Engine...');
       const worker = await getWorker();
 
@@ -335,30 +340,31 @@ const AlgoriseAadhaarOCR = (function() {
       const rFront = await worker.recognize(fFull);
       out.frontText = (rFront && rFront.data && rFront.data.text) || '';
 
-      // Dedicated binarized bottom-strip pass for Aadhaar 12-digit number (whitelist 0-9 + space)
-      if (onProgress) onProgress('Reading 12-Digit Aadhaar ID...');
-      const fStrip = makeContrastCanvas(fDec.img, { x: 0.12, y: 0.60, w: 0.78, h: 0.28 }, 1100, true);
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789 ' });
-      const rStrip = await worker.recognize(fStrip);
-      out.digitsText += '\n' + ((rStrip && rStrip.data && rStrip.data.text) || '');
-      await worker.setParameters({ tessedit_char_whitelist: '' });
+      // Dedicated single-line strip pass excluding QR code on right & fading out red underline
+      if (!qrParsed || !qrParsed.aadhaarNumber) {
+        if (onProgress) onProgress('Reading 12-Digit Aadhaar ID...');
+        const fStrip = makeContrastCanvas(fDec.img, { x: 0.20, y: 0.65, w: 0.56, h: 0.19 }, 1100, 'strip');
+        await worker.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '7' });
+        const rStrip = await worker.recognize(fStrip);
+        out.digitsText += '\n' + ((rStrip && rStrip.data && rStrip.data.text) || '');
+        await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
+      }
     }
 
     if (bDec && bDec.img) {
       if (onProgress) onProgress('Scanning Aadhaar Back (Address & S/O)...');
       const worker = await getWorker();
-      // Right half of Back card holds English S/O + Address cleanly separated from left Hindi block
-      const bRight = makeContrastCanvas(bDec.img, { x: 0.45, y: 0.10, w: 0.55, h: 0.64 }, 960, false);
+      // Exact right column of Back card (x: 50%..98%, y: 14%..62%) avoids Hindi left column & bottom footer
+      const bRight = makeContrastCanvas(bDec.img, { x: 0.50, y: 0.14, w: 0.48, h: 0.48 }, 1100, 'contrast');
       const rBackAddr = await worker.recognize(bRight);
       out.backText = (rBackAddr && rBackAddr.data && rBackAddr.data.text) || '';
 
-      // If digits still not resolved via Front, scan Back bottom strip too
-      if (!extractAadhaarNumber(out.digitsText + '\n' + out.frontText)) {
-        const bStrip = makeContrastCanvas(bDec.img, { x: 0.18, y: 0.58, w: 0.70, h: 0.26 }, 1100, true);
-        await worker.setParameters({ tessedit_char_whitelist: '0123456789 ' });
+      if (!qrParsed && !extractAadhaarNumber(out.digitsText + '\n' + out.frontText)) {
+        const bStrip = makeContrastCanvas(bDec.img, { x: 0.22, y: 0.61, w: 0.62, h: 0.22 }, 1100, 'strip');
+        await worker.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '7' });
         const rBStrip = await worker.recognize(bStrip);
         out.digitsText += '\n' + ((rBStrip && rBStrip.data && rBStrip.data.text) || '');
-        await worker.setParameters({ tessedit_char_whitelist: '' });
+        await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
       }
     }
 
