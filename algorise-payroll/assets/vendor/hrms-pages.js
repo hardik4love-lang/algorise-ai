@@ -2044,12 +2044,15 @@ const AlgorisePages = (function() {
           filled.push(res.name);
         }
         if (res.firstName || res.name) {
+          const prevFirst = firstNameEl ? firstNameEl.value.trim().toUpperCase() : '';
+          const nextFirst = (res.firstName || '').trim().toUpperCase();
+          const personChanged = prevFirst && nextFirst && prevFirst !== nextFirst;
           state.firstName = res.firstName || '';
           state.middleName = res.middleName || '';
           state.lastName = res.lastName || '';
           if (firstNameEl && res.firstName) firstNameEl.value = res.firstName;
-          if (middleNameEl) middleNameEl.value = res.middleName || '';
-          if (lastNameEl) lastNameEl.value = res.lastName || '';
+          if (middleNameEl && (res.middleName || personChanged)) middleNameEl.value = res.middleName || '';
+          if (lastNameEl && (res.lastName || personChanged)) lastNameEl.value = res.lastName || '';
         }
         if (res.dob && dobEl) {
           dobEl.value = res.dob;
