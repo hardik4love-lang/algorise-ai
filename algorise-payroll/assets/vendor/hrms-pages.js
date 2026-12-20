@@ -463,43 +463,45 @@ const AlgorisePages = (function() {
               <h6 class="fw-bold mb-0">Final Manual Punching Entry (Machine / Clerical Work &amp; Hours of Duty)</h6>
               <span class="badge bg-primary bg-opacity-10 text-primary">Syncs to Daily Muster &amp; Payroll</span>
             </div>
-            <div class="row g-2 align-items-end">
-              <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Employee (Last 4 ID / Name)</label>
+            <div class="row g-3 align-items-start">
+              <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Employee (Search Last 4 ID or Name)</label>
                 ${empPickerHtml('inlineManEmpSel')}
               </div>
-              <div class="col-md-2">
+              <div class="col-md-3">
                 <label class="form-label small fw-semibold mb-1">Work Type</label>
                 <select id="inlineManWorkType" class="form-select form-select-sm">
                   <option value="Machine">Machine</option>
                   <option value="Clerical Work">Clerical Work</option>
                 </select>
               </div>
-              <div class="col-md-3">
+              <div class="col-md-4">
                 <label class="form-label small fw-semibold mb-1">Machine Working On / Clerical Work</label>
                 <select id="inlineManWorkItem" class="form-select form-select-sm">
                   ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                 </select>
               </div>
-              <div class="col-md-2">
+              <div class="col-md-5">
                 <label class="form-label small fw-semibold mb-1">Hours of Duty</label>
-                <div class="input-group input-group-sm">
-                  <input id="inlineManDutyHours" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
-                  <span class="input-group-text">hrs</span>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="input-group input-group-sm" style="width:130px;">
+                    <input id="inlineManDutyHours" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                    <span class="input-group-text">hrs</span>
+                  </div>
+                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="8">8h Duty</button>
+                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="10">10h Duty</button>
+                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="12">12h Duty</button>
                 </div>
               </div>
-              <div class="col-md-2">
+              <div class="col-md-3">
                 <label class="form-label small fw-semibold mb-1">Punch Type</label>
                 <select id="inlineManType" class="form-select form-select-sm">
                   <option value="CHECK_IN">CHECK_IN</option>
                   <option value="CHECK_OUT">CHECK_OUT</option>
                 </select>
               </div>
-              <div class="col-12 d-flex justify-content-end gap-2 mt-2">
-                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="8">8h Duty</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="10">10h Duty</button>
-                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="12">12h Duty</button>
-                <button type="button" id="btnSubmitInlineManualPunch" class="btn btn-sm btn-primary fw-semibold">Submit Manual Punch</button>
+              <div class="col-md-4 d-flex align-items-end justify-content-md-end pt-md-3">
+                <button type="button" id="btnSubmitInlineManualPunch" class="btn btn-sm btn-primary fw-semibold w-100 w-md-auto px-4">Submit Manual Punch</button>
               </div>
             </div>
           </div>
