@@ -153,6 +153,16 @@ const AlgoriseAadhaarOCR = (function() {
     return can;
   }
 
+  function extractPhotoFromFront(img) {
+    if (!img || typeof document === 'undefined') return '';
+    try {
+      const can = makeContrastCanvas(img, { x: 0.03, y: 0.20, w: 0.26, h: 0.56 }, 260, 'raw');
+      return can.toDataURL('image/jpeg', 0.86);
+    } catch (e) {
+      return '';
+    }
+  }
+
   function decodeImageFile(file) {
     return new Promise(function(resolve, reject) {
       if (!file) return reject(new Error('No file'));
@@ -353,7 +363,7 @@ const AlgoriseAadhaarOCR = (function() {
 
   async function scanFiles(opts) {
     const { frontFile, backFile, onProgress } = opts || {};
-    const out = { frontPreview: '', backPreview: '', frontText: '', backText: '', digitsText: '' };
+    const out = { frontPreview: '', backPreview: '', extractedPhotoDataUrl: '', frontText: '', backText: '', digitsText: '' };
 
     const [fDec, bDec] = await Promise.all([
       frontFile ? decodeImageFile(frontFile) : Promise.resolve(null),
@@ -365,6 +375,7 @@ const AlgoriseAadhaarOCR = (function() {
 
     let qrParsed = null;
     if (fDec && fDec.img) {
+      out.extractedPhotoDataUrl = extractPhotoFromFront(fDec.img);
       const fQr = makeContrastCanvas(fDec.img, { x: 0.68, y: 0.28, w: 0.30, h: 0.56 }, 600, 'contrast');
       const qrRaw = await tryDecodeQrFromCanvas(fQr);
       qrParsed = parseUidaiXmlQr(qrRaw);
@@ -422,7 +433,8 @@ const AlgoriseAadhaarOCR = (function() {
       fatherName: mergedFather,
       address: (qrParsed && qrParsed.address) || ocrParsed.address,
       frontPreview: out.frontPreview,
-      backPreview: out.backPreview
+      backPreview: out.backPreview,
+      extractedPhotoDataUrl: out.extractedPhotoDataUrl
     };
     return merged;
   }
@@ -432,6 +444,7 @@ const AlgoriseAadhaarOCR = (function() {
     splitIndianName,
     parseAadhaarOcrText,
     parseUidaiXmlQr,
+    extractPhotoFromFront,
     scanFiles
   };
 })();

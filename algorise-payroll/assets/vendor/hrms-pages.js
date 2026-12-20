@@ -1903,21 +1903,26 @@ const AlgorisePages = (function() {
     render();
   }
 
-  // Shared Aadhaar KYC Front + Back File Reader + Auto-OCR Scanner + Full 12-Digit Auto-ID Binder
+  // Shared Aadhaar KYC Front + Back File Reader + Auto-OCR Scanner + Photo + Full 12-Digit Auto-ID Binder
   function bindAadhaarUploader(cfg) {
     const {
-      root, fileId, backFileId, numId, codeId, nameId, dobId, ageId, genderId, fatherId, addressId, previewId, statusId, state
+      root, fileId, backFileId, numId, codeId, nameId, firstNameId, middleNameId, lastNameId,
+      dobId, ageId, genderId, fatherId, addressId, photoPreviewId, previewId, statusId, state
     } = cfg;
     const fileEl = root.querySelector('#' + fileId);
     const backEl = backFileId ? root.querySelector('#' + backFileId) : null;
     const numEl = root.querySelector('#' + numId);
     const codeEl = root.querySelector('#' + codeId);
     const nameEl = nameId ? root.querySelector('#' + nameId) : null;
+    const firstNameEl = firstNameId ? root.querySelector('#' + firstNameId) : null;
+    const middleNameEl = middleNameId ? root.querySelector('#' + middleNameId) : null;
+    const lastNameEl = lastNameId ? root.querySelector('#' + lastNameId) : null;
     const dobEl = dobId ? root.querySelector('#' + dobId) : null;
     const ageEl = ageId ? root.querySelector('#' + ageId) : null;
     const genderEl = genderId ? root.querySelector('#' + genderId) : null;
     const fatherEl = fatherId ? root.querySelector('#' + fatherId) : null;
     const addressEl = addressId ? root.querySelector('#' + addressId) : null;
+    const photoPreviewEl = photoPreviewId ? root.querySelector('#' + photoPreviewId) : null;
     const previewEl = root.querySelector('#' + previewId);
     const statusEl = statusId ? root.querySelector('#' + statusId) : null;
 
@@ -1956,7 +1961,28 @@ const AlgorisePages = (function() {
             <div class="small"><strong class="text-success d-block">Back Card</strong>${esc(state.backFileName)}</div>
           </div>`);
       }
+      if (state.extractedPhotoDataUrl) {
+        cards.push(`
+          <div class="d-flex align-items-center gap-2 p-2 rounded border bg-light">
+            <img src="${state.extractedPhotoDataUrl}" style="height:52px;width:44px;object-fit:cover;border-radius:4px;border:1px solid #0f766e;">
+            <div class="small">
+              <strong class="text-primary d-block">Extracted Photo</strong>
+              <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1 use-aadhaar-photo-btn" style="font-size:10px;">Use as Profile Photo</button>
+            </div>
+          </div>`);
+      }
       previewEl.innerHTML = cards.length ? `<div class="d-flex gap-2 flex-wrap">${cards.join('')}</div>` : '';
+      const useBtn = previewEl.querySelector('.use-aadhaar-photo-btn');
+      if (useBtn && state.extractedPhotoDataUrl) {
+        useBtn.onclick = () => {
+          state.photoDataUrl = state.extractedPhotoDataUrl;
+          state.manualCameraPhoto = false;
+          if (photoPreviewEl) {
+            photoPreviewEl.innerHTML = `<img src="${state.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+          }
+          toast('Applied portrait photo extracted from Aadhaar card.', 'success');
+        };
+      }
     }
 
     async function runOcrIfReady() {
@@ -1994,20 +2020,36 @@ const AlgorisePages = (function() {
 
         if (res.frontPreview) state.fileDataUrl = res.frontPreview;
         if (res.backPreview) state.backFileDataUrl = res.backPreview;
+        if (res.extractedPhotoDataUrl) {
+          state.extractedPhotoDataUrl = res.extractedPhotoDataUrl;
+          if (!state.manualCameraPhoto) {
+            state.photoDataUrl = res.extractedPhotoDataUrl;
+            if (photoPreviewEl) {
+              photoPreviewEl.innerHTML = `<img src="${state.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+            }
+          }
+        }
         renderThumbnails();
 
         const filled = [];
-        if (res.aadhaarNumber && (!numEl.value.trim() || res.verhoeffValid)) {
+        if (res.extractedPhotoDataUrl) filled.push('Photo');
+        if (res.aadhaarNumber) {
           numEl.value = res.aadhaarNumber;
           syncIdFromNumber();
           filled.push('ID: ' + res.aadhaarNumber);
         }
-        if (res.name && nameEl && !nameEl.value.trim()) {
-          nameEl.value = res.name;
+        if (res.name) {
           state.name = res.name;
+          if (nameEl) nameEl.value = res.name;
           filled.push(res.name);
-        } else if (nameEl && nameEl.value.trim()) {
-          filled.push(nameEl.value.trim());
+        }
+        if (res.firstName || res.name) {
+          state.firstName = res.firstName || '';
+          state.middleName = res.middleName || '';
+          state.lastName = res.lastName || '';
+          if (firstNameEl && res.firstName) firstNameEl.value = res.firstName;
+          if (middleNameEl) middleNameEl.value = res.middleName || '';
+          if (lastNameEl) lastNameEl.value = res.lastName || '';
         }
         if (res.dob && dobEl) {
           dobEl.value = res.dob;
@@ -2022,12 +2064,12 @@ const AlgorisePages = (function() {
           genderEl.value = res.gender;
           state.gender = res.gender;
         }
-        if (res.fatherName && fatherEl && !fatherEl.value.trim()) {
+        if (res.fatherName && fatherEl) {
           fatherEl.value = res.fatherName;
           state.fatherName = res.fatherName;
           filled.push(res.fatherName);
         }
-        if (res.address && addressEl && !addressEl.value.trim()) {
+        if (res.address && addressEl) {
           addressEl.value = res.address;
           state.address = res.address;
         }
@@ -2248,6 +2290,11 @@ const AlgorisePages = (function() {
       });
 
       root.querySelector('#btnSaveAadhaarEmp').onclick = () => {
+        const aoFullName = root.querySelector('#aoName').value.trim();
+        const aoFatherVal = root.querySelector('#aoFather').value || uploadState.fatherName || '';
+        const aoParts = (typeof AlgoriseAadhaarOCR !== 'undefined')
+          ? AlgoriseAadhaarOCR.splitIndianName(aoFullName, aoFatherVal)
+          : { firstName: aoFullName, middleName: '', lastName: '' };
         const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
           existingCode: uploadState.existingCode,
           aadhaarNumber: root.querySelector('#aoAadhaarNum').value,
@@ -2257,7 +2304,11 @@ const AlgorisePages = (function() {
           backFileName: uploadState.backFileName,
           backFileType: uploadState.backFileType,
           backFileDataUrl: uploadState.backFileDataUrl,
-          employee: root.querySelector('#aoName').value,
+          photoDataUrl: uploadState.photoDataUrl || uploadState.extractedPhotoDataUrl || '',
+          firstName: aoParts.firstName,
+          middleName: aoParts.middleName,
+          lastName: aoParts.lastName,
+          employee: aoFullName,
           dept: root.querySelector('#aoDept').value,
           designation: root.querySelector('#aoDesig').value,
           shift: root.querySelector('#aoShift').value,
@@ -2265,7 +2316,7 @@ const AlgorisePages = (function() {
           dob: root.querySelector('#aoDob').value || uploadState.dob || '',
           age: Number(root.querySelector('#aoAge').value || uploadState.age || 30),
           gender: root.querySelector('#aoGender').value || uploadState.gender || '',
-          fatherName: root.querySelector('#aoFather').value || uploadState.fatherName || '',
+          fatherName: aoFatherVal,
           address: root.querySelector('#aoAddress').value || uploadState.address || ''
         });
         if (res.error) {
@@ -2331,6 +2382,11 @@ const AlgorisePages = (function() {
 
     root.querySelector('#empCreateForm').onsubmit = function(e) {
       e.preventDefault();
+      const ecFullName = root.querySelector('#ecName').value.trim();
+      const ecFatherVal = root.querySelector('#ecFather').value || state.fatherName || '';
+      const ecParts = (typeof AlgoriseAadhaarOCR !== 'undefined')
+        ? AlgoriseAadhaarOCR.splitIndianName(ecFullName, ecFatherVal)
+        : { firstName: ecFullName, middleName: '', lastName: '' };
       const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
         aadhaarNumber: root.querySelector('#ecAadhaarNum').value,
         fileName: state.fileName,
@@ -2339,7 +2395,11 @@ const AlgorisePages = (function() {
         backFileName: state.backFileName,
         backFileType: state.backFileType,
         backFileDataUrl: state.backFileDataUrl,
-        employee: root.querySelector('#ecName').value,
+        photoDataUrl: state.photoDataUrl || state.extractedPhotoDataUrl || '',
+        firstName: ecParts.firstName,
+        middleName: ecParts.middleName,
+        lastName: ecParts.lastName,
+        employee: ecFullName,
         dept: root.querySelector('#ecDept').value,
         designation: root.querySelector('#ecDesig').value,
         shift: root.querySelector('#ecShift').value,
@@ -2347,7 +2407,7 @@ const AlgorisePages = (function() {
         age: Number(root.querySelector('#ecAge').value || 30),
         dob: root.querySelector('#ecDob').value || state.dob || '',
         gender: root.querySelector('#ecGender').value || state.gender || '',
-        fatherName: root.querySelector('#ecFather').value || state.fatherName || '',
+        fatherName: ecFatherVal,
         address: root.querySelector('#ecAddress').value || state.address || ''
       });
       if (res.error) {
@@ -2525,10 +2585,23 @@ const AlgorisePages = (function() {
             </button>
           </div>
 
-          <!-- TAB 1: FORM 1 (PHOTO -> AADHAAR OCR -> SAVE) -->
+          <!-- TAB 1: FORM 1 (LOAD EXISTING OR ONBOARD NEW: PHOTO + AADHAAR OCR -> SAVE) -->
           <div id="supPaneOnboard" style="display:${activeTab === 'onboard' ? 'block' : 'none'};">
             <div class="card border-0 shadow-sm mb-3" style="border-radius:14px;">
               <div class="card-body p-3">
+                <div class="p-2 rounded border mb-3 bg-light">
+                  <div class="small fw-bold mb-1">Load Existing Employee to Update Aadhaar &amp; Details (Optional)</div>
+                  <div class="row g-2 align-items-start">
+                    <div class="col-12 col-sm-8">
+                      ${empPickerHtml('supLoadEmpSel', 'Search Last 4 ID digits or Name...')}
+                    </div>
+                    <div class="col-12 col-sm-4 d-flex gap-2">
+                      <button type="button" id="btnSupLoadEmp" class="btn btn-sm btn-outline-primary fw-bold flex-grow-1">Load</button>
+                      <button type="button" id="btnSupResetEmp" class="btn btn-sm btn-outline-secondary">New</button>
+                    </div>
+                  </div>
+                  <div id="supEditBanner" class="mt-2"></div>
+                </div>
                 <form id="supPhoneOnboardForm" class="space-y-3">
                   <!-- CLICK 1: EMPLOYEE LIVE PHOTO -->
                   <div class="p-3 rounded border mb-3" style="background:#f8fafc;">
@@ -2708,6 +2781,7 @@ const AlgorisePages = (function() {
         if (!f) return;
         compressPhotoFile(f, url => {
           formState.photoDataUrl = url;
+          formState.manualCameraPhoto = true;
           photoPreviewBox.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
           toast('Employee portrait captured cleanly!', 'success');
         });
@@ -2735,36 +2809,87 @@ const AlgorisePages = (function() {
         c.height = Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 480) || 360;
         c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
         formState.photoDataUrl = c.toDataURL('image/jpeg', 0.8);
+        formState.manualCameraPhoto = true;
         photoPreviewBox.innerHTML = `<img src="${formState.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
         root.querySelector('#supCamBox').classList.add('d-none');
         stopCam();
         toast('Portrait snapped from camera!', 'success');
       };
 
-      // Bind Aadhaar Front + Back OCR + Split First/Middle/Last Names
+      // Bind Aadhaar Front + Back OCR + Photo Extraction + Auto-Update All Details
       bindAadhaarUploader({
         root,
         fileId: 'supAadhaarFrontIn',
         backFileId: 'supAadhaarBackIn',
         numId: 'supAadhaarNum',
         codeId: 'supEmpCode',
+        firstNameId: 'supFirstName',
+        middleNameId: 'supMiddleName',
+        lastNameId: 'supLastName',
         dobId: 'supDob',
         ageId: 'supAge',
         genderId: 'supGender',
         fatherId: 'supFather',
         addressId: 'supAddress',
+        photoPreviewId: 'supPhotoPreviewBox',
         previewId: 'supFilePreview',
         statusId: 'supOcrStatus',
-        state: formState,
-        onScanDone: res => {
-          const fn = root.querySelector('#supFirstName');
-          const mn = root.querySelector('#supMiddleName');
-          const ln = root.querySelector('#supLastName');
-          if (res.firstName && fn && !fn.value.trim()) fn.value = res.firstName;
-          if (res.middleName && mn && !mn.value.trim()) mn.value = res.middleName;
-          if (res.lastName && ln && !ln.value.trim()) ln.value = res.lastName;
-        }
+        state: formState
       });
+
+      function loadEmployeeIntoForm(emp) {
+        if (!emp) return;
+        formState.existingCode = emp.code;
+        formState.photoDataUrl = emp.photoDataUrl || '';
+        formState.manualCameraPhoto = false;
+        formState.fileName = emp.aadhaarFileName || '';
+        formState.fileType = emp.aadhaarFileType || '';
+        formState.fileDataUrl = emp.aadhaarDataUrl || '';
+        formState.backFileName = emp.aadhaarBackFileName || '';
+        formState.backFileType = emp.aadhaarBackFileType || '';
+        formState.backFileDataUrl = emp.aadhaarBackDataUrl || '';
+        activeTab = 'onboard';
+        render();
+        const split = (typeof AlgoriseAadhaarOCR !== 'undefined')
+          ? AlgoriseAadhaarOCR.splitIndianName(emp.employee, emp.fatherName)
+          : { firstName: emp.employee, middleName: '', lastName: '' };
+        root.querySelector('#supFirstName').value = emp.firstName || split.firstName || '';
+        root.querySelector('#supMiddleName').value = emp.middleName || split.middleName || '';
+        root.querySelector('#supLastName').value = emp.lastName || split.lastName || '';
+        root.querySelector('#supDob').value = emp.dob || '';
+        root.querySelector('#supAge').value = emp.age || 30;
+        root.querySelector('#supGender').value = emp.gender || '';
+        root.querySelector('#supFather').value = emp.fatherName || '';
+        root.querySelector('#supAddress').value = emp.address || '';
+        root.querySelector('#supDept').value = emp.dept || 'FOLDING';
+        if (/^\d{12}$/.test(emp.code || '')) {
+          root.querySelector('#supAadhaarNum').value = emp.code.replace(/(\d{4})(?=\d)/g, '$1 ');
+          root.querySelector('#supEmpCode').value = emp.code;
+        }
+        const eb = root.querySelector('#supEditBanner');
+        if (eb) {
+          eb.innerHTML = `<div class="badge bg-warning text-dark">Editing ${esc(emp.employee)} (${esc(emp.code)}) — upload Aadhaar to extract &amp; update all actual details</div>`;
+        }
+        toast(`Loaded ${emp.employee} (${emp.code}) — upload Aadhaar image to update all details.`, 'info');
+      }
+
+      const loadBtn = root.querySelector('#btnSupLoadEmp');
+      if (loadBtn) {
+        loadBtn.onclick = () => {
+          const code = root.querySelector('#supLoadEmpSel').value;
+          const emp = roster.find(x => x.code === code);
+          if (!emp) { toast('Search and select a valid employee first.', 'warning'); return; }
+          loadEmployeeIntoForm(emp);
+        };
+      }
+      const resetBtn = root.querySelector('#btnSupResetEmp');
+      if (resetBtn) {
+        resetBtn.onclick = () => {
+          Object.keys(formState).forEach(k => delete formState[k]);
+          formState.existingCode = '';
+          render();
+        };
+      }
 
       root.querySelector('#supPhoneOnboardForm').onsubmit = e => {
         e.preventDefault();
@@ -2843,24 +2968,7 @@ const AlgorisePages = (function() {
       root.querySelectorAll('.sup-edit-btn').forEach(b => {
         b.onclick = () => {
           const emp = roster.find(x => x.code === b.dataset.code);
-          if (!emp) return;
-          formState.existingCode = emp.code;
-          formState.photoDataUrl = emp.photoDataUrl || '';
-          activeTab = 'onboard';
-          render();
-          const split = (typeof AlgoriseAadhaarOCR !== 'undefined')
-            ? AlgoriseAadhaarOCR.splitIndianName(emp.employee, emp.fatherName)
-            : { firstName: emp.employee, middleName: '', lastName: '' };
-          root.querySelector('#supFirstName').value = emp.firstName || split.firstName || '';
-          root.querySelector('#supMiddleName').value = emp.middleName || split.middleName || '';
-          root.querySelector('#supLastName').value = emp.lastName || split.lastName || '';
-          root.querySelector('#supDob').value = emp.dob || '';
-          root.querySelector('#supAge').value = emp.age || 30;
-          root.querySelector('#supGender').value = emp.gender || '';
-          root.querySelector('#supFather').value = emp.fatherName || '';
-          root.querySelector('#supAddress').value = emp.address || '';
-          root.querySelector('#supDept').value = emp.dept || 'FOLDING';
-          toast(`Editing ${emp.employee} (${emp.code}) — upload photo & Aadhaar to update ID.`, 'info');
+          loadEmployeeIntoForm(emp);
         };
       });
     }
