@@ -16,7 +16,52 @@ const AlgoriseAttendance = (function() {
   const STORAGE_KEY_CREDITS = 'algorise_daily_credits_v1';
   const STORAGE_KEY_ROSTER = 'algorise_employee_roster_v1';
   const STORAGE_KEY_CANTEEN = 'algorise_canteen_logs_v1';
+  const STORAGE_KEY_ACCOUNTS = 'algorise_user_accounts_v1';
   const COOLDOWN_MS = 60 * 1000;
+
+  const MACHINE_LIST = [
+    'Jet Dyeing #1',
+    'Jet Dyeing #2',
+    'RBC Dyeing Line A',
+    'RBC Dyeing Line B',
+    'Drum Machine #1',
+    'Folding Line 1',
+    'Folding Line 2',
+    'Stenter Machine #1',
+    'Washing Range #1',
+    'RO Plant & Utility',
+    'Boiler Utility',
+    'Spotting Table #1'
+  ];
+
+  const CLERICAL_LIST = [
+    'Clerical Work — Office / Accounts',
+    'Clerical Work — HR / Muster Desk',
+    'Clerical Work — Store / Dispatch',
+    'Clerical Work — Quality Checker',
+    'Clerical Work — Floor Supervision'
+  ];
+
+  const DEFAULT_USER_ACCOUNTS = [
+    { id: 'USR-00', roleKey: 'developer', roleLevel: 0, roleLabel: 'Developer (Platform Root)', name: 'Hardik Patel (Lead Developer)', email: 'developer@algorise-ai.com', pass: 'Dev@2026', empCode: 'EMP-001', dept: 'PLATFORM', active: true },
+    { id: 'USR-01', roleKey: 'admin', roleLevel: 1, roleLabel: 'Client Admin', name: 'Anil Thakker', email: 'Anilraymanga@gmail.com', pass: 'Anil@1234', empCode: 'EMP-001', dept: 'ADMINISTRATION', active: true },
+    { id: 'USR-02', roleKey: 'manager', roleLevel: 2, roleLabel: 'Plant Manager', name: 'Rajesh Sharma (Plant Manager)', email: 'manager@algorise-ai.com', pass: 'Manager@123', empCode: 'EMP-002', dept: 'PRODUCTION', active: true },
+    { id: 'USR-03', roleKey: 'incharge', roleLevel: 3, roleLabel: 'Floor In-Charge', name: 'Aman Sanjay Pandey (In-Charge)', email: 'incharge@algorise-ai.com', pass: 'Incharge@123', empCode: 'EMP-005', dept: 'SPOTTING', active: true },
+    { id: 'USR-04', roleKey: 'supervisor', roleLevel: 4, roleLabel: 'Shift Supervisor', name: 'Diwakar Ray (Shift Supervisor)', email: 'supervisor@algorise-ai.com', pass: 'Supervisor@123', empCode: 'EMP-007', dept: 'FOLDING', active: true },
+    { id: 'USR-05', roleKey: 'employee', roleLevel: 5, roleLabel: 'Employee Self-Service', name: 'Dheeraj Kumar Singh (Employee)', email: 'employee@algorise-ai.com', pass: 'Employee@123', empCode: 'EMP-002', dept: 'RO PLANT', active: true },
+    { id: 'USR-06', roleKey: 'employee', roleLevel: 5, roleLabel: 'Employee Self-Service', name: 'Sunil Kumar', email: '857379190767', pass: 'Employee@123', empCode: '857379190767', dept: 'FOLDING', active: true },
+    { id: 'USR-07', roleKey: 'canteen', roleLevel: 6, roleLabel: 'Canteen Operator', name: 'Maheshbhai Counter #1 (Canteen)', email: 'canteen@algorise-ai.com', pass: 'Canteen@123', empCode: 'EMP-006', dept: 'CANTEEN', active: true }
+  ];
+
+  const ROLE_LEVEL_META = {
+    developer: { level: 0, label: 'Developer (Platform Root)', homePage: 'index.html' },
+    admin: { level: 1, label: 'Client Admin', homePage: 'index.html' },
+    manager: { level: 2, label: 'Plant Manager', homePage: 'index.html' },
+    incharge: { level: 3, label: 'Floor In-Charge', homePage: 'attendance.html' },
+    supervisor: { level: 4, label: 'Shift Supervisor', homePage: 'supervisor.html' },
+    employee: { level: 5, label: 'Employee Self-Service', homePage: 'attendance-logs.html' },
+    canteen: { level: 6, label: 'Canteen Operator', homePage: 'canteen.html' }
+  };
 
   const ROSTER = [
     { code: '857379190767', employee: 'SUNIL KUMAR', dept: 'FOLDING', designation: 'Machine Operator', shift: 'Day Shift A (08:30-19:00)', basic: 13500, age: 32, dob: '01/01/1994', gender: 'Male', fatherName: 'S/O: Sukdev Chaudhari', address: 'Gram Nagwan, Post Nagwan Pathara, Gaya, Bihar - 824210', uan: '101234560767', esicNo: '3710000767', machines: 2, aadhaarLast4: '0767', aadhaarMasked: 'XXXX-XXXX-0767', aadhaarVerified: true, aadhaarFileName: 'sunil_kumar_aadhaar_front.jpg', aadhaarBackFileName: 'sunil_kumar_aadhaar_back.jpg', aadhaarUploadedAt: '2026-12-20', aadhaarSha256: 'a857379190767c01' },
@@ -41,12 +86,12 @@ const AlgoriseAttendance = (function() {
   ];
 
   const DEFAULT_PUNCHES = [
-    { id: 'PUNCH-10982', employee: 'DHEERAJ KUMAR SINGH', code: 'EMP-002', dept: 'RO PLANT', time: 'Today 06:58 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.5), method: 'Face AI Cam Kiosk (Gate 1)', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '9f84c2b17a40d3e8', location: 'JMFU2 Plant Gate 1', confidence: '99.4%' },
-    { id: 'PUNCH-10981', employee: 'NURZAN KUMARI JMALUDIN', code: 'EMP-004', dept: 'MAINTENANCE', time: 'Today 07:02 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.4), method: 'Mobile Cam PWA', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '4b17e90c33a1f822', location: 'JMFU2 Tantithaiya', confidence: '98.8%' },
-    { id: 'PUNCH-10980', employee: 'DIWAKAR KUMAR MANTESH RAY', code: 'EMP-007', dept: 'FOLDING', time: 'Today 07:04 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.3), method: 'Face AI Cam Kiosk (Gate 1)', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '71d0a82f9c55b012', location: 'JMFU2 Plant Gate 1', confidence: '99.1%' },
-    { id: 'PUNCH-10979', employee: 'SUMAN KUMAR UMESH MEHTO', code: 'EMP-008', dept: 'FOLDING', time: 'Today 07:08 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.2), method: 'ZKTeco ADMS Terminal #1', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: 'c320f91a8b44e701', location: 'JMFU2 Plant Gate 1', confidence: '98.6%' },
-    { id: 'PUNCH-10978', employee: 'SONU KAUSHAL KISHOR', code: 'EMP-012', dept: 'FOLDING', time: 'Today 07:11 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.1), method: 'QR Gate Scanner', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: 'e812b54d1109c44a', location: 'Folding Hall North', confidence: '99.2%' },
-    { id: 'PUNCH-10977', employee: 'RAMESH PATEL', code: 'EMP-015', dept: 'GREY LOADING', time: 'Today 07:14 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.0), method: 'NFC Gate Reader #1', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '5a09d77e2234a819', location: 'Grey Loading Bay', confidence: '97.9%' }
+    { id: 'PUNCH-10982', employee: 'DHEERAJ KUMAR SINGH', code: 'EMP-002', dept: 'RO PLANT', workType: 'Machine', machineOrWork: 'RO Plant & Utility', dutyHours: 10, time: 'Today 06:58 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.5), method: 'Face AI Cam Kiosk (Gate 1)', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '9f84c2b17a40d3e8', location: 'JMFU2 Plant Gate 1', confidence: '99.4%' },
+    { id: 'PUNCH-10981', employee: 'NURZAN KUMARI JMALUDIN', code: 'EMP-004', dept: 'MAINTENANCE', workType: 'Machine', machineOrWork: 'Boiler Utility', dutyHours: 10, time: 'Today 07:02 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.4), method: 'Mobile Cam PWA', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '4b17e90c33a1f822', location: 'JMFU2 Tantithaiya', confidence: '98.8%' },
+    { id: 'PUNCH-10980', employee: 'DIWAKAR KUMAR MANTESH RAY', code: 'EMP-007', dept: 'FOLDING', workType: 'Clerical Work', machineOrWork: 'Clerical Work — Floor Supervision', dutyHours: 10, time: 'Today 07:04 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.3), method: 'Face AI Cam Kiosk (Gate 1)', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '71d0a82f9c55b012', location: 'JMFU2 Plant Gate 1', confidence: '99.1%' },
+    { id: 'PUNCH-10979', employee: 'SUMAN KUMAR UMESH MEHTO', code: 'EMP-008', dept: 'FOLDING', workType: 'Machine', machineOrWork: 'Folding Line 1', dutyHours: 8, time: 'Today 07:08 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.2), method: 'ZKTeco ADMS Terminal #1', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: 'c320f91a8b44e701', location: 'JMFU2 Plant Gate 1', confidence: '98.6%' },
+    { id: 'PUNCH-10978', employee: 'SONU KAUSHAL KISHOR', code: 'EMP-012', dept: 'FOLDING', workType: 'Machine', machineOrWork: 'Folding Line 2', dutyHours: 10, time: 'Today 07:11 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.1), method: 'QR Gate Scanner', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: 'e812b54d1109c44a', location: 'Folding Hall North', confidence: '99.2%' },
+    { id: 'PUNCH-10977', employee: 'RAMESH PATEL', code: 'EMP-015', dept: 'GREY LOADING', workType: 'Clerical Work', machineOrWork: 'Clerical Work — Store / Dispatch', dutyHours: 10, time: 'Today 07:14 AM', timestamp: Date.now() - (60 * 60 * 1000 * 2.0), method: 'NFC Gate Reader #1', type: 'CHECK_IN', status: 'VERIFIED', syncStatus: 'SYNCED', sha256: '5a09d77e2234a819', location: 'Grey Loading Bay', confidence: '97.9%' }
   ];
 
   const DEFAULT_DEVICES = [
@@ -288,15 +333,106 @@ const AlgoriseAttendance = (function() {
     return record;
   }
 
+  function getWorkOptions() {
+    return { machines: MACHINE_LIST.slice(), clerical: CLERICAL_LIST.slice() };
+  }
+
+  function inferWorkAssignment(emp) {
+    const dept = String((emp && emp.dept) || '').toUpperCase();
+    if (dept.includes('ADMIN') || dept.includes('CLER') || dept.includes('ACCOUNT') || dept.includes('GREY')) {
+      return { workType: 'Clerical Work', machineOrWork: dept.includes('ADMIN') ? 'Clerical Work — Office / Accounts' : 'Clerical Work — Store / Dispatch' };
+    }
+    if (dept.includes('JET')) return { workType: 'Machine', machineOrWork: 'Jet Dyeing #1' };
+    if (dept.includes('DYE')) return { workType: 'Machine', machineOrWork: 'RBC Dyeing Line A' };
+    if (dept.includes('DRUM')) return { workType: 'Machine', machineOrWork: 'Drum Machine #1' };
+    if (dept.includes('RO')) return { workType: 'Machine', machineOrWork: 'RO Plant & Utility' };
+    if (dept.includes('BOILER')) return { workType: 'Machine', machineOrWork: 'Boiler Utility' };
+    if (dept.includes('WASH')) return { workType: 'Machine', machineOrWork: 'Washing Range #1' };
+    if (dept.includes('SPOT')) return { workType: 'Machine', machineOrWork: 'Spotting Table #1' };
+    return { workType: 'Machine', machineOrWork: 'Folding Line 1' };
+  }
+
+  function getRoleAccounts() {
+    const saved = safeRead(STORAGE_KEY_ACCOUNTS, null);
+    if (saved && Array.isArray(saved) && saved.length) return saved;
+    safeWrite(STORAGE_KEY_ACCOUNTS, DEFAULT_USER_ACCOUNTS);
+    return DEFAULT_USER_ACCOUNTS.slice();
+  }
+
+  function canManageRole(actorLevel, targetLevel) {
+    const a = Number(actorLevel);
+    const t = Number(targetLevel);
+    if (a === 0) return true;
+    if (a === 1) return t >= 1;
+    return t > a && t <= 6;
+  }
+
+  function upsertRoleAccount(payload, actorLevel) {
+    const actorLvl = Number(actorLevel ?? 0);
+    const roleKey = payload.roleKey || 'supervisor';
+    const meta = ROLE_LEVEL_META[roleKey] || ROLE_LEVEL_META.employee;
+    if (!canManageRole(actorLvl, meta.level)) {
+      return { error: 'FORBIDDEN_TIER', message: `Your tier (L${actorLvl}) cannot create or assign L${meta.level} (${meta.label}).` };
+    }
+    const email = String(payload.email || payload.userId || '').trim();
+    const name = String(payload.name || '').trim();
+    if (!email || !name) {
+      return { error: 'MISSING_FIELDS', message: 'User ID/Email and Full Name are required.' };
+    }
+    const list = getRoleAccounts();
+    const idx = payload.id ? list.findIndex(u => u.id === payload.id) : list.findIndex(u => u.email.toLowerCase() === email.toLowerCase());
+    if (idx !== -1 && !canManageRole(actorLvl, list[idx].roleLevel)) {
+      return { error: 'FORBIDDEN_TARGET', message: `Cannot modify higher or equal privilege account (${list[idx].roleLabel}).` };
+    }
+
+    const rec = {
+      id: (idx !== -1 ? list[idx].id : 'USR-' + Math.floor(100 + Math.random() * 899)),
+      roleKey,
+      roleLevel: meta.level,
+      roleLabel: meta.label,
+      name,
+      email,
+      pass: payload.pass || (idx !== -1 ? list[idx].pass : 'Pass@123'),
+      empCode: payload.empCode || (idx !== -1 ? list[idx].empCode : 'EMP-002'),
+      dept: String(payload.dept || (idx !== -1 ? list[idx].dept : 'FOLDING')).toUpperCase(),
+      active: payload.active !== undefined ? payload.active : (idx !== -1 ? list[idx].active : true),
+      updatedAt: new Date().toISOString().slice(0, 10)
+    };
+    if (idx !== -1) list[idx] = rec;
+    else list.unshift(rec);
+    safeWrite(STORAGE_KEY_ACCOUNTS, list);
+    return rec;
+  }
+
+  function changeUserRole(accountId, newRoleKey, actorLevel) {
+    const list = getRoleAccounts();
+    const target = list.find(u => u.id === accountId);
+    if (!target) return { error: 'NOT_FOUND', message: 'User account not found.' };
+    return upsertRoleAccount(Object.assign({}, target, { roleKey: newRoleKey }), actorLevel);
+  }
+
+  function toggleUserAccountActive(accountId, actorLevel) {
+    const list = getRoleAccounts();
+    const target = list.find(u => u.id === accountId);
+    if (!target) return { error: 'NOT_FOUND', message: 'User account not found.' };
+    if (!canManageRole(Number(actorLevel ?? 0), target.roleLevel)) {
+      return { error: 'FORBIDDEN_TIER', message: 'Insufficient permission to change this account status.' };
+    }
+    target.active = !target.active;
+    safeWrite(STORAGE_KEY_ACCOUNTS, list);
+    return target;
+  }
+
   function buildDefaultMuster(dateStr) {
     const d = dateStr || todayIso();
     return getRoster().map((emp, idx) => {
       const isNight = emp.shift.includes('Night');
-      const isAbsent = idx === 10; // EMP-011 absent sample by default so ratios are realistic
+      const isAbsent = idx === 10;
       const inT = isAbsent ? '-' : (isNight ? '19:26' : (idx === 0 ? '09:24' : '08:22'));
       const outT = isAbsent ? '-' : (isNight ? '06:05' : (idx === 0 ? '18:35' : '19:12'));
-      const hrs = isAbsent ? 0 : (idx === 0 ? 9.1 : 10.5);
-      const ot = isAbsent ? 0 : Math.max(0, +(hrs - 8.0).toFixed(1));
+      const dutyHrs = isAbsent ? 0 : (idx === 0 ? 9 : 10);
+      const ot = isAbsent ? 0 : Math.max(0, +(dutyHrs - 8.0).toFixed(1));
+      const work = inferWorkAssignment(emp);
       return {
         id: 'MUST-' + d + '-' + emp.code,
         date: d,
@@ -305,9 +441,12 @@ const AlgoriseAttendance = (function() {
         dept: emp.dept,
         designation: emp.designation,
         shift: emp.shift,
+        workType: emp.workType || work.workType,
+        machineOrWork: emp.machineOrWork || work.machineOrWork,
+        dutyHours: dutyHrs,
         inTime: inT,
         outTime: outT,
-        workedHours: hrs,
+        workedHours: dutyHrs,
         otHours: ot,
         status: isAbsent ? 'Absent' : 'Present',
         source: isAbsent ? 'Auto Scheduler' : (idx % 3 === 0 ? 'ZKTeco ADMS' : idx % 3 === 1 ? 'QR / NFC Gate' : 'Manual / Biometric')
@@ -339,7 +478,13 @@ const AlgoriseAttendance = (function() {
     const idx = rows.findIndex(r => r.code === empCode);
     if (idx === -1) return null;
     const row = Object.assign({}, rows[idx], patch);
-    if (row.inTime && row.inTime !== '-' && row.outTime && row.outTime !== '-') {
+    if (patch.dutyHours !== undefined && patch.dutyHours !== '') {
+      const dh = Math.max(0, Math.min(24, Number(patch.dutyHours)));
+      row.dutyHours = dh;
+      row.workedHours = dh;
+      if (patch.otHours === undefined) row.otHours = Math.max(0, Math.round((dh - 8.0) * 10) / 10);
+      if (dh > 0 && dh <= 5 && patch.status === undefined) row.status = 'Half Day';
+    } else if (row.inTime && row.inTime !== '-' && row.outTime && row.outTime !== '-') {
       const p1 = row.inTime.split(':').map(Number);
       const p2 = row.outTime.split(':').map(Number);
       if (p1.length === 2 && p2.length === 2 && !Number.isNaN(p1[0]) && !Number.isNaN(p2[0])) {
@@ -347,6 +492,7 @@ const AlgoriseAttendance = (function() {
         if (mins < 0) mins += 24 * 60;
         const hrs = Math.round((mins / 60) * 10) / 10;
         row.workedHours = hrs;
+        row.dutyHours = hrs;
         if (patch.otHours === undefined) {
           row.otHours = Math.max(0, Math.round((hrs - 8.0) * 10) / 10);
         }
@@ -354,6 +500,7 @@ const AlgoriseAttendance = (function() {
     }
     if (row.status === 'Absent' || row.status === 'Week Off' || row.status === 'On Leave') {
       if (patch.workedHours === undefined) row.workedHours = 0;
+      if (patch.dutyHours === undefined) row.dutyHours = 0;
       if (patch.otHours === undefined) row.otHours = 0;
     }
     rows[idx] = row;
@@ -384,18 +531,26 @@ const AlgoriseAttendance = (function() {
     return { updated, rows };
   }
 
-  function syncMusterFromPunch(code, method, type) {
+  function syncMusterFromPunch(code, method, type, extra) {
     const d = todayIso();
     const now = new Date();
     const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     const muster = getDailyMuster(d);
     const existing = muster.find(r => r.code === code);
     if (!existing) return;
-    if (type === 'CHECK_OUT') {
-      markMuster(code, { outTime: hhmm, status: 'Present', source: method }, d);
-    } else {
-      markMuster(code, { inTime: hhmm, status: 'Present', source: method, workedHours: Math.max(8, existing.workedHours || 8) }, d);
+    const patch = { status: 'Present', source: method };
+    if (extra && extra.workType) patch.workType = extra.workType;
+    if (extra && extra.machineOrWork) patch.machineOrWork = extra.machineOrWork;
+    if (extra && extra.dutyHours !== undefined && Number(extra.dutyHours) > 0) {
+      patch.dutyHours = Number(extra.dutyHours);
     }
+    if (type === 'CHECK_OUT') {
+      patch.outTime = hhmm;
+    } else {
+      patch.inTime = hhmm;
+      if (patch.dutyHours === undefined) patch.workedHours = Math.max(8, existing.workedHours || 8);
+    }
+    markMuster(code, patch, d);
   }
 
   function getPunches() {
@@ -474,11 +629,16 @@ const AlgoriseAttendance = (function() {
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
     const digestSource = (punchData.photo || '') + '|' + code + '|' + now.toISOString();
 
+    const work = inferWorkAssignment(rosterEmp);
+    const dutyHours = punchData.dutyHours !== undefined ? Math.max(0, Number(punchData.dutyHours)) : 8;
     const newRecord = {
       id: 'PUNCH-' + Math.floor(10000 + Math.random() * 90000),
       employee: punchData.employee || (rosterEmp ? rosterEmp.employee : 'ANIL THAKKER'),
       code,
       dept: punchData.dept || (rosterEmp ? rosterEmp.dept : 'OPERATIONS'),
+      workType: punchData.workType || work.workType,
+      machineOrWork: punchData.machineOrWork || work.machineOrWork,
+      dutyHours,
       time: punchData.time || ('Today ' + timeStr),
       timestamp: Date.now(),
       method: punchData.method || 'Face AI Cam',
@@ -493,7 +653,7 @@ const AlgoriseAttendance = (function() {
 
     list.unshift(newRecord);
     safeWrite(STORAGE_KEY_PUNCHES, list);
-    syncMusterFromPunch(code, newRecord.method, newRecord.type);
+    syncMusterFromPunch(code, newRecord.method, newRecord.type, newRecord);
 
     if (!isOnline) {
       const q = getOfflineQueue();
@@ -605,8 +765,8 @@ const AlgoriseAttendance = (function() {
 
   function generateLogsCsv() {
     const list = getPunches();
-    const header = 'Punch ID,Emp Code,Employee Name,Department,Time,Method,Type,Status,Sync,Location,SHA256';
-    const lines = list.map(p => `"${p.id}","${p.code}","${p.employee}","${p.dept}","${p.time}","${p.method}","${p.type}","${p.status}","${p.syncStatus}","${p.location || ''}","${p.sha256 || ''}"`);
+    const header = 'Punch ID,Emp Code,Employee Name,Department,Work Type,Machine / Clerical Work,Duty Hours,Time,Method,Type,Status,Sync,Location,SHA256';
+    const lines = list.map(p => `"${p.id}","${p.code}","${p.employee}","${p.dept}","${p.workType || 'Machine'}","${p.machineOrWork || ''}","${p.dutyHours || 8}","${p.time}","${p.method}","${p.type}","${p.status}","${p.syncStatus}","${p.location || ''}","${p.sha256 || ''}"`);
     return [header, ...lines].join('\n');
   }
 
@@ -932,6 +1092,12 @@ const AlgoriseAttendance = (function() {
     saveRoster,
     parseAadhaarInput,
     upsertEmployeeWithAadhaar,
+    getWorkOptions,
+    getRoleAccounts,
+    canManageRole,
+    upsertRoleAccount,
+    changeUserRole,
+    toggleUserAccountActive,
     getPunches,
     getOfflineQueue,
     syncOfflineQueue,

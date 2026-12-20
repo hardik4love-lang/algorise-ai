@@ -107,30 +107,45 @@ const AlgorisePages = (function() {
     </div>`;
   }
 
-  // 1. attendance.html - Daily Muster & Interactive Shift Attendance Register
+  // 1. attendance.html - Daily Muster & Manual Punching (Machine / Clerical Work & Duty Hours)
   function mountAttendancePage(root) {
     let selectedDate = new Date().toISOString().slice(0, 10);
     let deptFilter = 'ALL';
     let searchQ = '';
+    const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
+      machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
+      clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
+    };
+
+    function workSelectHtml(selectedVal) {
+      const mOpts = workOpts.machines.map(m => `<option value="${esc(m)}" data-wt="Machine" ${selectedVal === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
+      const cOpts = workOpts.clerical.map(c => `<option value="${esc(c)}" data-wt="Clerical Work" ${selectedVal === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+      const allKnown = workOpts.machines.concat(workOpts.clerical);
+      const customOpt = selectedVal && !allKnown.includes(selectedVal)
+        ? `<option value="${esc(selectedVal)}" data-wt="${selectedVal.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine'}" selected>${esc(selectedVal)}</option>`
+        : '';
+      return `${customOpt}<optgroup label="Machines">${mOpts}</optgroup><optgroup label="Clerical Work">${cOpts}</optgroup>`;
+    }
 
     function render() {
       const rows = AlgoriseAttendance.getDailyMuster(selectedDate);
       const filtered = rows.filter(r =>
         (deptFilter === 'ALL' || r.dept === deptFilter) &&
-        (!searchQ || r.employee.toLowerCase().includes(searchQ) || r.code.toLowerCase().includes(searchQ) || r.dept.toLowerCase().includes(searchQ))
+        (!searchQ || r.employee.toLowerCase().includes(searchQ) || r.code.toLowerCase().includes(searchQ) || r.dept.toLowerCase().includes(searchQ) || (r.machineOrWork || '').toLowerCase().includes(searchQ))
       );
       const presentCnt = rows.filter(r => r.status === 'Present').length;
       const absentCnt = rows.filter(r => r.status === 'Absent').length;
       const halfCnt = rows.filter(r => r.status === 'Half Day').length;
+      const totalDutyHrs = rows.reduce((s, r) => s + Number(r.dutyHours !== undefined ? r.dutyHours : (r.workedHours || 0)), 0);
       const totalOt = rows.reduce((s, r) => s + Number(r.otHours || 0), 0);
 
       root.innerHTML = `
-        ${breadcrumbHtml('Daily Attendance Muster (Live Register)')}
+        ${breadcrumbHtml('Daily Attendance & Manual Punching (Machine / Clerical Work & Duty Hours)')}
         ${kpiRowHtml([
-          { label: 'Present Operators', value: `${presentCnt} / ${rows.length} (Unit: 481 / 493)`, color: '#15803d', sub: 'Synced with Gate & Shifts' },
-          { label: 'Half Day / Short Shift', value: halfCnt, color: '#d97706', sub: 'Below 8.0h Full Shift' },
+          { label: 'Present Operators', value: `${presentCnt} / ${rows.length} (Unit: 481 / 493)`, color: '#15803d', sub: 'Synced with Gate & Work Desk' },
+          { label: 'Half Day / Short Duty', value: halfCnt, color: '#d97706', sub: 'Below 8.0h Duty Hours' },
           { label: 'Absent / Unmarked', value: absentCnt, color: '#dc2626', sub: 'Flagged for Supervisor Review' },
-          { label: 'Total 2x OT Hours Today', value: totalOt.toFixed(1) + ' hrs', color: '#0f766e', sub: 'Factories Act Sec 59 Ready' }
+          { label: 'Total Duty / 2x OT', value: `${totalDutyHrs.toFixed(0)}h (${totalOt.toFixed(1)}h OT)`, color: '#0f766e', sub: 'Machine & Clerical Duty Logged' }
         ])}
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body">
@@ -139,16 +154,18 @@ const AlgorisePages = (function() {
                 <label class="form-label small fw-semibold mb-1">Muster Date</label>
                 <input type="date" id="attDateIn" class="form-control form-control-sm" value="${esc(selectedDate)}">
               </div>
-              <div class="col-md-3">
+              <div class="col-md-2">
                 <label class="form-label small fw-semibold mb-1">Department</label>
                 <select id="attDeptSel" class="form-select form-select-sm">${deptOptionsHtml(true)}</select>
               </div>
               <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Search Employee / Code</label>
-                <input type="text" id="attSearchIn" class="form-control form-control-sm" placeholder="Name or EMP-..." value="${esc(searchQ)}">
+                <label class="form-label small fw-semibold mb-1">Search Employee / Machine</label>
+                <input type="text" id="attSearchIn" class="form-control form-control-sm" placeholder="Name, Aadhaar ID, Machine..." value="${esc(searchQ)}">
               </div>
-              <div class="col-md-4 d-flex gap-2 flex-wrap justify-content-md-end">
-                <button type="button" id="btnBulkPresent" class="btn btn-sm btn-success">Bulk Mark Present</button>
+              <div class="col-md-5 d-flex gap-2 flex-wrap justify-content-md-end">
+                <button type="button" id="btnOpenAttManualPunch" class="btn btn-sm btn-primary">+ Manual Punching</button>
+                <a href="attendance-logs.html" class="btn btn-sm btn-outline-dark">Final Manual Punching Page &rarr;</a>
+                <button type="button" id="btnBulkPresent" class="btn btn-sm btn-success">Bulk Present</button>
                 <button type="button" id="btnExportMuster" class="btn btn-sm btn-outline-primary">Export CSV</button>
               </div>
             </div>
@@ -159,56 +176,164 @@ const AlgorisePages = (function() {
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
                 <tr>
-                  <th>Code</th><th>Employee Name</th><th>Department &amp; Shift</th>
-                  <th>Check-In</th><th>Check-Out</th><th>Worked / 2x OT</th>
+                  <th>Employee Code</th><th>Employee Name</th><th>Department</th><th>Machine Working On / Clerical Work</th>
+                  <th>Hours of Duty</th><th>Check-In</th><th>Check-Out</th><th>Duty / OT</th>
                   <th>Status</th><th>Source</th><th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                ${filtered.map(r => `
+                ${filtered.map(r => {
+                  const assignedWork = r.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(r).machineOrWork : 'Folding Line 1');
+                  const dHrs = Number(r.dutyHours !== undefined ? r.dutyHours : (r.workedHours || 0));
+                  return `
                   <tr data-code="${esc(r.code)}">
-                    <td class="fw-bold text-primary small">${esc(r.code)}</td>
+                    <td><span class="algorise-emp-code-pill" data-emp-code="${esc(r.code)}">${esc(r.code)}</span></td>
                     <td><div class="fw-semibold">${esc(r.employee)}</div><div class="text-muted small">${esc(r.designation)}</div></td>
-                    <td><div class="small fw-semibold">${esc(r.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(r.shift)}</div></td>
-                    <td><input type="time" class="form-control form-control-sm att-in" style="width:110px;" value="${r.inTime && r.inTime !== '-' ? esc(r.inTime) : ''}"></td>
-                    <td><input type="time" class="form-control form-control-sm att-out" style="width:110px;" value="${r.outTime && r.outTime !== '-' ? esc(r.outTime) : ''}"></td>
-                    <td class="small fw-semibold">${Number(r.workedHours || 0).toFixed(1)}h <span class="text-success">(+${Number(r.otHours || 0).toFixed(1)}h OT)</span></td>
+                    <td><div class="small fw-semibold">${esc(r.dept)}</div></td>
                     <td>
-                      <select class="form-select form-select-sm att-status" style="width:120px;">
+                      <select class="form-select form-select-sm att-work" style="min-width:195px;">
+                        ${workSelectHtml(assignedWork)}
+                      </select>
+                    </td>
+                    <td>
+                      <div class="input-group input-group-sm" style="width:105px;">
+                        <input type="number" step="0.5" min="0" max="24" class="form-control form-control-sm att-duty-hours" value="${dHrs}">
+                        <span class="input-group-text">h</span>
+                      </div>
+                    </td>
+                    <td><input type="time" class="form-control form-control-sm att-in" style="width:105px;" value="${r.inTime && r.inTime !== '-' ? esc(r.inTime) : ''}"></td>
+                    <td><input type="time" class="form-control form-control-sm att-out" style="width:105px;" value="${r.outTime && r.outTime !== '-' ? esc(r.outTime) : ''}"></td>
+                    <td class="small fw-semibold">${dHrs.toFixed(1)}h <span class="text-success">(+${Number(r.otHours || 0).toFixed(1)}h OT)</span></td>
+                    <td>
+                      <select class="form-select form-select-sm att-status" style="width:115px;">
                         ${['Present', 'Half Day', 'Absent', 'Week Off', 'On Leave'].map(st => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
                       </select>
                     </td>
                     <td class="small text-muted">${esc(r.source)}</td>
                     <td><button type="button" class="btn btn-xs btn-sm btn-primary att-save-btn">Save</button></td>
-                  </tr>`).join('')}
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
+        </div>
+        <div class="modal fade" id="attManualPunchModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold">Manual Punching (Machine / Clerical Work &amp; Duty Hours)</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attManualPunchModal')"></button>
+            </div>
+            <div class="modal-body">
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Employee</label>
+                <select id="attManEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Punch Type</label>
+                  <select id="attManTypeSel" class="form-select form-select-sm">
+                    <option value="CHECK_IN">CHECK_IN</option>
+                    <option value="CHECK_OUT">CHECK_OUT</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Work Type</label>
+                  <select id="attManWorkTypeSel" class="form-select form-select-sm">
+                    <option value="Machine">Machine</option>
+                    <option value="Clerical Work">Clerical Work</option>
+                  </select>
+                </div>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Machine Employee Is Working On / Clerical Work</label>
+                <select id="attManWorkItemSel" class="form-select form-select-sm">
+                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Hours of Duty to Punch</label>
+                  <input id="attManDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                  <div class="d-flex gap-1 mt-1">
+                    <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="4">4h</button>
+                    <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="8">8h</button>
+                    <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="10">10h</button>
+                    <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="12">12h</button>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Location / Floor</label>
+                  <input id="attManLocIn" class="form-control form-control-sm" value="Supervisor Desk (JMFU2)">
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+              <a href="attendance-logs.html" class="btn btn-sm btn-outline-dark">Final Manual Punching Page &rarr;</a>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('attManualPunchModal')">Cancel</button>
+                <button type="button" id="btnSaveAttManualPunch" class="btn btn-sm btn-primary">Record Manual Punch</button>
+              </div>
+            </div>
+          </div></div>
         </div>`;
 
       root.querySelector('#attDeptSel').value = deptFilter;
       root.querySelector('#attDateIn').onchange = e => { selectedDate = e.target.value; render(); };
       root.querySelector('#attDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
       root.querySelector('#attSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#btnOpenAttManualPunch').onclick = () => openModal('attManualPunchModal');
+
+      const wtSel = root.querySelector('#attManWorkTypeSel');
+      const wiSel = root.querySelector('#attManWorkItemSel');
+      if (wtSel && wiSel) {
+        wtSel.onchange = () => {
+          const list = wtSel.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
+          wiSel.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
+        };
+      }
+      root.querySelectorAll('.att-hrs-preset').forEach(b => {
+        b.onclick = () => { root.querySelector('#attManDutyHoursIn').value = b.dataset.hrs; };
+      });
+      root.querySelector('#btnSaveAttManualPunch').onclick = () => {
+        const code = root.querySelector('#attManEmpSel').value;
+        const type = root.querySelector('#attManTypeSel').value;
+        const workType = root.querySelector('#attManWorkTypeSel').value;
+        const machineOrWork = root.querySelector('#attManWorkItemSel').value;
+        const dutyHours = Number(root.querySelector('#attManDutyHoursIn').value || 8);
+        const location = root.querySelector('#attManLocIn').value;
+        AlgoriseAttendance.recordPunch({
+          code, type, workType, machineOrWork, dutyHours,
+          method: 'Manual Punch', location, bypassCooldown: true
+        });
+        closeModal('attManualPunchModal');
+        toast(`Manual punch recorded for ${code}: ${machineOrWork} (${dutyHours}h duty)`, 'success');
+        render();
+      };
+
       root.querySelector('#btnBulkPresent').onclick = () => {
         const res = AlgoriseAttendance.bulkMarkPresent(deptFilter, selectedDate);
         toast(`Marked ${res.updated} worker(s) Present for ${selectedDate}.`, 'success');
         render();
       };
       root.querySelector('#btnExportMuster').onclick = () => {
-        const hdr = 'Date,Emp Code,Employee Name,Department,In Time,Out Time,Worked Hours,OT Hours,Status,Source';
-        const lines = filtered.map(r => `${selectedDate},${r.code},"${r.employee}","${r.dept}",${r.inTime},${r.outTime},${r.workedHours},${r.otHours},${r.status},"${r.source}"`);
+        const hdr = 'Date,Emp Code,Employee Name,Department,Work Type,Machine Or Clerical Work,Duty Hours,In Time,Out Time,OT Hours,Status,Source';
+        const lines = filtered.map(r => `${selectedDate},${r.code},"${r.employee}","${r.dept}","${r.workType || 'Machine'}","${r.machineOrWork || ''}",${r.dutyHours ?? r.workedHours ?? 0},${r.inTime},${r.outTime},${r.otHours},${r.status},"${r.source}"`);
         downloadFile(`Daily_Muster_${selectedDate}.csv`, [hdr, ...lines].join('\n'));
       };
       root.querySelectorAll('.att-save-btn').forEach(btn => {
         btn.onclick = () => {
           const tr = btn.closest('tr');
           const code = tr.dataset.code;
+          const workSel = tr.querySelector('.att-work');
+          const selOpt = workSel.options[workSel.selectedIndex];
+          const workType = (selOpt && selOpt.dataset.wt) || (workSel.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+          const machineOrWork = workSel.value;
+          const dutyHours = Number(tr.querySelector('.att-duty-hours').value || 0);
           const inTime = tr.querySelector('.att-in').value || '-';
           const outTime = tr.querySelector('.att-out').value || '-';
           const status = tr.querySelector('.att-status').value;
-          AlgoriseAttendance.markMuster(code, { inTime, outTime, status, source: 'Supervisor Edit' }, selectedDate);
-          toast(`Saved attendance for ${code} (${status})`, 'success');
+          AlgoriseAttendance.markMuster(code, { workType, machineOrWork, dutyHours, inTime, outTime, status, source: 'Manual Muster Edit' }, selectedDate);
+          toast(`Saved ${code}: ${machineOrWork} (${dutyHours}h duty, ${status})`, 'success');
           render();
         };
       });
@@ -216,26 +341,77 @@ const AlgorisePages = (function() {
     render();
   }
 
-  // 2. attendance-logs.html - Unified Biometric, QR, NFC, GPS & Manual Logs
+  // 2. attendance-logs.html - Final Manual Punching Page & Punch Audit Trail (Machine / Clerical Work + Duty Hours)
   function mountAttendanceLogsPage(root) {
     let methodFilter = 'ALL';
     let searchQ = '';
+    const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
+      machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
+      clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
+    };
 
     function render() {
       const punches = AlgoriseAttendance.getPunches();
       const filtered = punches.filter(p =>
         (methodFilter === 'ALL' || (p.method || '').toLowerCase().includes(methodFilter.toLowerCase())) &&
-        (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ))
+        (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ) || (p.machineOrWork || '').toLowerCase().includes(searchQ))
       );
 
       root.innerHTML = `
-        ${breadcrumbHtml('Attendance Punch Logs (Biometric, QR, NFC, GPS & Manual)')}
+        ${breadcrumbHtml('Final Manual Punching & Attendance Logs (Machine / Clerical Work & Duty Hours)')}
         ${kpiRowHtml([
           { label: 'Total Verified Punches', value: punches.length, color: '#0f172a', sub: 'Immutable SHA-256 Trail' },
           { label: 'Queued Offline', value: AlgoriseAttendance.getOfflineQueue().length, color: '#d97706', sub: 'Auto-syncs on reconnect' },
-          { label: 'Check-In Events', value: punches.filter(p => p.type === 'CHECK_IN').length, color: '#15803d', sub: 'Shift Start Gate Scans' },
-          { label: 'Check-Out Events', value: punches.filter(p => p.type === 'CHECK_OUT').length, color: '#2563eb', sub: 'Shift End Gate Scans' }
+          { label: 'Check-In Events', value: punches.filter(p => p.type === 'CHECK_IN').length, color: '#15803d', sub: 'Duty Start Gate Scans' },
+          { label: 'Total Duty Hours Logged', value: punches.reduce((s, p) => s + Number(p.dutyHours || 8), 0).toFixed(1) + 'h', color: '#2563eb', sub: 'Machine + Clerical Work' }
         ])}
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;border-left:4px solid #2563eb !important;">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+              <h6 class="fw-bold mb-0">Final Manual Punching Entry (Machine / Clerical Work &amp; Hours of Duty)</h6>
+              <span class="badge bg-primary bg-opacity-10 text-primary">Syncs to Daily Muster &amp; Payroll</span>
+            </div>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Employee</label>
+                <select id="inlineManEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Work Type</label>
+                <select id="inlineManWorkType" class="form-select form-select-sm">
+                  <option value="Machine">Machine</option>
+                  <option value="Clerical Work">Clerical Work</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Machine Working On / Clerical Work</label>
+                <select id="inlineManWorkItem" class="form-select form-select-sm">
+                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Hours of Duty</label>
+                <div class="input-group input-group-sm">
+                  <input id="inlineManDutyHours" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                  <span class="input-group-text">hrs</span>
+                </div>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Punch Type</label>
+                <select id="inlineManType" class="form-select form-select-sm">
+                  <option value="CHECK_IN">CHECK_IN</option>
+                  <option value="CHECK_OUT">CHECK_OUT</option>
+                </select>
+              </div>
+              <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="8">8h Duty</button>
+                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="10">10h Duty</button>
+                <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="12">12h Duty</button>
+                <button type="button" id="btnSubmitInlineManualPunch" class="btn btn-sm btn-primary fw-semibold">Submit Manual Punch</button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body">
             <div class="row g-2 align-items-end">
@@ -247,16 +423,16 @@ const AlgorisePages = (function() {
                   <option value="QR">QR Scanner</option>
                   <option value="NFC">NFC Tap</option>
                   <option value="GPS">GPS Geofence</option>
-                  <option value="Manual">Manual Override</option>
+                  <option value="Manual">Manual Punch / Override</option>
                   <option value="Face">Face Kiosk</option>
                 </select>
               </div>
               <div class="col-md-4">
-                <label class="form-label small fw-semibold mb-1">Search Employee / Code</label>
-                <input type="text" id="logSearchIn" class="form-control form-control-sm" placeholder="Search operator..." value="${esc(searchQ)}">
+                <label class="form-label small fw-semibold mb-1">Search Employee / Machine</label>
+                <input type="text" id="logSearchIn" class="form-control form-control-sm" placeholder="Search operator or machine..." value="${esc(searchQ)}">
               </div>
               <div class="col-md-5 d-flex gap-2 justify-content-md-end flex-wrap">
-                <button type="button" id="btnAddManualLog" class="btn btn-sm btn-primary">+ Add Manual Attendance</button>
+                <button type="button" id="btnAddManualLog" class="btn btn-sm btn-outline-primary">+ Manual Punch Modal</button>
                 <button type="button" id="btnSyncOffline" class="btn btn-sm btn-outline-warning">Sync Offline Queue</button>
                 <button type="button" id="btnExportLogs" class="btn btn-sm btn-outline-success">Export CSV</button>
               </div>
@@ -267,20 +443,30 @@ const AlgorisePages = (function() {
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Punch ID</th><th>Employee</th><th>Department</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
+                <tr><th>Punch ID</th><th>Employee</th><th>Department</th><th>Machine / Clerical Work</th><th>Duty Hours</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
               </thead>
               <tbody>
-                ${filtered.map(p => `
+                ${filtered.map(p => {
+                  const wt = p.workType || 'Machine';
+                  const mName = p.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(p).machineOrWork : '-');
+                  const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 8);
+                  return `
                   <tr>
                     <td class="small fw-bold text-primary">${esc(p.id)}</td>
                     <td><div class="fw-semibold">${esc(p.employee)}</div><span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span></td>
                     <td class="small">${esc(p.dept)}</td>
+                    <td class="small">
+                      <span class="badge ${wt === 'Clerical Work' ? 'bg-info text-dark' : 'bg-dark'} me-1">${esc(wt)}</span>
+                      <span class="fw-semibold">${esc(mName)}</span>
+                    </td>
+                    <td class="small fw-bold text-primary">${dHrs.toFixed(1)} hrs</td>
                     <td class="small">${esc(p.time)}</td>
                     <td><span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span></td>
                     <td class="small fw-semibold">${esc(p.method)}</td>
                     <td class="small text-muted">${esc(p.location || 'JMFU2 Gate 1')}</td>
                     <td class="small font-monospace text-muted">${esc(String(p.sha256 || '').slice(0, 12))}...</td>
-                  </tr>`).join('')}
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -290,6 +476,25 @@ const AlgorisePages = (function() {
             <div class="modal-header"><h5 class="modal-title">Record Manual Attendance Punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('manualLogModal')"></button></div>
             <div class="modal-body">
               <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="manEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Work Type</label>
+                  <select id="manWorkTypeSel" class="form-select form-select-sm">
+                    <option value="Machine">Machine</option>
+                    <option value="Clerical Work">Clerical Work</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Hours of Duty</label>
+                  <input id="manDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                </div>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Machine Working On / Clerical Work</label>
+                <select id="manWorkItemSel" class="form-select form-select-sm">
+                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+                </select>
+              </div>
               <div class="row g-2 mb-2">
                 <div class="col-6"><label class="form-label small fw-semibold">Punch Type</label><select id="manTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
                 <div class="col-6"><label class="form-label small fw-semibold">Gate / Location</label><input id="manLocIn" class="form-control form-control-sm" value="HR Admin Office (JMFU2)"></div>
@@ -306,6 +511,41 @@ const AlgorisePages = (function() {
       root.querySelector('#logMethodSel').onchange = e => { methodFilter = e.target.value; render(); };
       root.querySelector('#logSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
       root.querySelector('#btnAddManualLog').onclick = () => openModal('manualLogModal');
+
+      const inWt = root.querySelector('#inlineManWorkType');
+      const inWi = root.querySelector('#inlineManWorkItem');
+      if (inWt && inWi) {
+        inWt.onchange = () => {
+          const list = inWt.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
+          inWi.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
+        };
+      }
+      root.querySelectorAll('.inline-hrs-preset').forEach(b => {
+        b.onclick = () => { root.querySelector('#inlineManDutyHours').value = b.dataset.hrs; };
+      });
+      root.querySelector('#btnSubmitInlineManualPunch').onclick = () => {
+        const code = root.querySelector('#inlineManEmpSel').value;
+        const workType = root.querySelector('#inlineManWorkType').value;
+        const machineOrWork = root.querySelector('#inlineManWorkItem').value;
+        const dutyHours = Number(root.querySelector('#inlineManDutyHours').value || 8);
+        const type = root.querySelector('#inlineManType').value;
+        AlgoriseAttendance.recordPunch({
+          code, type, workType, machineOrWork, dutyHours,
+          method: 'Manual Floor Punch', location: 'Manual Punch Console (JMFU2)', bypassCooldown: true
+        });
+        toast(`Manual punch saved: ${code} — ${machineOrWork} (${dutyHours} hrs duty)`, 'success');
+        render();
+      };
+
+      const modWt = root.querySelector('#manWorkTypeSel');
+      const modWi = root.querySelector('#manWorkItemSel');
+      if (modWt && modWi) {
+        modWt.onchange = () => {
+          const list = modWt.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
+          modWi.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
+        };
+      }
+
       root.querySelector('#btnSyncOffline').onclick = () => {
         const res = AlgoriseAttendance.syncOfflineQueue();
         toast(`Synced ${res.synced} queued punch(es).`, 'success');
@@ -315,10 +555,16 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSaveManualPunch').onclick = () => {
         const code = root.querySelector('#manEmpSel').value;
         const type = root.querySelector('#manTypeSel').value;
+        const workType = root.querySelector('#manWorkTypeSel').value;
+        const machineOrWork = root.querySelector('#manWorkItemSel').value;
+        const dutyHours = Number(root.querySelector('#manDutyHoursIn').value || 8);
         const location = root.querySelector('#manLocIn').value;
-        AlgoriseAttendance.recordPunch({ code, type, method: 'Manual Supervisor Override', location, bypassCooldown: true });
+        AlgoriseAttendance.recordPunch({
+          code, type, workType, machineOrWork, dutyHours,
+          method: 'Manual Supervisor Override', location, bypassCooldown: true
+        });
         closeModal('manualLogModal');
-        toast(`Manual ${type} recorded for ${code}`, 'success');
+        toast(`Manual ${type} recorded for ${code}: ${machineOrWork} (${dutyHours}h)`, 'success');
         render();
       };
     }
@@ -2525,6 +2771,255 @@ const AlgorisePages = (function() {
     render();
   }
 
+  // Hierarchical Team & Role Management (users.html, user-management.html, roles.html)
+  function mountTeamRolesPage(root) {
+    let roleFilter = 'ALL';
+    let searchQ = '';
+    const ROLE_LIST = [
+      { key: 'developer', level: 0, label: 'Developer (Root)' },
+      { key: 'admin', level: 1, label: 'Admin' },
+      { key: 'manager', level: 2, label: 'Manager' },
+      { key: 'incharge', level: 3, label: 'In-Charge' },
+      { key: 'supervisor', level: 4, label: 'Supervisor' },
+      { key: 'employee', level: 5, label: 'Employee' },
+      { key: 'canteen', level: 6, label: 'Canteen' }
+    ];
+
+    function getActorInfo() {
+      const sess = window.AlgoriseRBAC && typeof window.AlgoriseRBAC.getSession === 'function' ? window.AlgoriseRBAC.getSession() : null;
+      const u = (sess && sess.user) || {};
+      return {
+        level: u.roleLevel !== undefined ? Number(u.roleLevel) : 1,
+        label: u.roleLabel || 'Admin',
+        name: u.name || 'Administrator'
+      };
+    }
+
+    function render() {
+      const actor = getActorInfo();
+      const accounts = AlgoriseAttendance.getRoleAccounts ? AlgoriseAttendance.getRoleAccounts() : [];
+      const creatableRoles = ROLE_LIST.filter(r => AlgoriseAttendance.canManageRole(actor.level, r.level));
+      const filtered = accounts.filter(a =>
+        (roleFilter === 'ALL' || a.roleKey === roleFilter) &&
+        (!searchQ || (a.name || '').toLowerCase().includes(searchQ) || (a.email || '').toLowerCase().includes(searchQ) || (a.dept || '').toLowerCase().includes(searchQ) || (a.empCode || '').toLowerCase().includes(searchQ))
+      );
+
+      root.innerHTML = `
+        ${breadcrumbHtml('Hierarchical Role & Supervisor Access Control (L0 - L6)')}
+        ${kpiRowHtml([
+          { label: 'Your Authority Tier', value: `L${actor.level} ${actor.label}`, color: '#0f766e', sub: `Can create/change ${creatableRoles.length} tier(s)` },
+          { label: 'Total Portal Accounts', value: accounts.length, color: '#0f172a', sub: 'Persisted & Active on Login' },
+          { label: 'Supervisors (L4)', value: accounts.filter(a => a.roleKey === 'supervisor' && a.active !== false).length, color: '#2563eb', sub: 'Phone Onboarding & Attendance' },
+          { label: 'Managers & In-Charge', value: accounts.filter(a => (a.roleKey === 'manager' || a.roleKey === 'incharge') && a.active !== false).length, color: '#15803d', sub: 'Supervisory Command Chain' }
+        ])}
+        <div class="alert alert-info py-2 px-3 small mb-3 border-0 shadow-sm" style="border-radius:10px;">
+          <strong>Hierarchy Rule:</strong> Logged in as <strong>${esc(actor.name)} (L${actor.level} ${esc(actor.label)})</strong>. You can create new accounts and change roles for: <strong>${esc(creatableRoles.map(r => 'L' + r.level + ' ' + r.label).join(', '))}</strong>. Upper/peer tiers remain protected.
+        </div>
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body">
+            <div class="row g-2 align-items-end">
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Filter Role Tier</label>
+                <select id="roleTierFilterSel" class="form-select form-select-sm">
+                  <option value="ALL">All Tiers (L0 - L6)</option>
+                  ${ROLE_LIST.map(r => `<option value="${esc(r.key)}">L${r.level} ${esc(r.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Search Name / Login ID / Department</label>
+                <input type="text" id="roleSearchIn" class="form-control form-control-sm" placeholder="Search user, supervisor, email..." value="${esc(searchQ)}">
+              </div>
+              <div class="col-md-4 d-flex gap-2 justify-content-md-end">
+                ${creatableRoles.length ? '<button type="button" id="btnOpenCreateRoleAcc" class="btn btn-sm btn-primary fw-semibold">+ Create Supervisor / User</button>' : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Name &amp; Department</th><th>Login ID / Password</th><th>Current Role</th>
+                  <th>Change Role (Underlyings)</th><th>Status</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(a => {
+                  const canManage = AlgoriseAttendance.canManageRole(actor.level, a.roleLevel);
+                  const active = a.active !== false;
+                  return `
+                  <tr data-acc-id="${esc(a.id)}">
+                    <td>
+                      <div class="fw-semibold">${esc(a.name)}</div>
+                      <div class="text-muted small">${esc(a.dept || 'OPERATIONS')}${a.empCode ? ' &bull; ID: ' + esc(a.empCode) : ''}</div>
+                    </td>
+                    <td>
+                      <div class="small fw-semibold">${esc(a.email)}</div>
+                      <div class="text-muted font-monospace" style="font-size:11px;">Pass: ${canManage ? esc(a.pass) : '••••••••'}</div>
+                    </td>
+                    <td><span class="badge ${a.roleLevel <= 1 ? 'bg-danger' : a.roleLevel <= 3 ? 'bg-primary' : a.roleLevel === 4 ? 'bg-success' : 'bg-secondary'}">L${a.roleLevel} ${esc(a.roleLabel || a.roleKey)}</span></td>
+                    <td>
+                      ${canManage ? `
+                        <select class="form-select form-select-sm role-inline-sel" style="min-width:165px;">
+                          ${creatableRoles.map(r => `<option value="${esc(r.key)}" ${a.roleKey === r.key ? 'selected' : ''}>L${r.level} ${esc(r.label)}</option>`).join('')}
+                        </select>
+                      ` : '<span class="text-muted small">Protected Tier</span>'}
+                    </td>
+                    <td><span class="badge ${active ? 'bg-success bg-opacity-75' : 'bg-secondary'}">${active ? 'Active' : 'Disabled'}</span></td>
+                    <td>
+                      ${canManage ? `
+                        <div class="d-flex gap-1">
+                          <button type="button" class="btn btn-xs btn-sm btn-outline-primary role-edit-btn">Edit</button>
+                          <button type="button" class="btn btn-xs btn-sm ${active ? 'btn-outline-warning' : 'btn-outline-success'} role-toggle-btn">${active ? 'Disable' : 'Enable'}</button>
+                        </div>
+                      ` : '<span class="text-muted small">Read Only</span>'}
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="roleAccountModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold" id="roleModalTitle">Create / Update Subordinate Account</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('roleAccountModal')"></button>
+            </div>
+            <div class="modal-body">
+              <input type="hidden" id="accIdIn" value="">
+              <div class="row g-2 mb-2">
+                <div class="col-7">
+                  <label class="form-label small fw-semibold">Full Name</label>
+                  <input id="accNameIn" class="form-control form-control-sm" placeholder="e.g. Rajesh Patel">
+                </div>
+                <div class="col-5">
+                  <label class="form-label small fw-semibold">Role Tier</label>
+                  <select id="accRoleSel" class="form-select form-select-sm">
+                    ${creatableRoles.map(r => `<option value="${esc(r.key)}">L${r.level} ${esc(r.label)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Login Email / User ID</label>
+                  <input id="accEmailIn" class="form-control form-control-sm" placeholder="sup2@algorise-ai.com">
+                </div>
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Password</label>
+                  <input id="accPassIn" class="form-control form-control-sm" placeholder="Pass@123">
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Department</label>
+                  <select id="accDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label small fw-semibold">Employee Aadhaar Code (Optional)</label>
+                  <input id="accEmpCodeIn" class="form-control form-control-sm" placeholder="12-digit Aadhaar ID">
+                </div>
+              </div>
+              <div class="form-check form-switch mt-2">
+                <input class="form-check-input" type="checkbox" id="accActiveChk" checked>
+                <label class="form-check-label small fw-semibold" for="accActiveChk">Account Active (Can Sign In)</label>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('roleAccountModal')">Cancel</button>
+              <button type="button" id="btnSaveRoleAccount" class="btn btn-sm btn-primary">Save Account &amp; Role</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      root.querySelector('#roleTierFilterSel').value = roleFilter;
+      root.querySelector('#roleTierFilterSel').onchange = e => { roleFilter = e.target.value; render(); };
+      root.querySelector('#roleSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+
+      const createBtn = root.querySelector('#btnOpenCreateRoleAcc');
+      if (createBtn) {
+        createBtn.onclick = () => {
+          root.querySelector('#roleModalTitle').textContent = 'Create Supervisor / Subordinate Account';
+          root.querySelector('#accIdIn').value = '';
+          root.querySelector('#accNameIn').value = '';
+          root.querySelector('#accEmailIn').value = '';
+          root.querySelector('#accPassIn').value = '';
+          root.querySelector('#accEmpCodeIn').value = '';
+          root.querySelector('#accActiveChk').checked = true;
+          const rSel = root.querySelector('#accRoleSel');
+          if (creatableRoles.some(r => r.key === 'supervisor')) rSel.value = 'supervisor';
+          openModal('roleAccountModal');
+        };
+      }
+
+      root.querySelectorAll('.role-inline-sel').forEach(sel => {
+        sel.onchange = () => {
+          const accId = sel.closest('tr').dataset.accId;
+          const res = AlgoriseAttendance.changeUserRole(accId, sel.value, actor.level);
+          if (res && res.error) {
+            toast(res.message, 'danger');
+          } else {
+            toast(`Updated role for ${res.name} to L${res.roleLevel} ${res.roleLabel}`, 'success');
+          }
+          render();
+        };
+      });
+
+      root.querySelectorAll('.role-edit-btn').forEach(btn => {
+        btn.onclick = () => {
+          const accId = btn.closest('tr').dataset.accId;
+          const acc = accounts.find(x => x.id === accId);
+          if (!acc) return;
+          root.querySelector('#roleModalTitle').textContent = `Edit Account: ${acc.name}`;
+          root.querySelector('#accIdIn').value = acc.id;
+          root.querySelector('#accNameIn').value = acc.name || '';
+          root.querySelector('#accRoleSel').value = acc.roleKey || 'supervisor';
+          root.querySelector('#accEmailIn').value = acc.email || '';
+          root.querySelector('#accPassIn').value = acc.pass || '';
+          root.querySelector('#accDeptSel').value = acc.dept || 'FOLDING';
+          root.querySelector('#accEmpCodeIn').value = acc.empCode || '';
+          root.querySelector('#accActiveChk').checked = acc.active !== false;
+          openModal('roleAccountModal');
+        };
+      });
+
+      root.querySelectorAll('.role-toggle-btn').forEach(btn => {
+        btn.onclick = () => {
+          const accId = btn.closest('tr').dataset.accId;
+          const res = AlgoriseAttendance.toggleUserAccountActive(accId, actor.level);
+          if (res && res.error) {
+            toast(res.message, 'danger');
+          } else {
+            toast(`${res.name} is now ${res.active ? 'Active' : 'Disabled'}`, 'info');
+          }
+          render();
+        };
+      });
+
+      root.querySelector('#btnSaveRoleAccount').onclick = () => {
+        const res = AlgoriseAttendance.upsertRoleAccount({
+          id: root.querySelector('#accIdIn').value || undefined,
+          name: root.querySelector('#accNameIn').value,
+          roleKey: root.querySelector('#accRoleSel').value,
+          email: root.querySelector('#accEmailIn').value,
+          pass: root.querySelector('#accPassIn').value || 'Pass@123',
+          dept: root.querySelector('#accDeptSel').value,
+          empCode: root.querySelector('#accEmpCodeIn').value,
+          active: root.querySelector('#accActiveChk').checked
+        }, actor.level);
+        if (res && res.error) {
+          toast(res.message, 'danger');
+          return;
+        }
+        closeModal('roleAccountModal');
+        toast(`Saved ${res.name} (L${res.roleLevel} ${res.roleLabel}) — Login ready!`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
   function autoMount() {
     if (window.AlgoriseRBAC && typeof window.AlgoriseRBAC.canAccessCurrentPage === 'function' && !window.AlgoriseRBAC.canAccessCurrentPage()) {
       return;
@@ -2559,7 +3054,10 @@ const AlgorisePages = (function() {
       'employee-management.html': mountEmployeesDirectoryPage,
       'employee-create.html': mountEmployeeCreatePage,
       'canteen.html': mountCanteenPage,
-      'supervisor.html': mountSupervisorPhoneView
+      'supervisor.html': mountSupervisorPhoneView,
+      'users.html': mountTeamRolesPage,
+      'user-management.html': mountTeamRolesPage,
+      'roles.html': mountTeamRolesPage
     };
     const fn = map[page];
     if (fn) fn(root);

@@ -905,10 +905,39 @@
                 }
                 const normalizedId = rawId.toLowerCase();
 
-                let matched = ROLE_ACCOUNTS.find(a =>
-                    a.ids.includes(normalizedId) &&
-                    ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
-                );
+                // 1. Check dynamic Role Accounts managed by Admin / Manager / Upper Tiers first
+                const dynamicHomeMap = {
+                    developer: 'index.html', admin: 'index.html', manager: 'index.html',
+                    incharge: 'attendance.html', supervisor: 'supervisor.html',
+                    employee: 'attendance-logs.html', canteen: 'canteen.html'
+                };
+                let matched = null;
+                try {
+                    const storedAccts = JSON.parse(localStorage.getItem('algorise_user_accounts_v1') || '[]');
+                    const dyn = storedAccts.find(u =>
+                        u.active !== false &&
+                        String(u.email || '').toLowerCase() === normalizedId &&
+                        rawPassword === u.pass
+                    );
+                    if (dyn) {
+                        matched = {
+                            roleKey: dyn.roleKey,
+                            roleLevel: dyn.roleLevel,
+                            roleLabel: dyn.roleLabel,
+                            name: dyn.name,
+                            email: dyn.email,
+                            empCode: dyn.empCode || 'EMP-002',
+                            homePage: dynamicHomeMap[dyn.roleKey] || 'index.html'
+                        };
+                    }
+                } catch(e) {}
+
+                if (!matched) {
+                    matched = ROLE_ACCOUNTS.find(a =>
+                        a.ids.includes(normalizedId) &&
+                        ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
+                    );
+                }
 
                 // Also allow any registered 12-digit full Aadhaar Employee ID (or EMP-XXX / 4-digit) to log in as Level 5 Employee
                 if (!matched && (/^\d{12}$/.test(normalizedId) || /^\d{4}$/.test(normalizedId) || /^emp-\d{3,6}$/.test(normalizedId)) && rawPassword === 'Employee@123') {

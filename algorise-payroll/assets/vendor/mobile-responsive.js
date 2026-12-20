@@ -58,7 +58,7 @@
     },
     manager: {
       level: 2, label: 'Plant Manager', badgeBg: '#2563eb', home: 'index.html',
-      denied: ['app-settings.html', 'hr-setup.html', 'roles.html']
+      denied: ['app-settings.html', 'hr-setup.html']
     },
     incharge: {
       level: 3, label: 'Floor In-Charge', badgeBg: '#0284c7', home: 'attendance.html',
@@ -67,7 +67,7 @@
         'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
         'biometric-devices.html', 'qr.html', 'nfc.html', 'office-times.html', 'daily-credit.html',
         'location-logs.html', 'attendance-settings.html', 'leave-request.html', 'leave-request-create.html',
-        'shift-management.html', 'canteen.html', 'face-kiosk.html'
+        'shift-management.html', 'canteen.html', 'face-kiosk.html', 'users.html', 'user-management.html', 'roles.html'
       ]
     },
     supervisor: {
@@ -167,6 +167,7 @@
       li.innerHTML = `
         <div class="d-flex align-items-center px-2 py-1 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;">
           <span class="badge text-white" style="background:${tier.badgeBg};font-size:10px;">L${tier.level} ${esc(tier.label)}</span>
+          ${tier.level <= 3 ? `<a href="users.html" class="ms-2 fw-bold text-primary text-decoration-none">Manage Roles</a>` : ''}
           ${user.empCode && roleKey === 'employee' ? `<a href="javascript:void(0)" data-emp-code="${esc(user.empCode)}" class="ms-2 fw-bold text-primary text-decoration-none">My Card (${esc(user.empCode)})</a>` : ''}
           ${switcherHtml}
         </div>`;
