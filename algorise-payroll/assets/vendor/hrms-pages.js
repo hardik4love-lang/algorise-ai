@@ -76,9 +76,92 @@ const AlgorisePages = (function() {
       depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
   }
 
-  function empOptionsHtml() {
-    const roster = window.AlgoriseAttendance ? window.AlgoriseAttendance.getRoster() : [];
-    return roster.map(e => `<option value="${esc(e.code)}">${esc(e.code)} — ${esc(e.employee)} (${esc(e.dept)})</option>`).join('');
+  function filterRosterByQuery(roster, rawQ) {
+    const q = String(rawQ || '').trim().toLowerCase();
+    if (!q) return roster;
+    const normQ = q.replace(/[-\s]+/g, '');
+    const exactLast4 = [];
+    const partial = [];
+    roster.forEach(e => {
+      const code = String(e.code || '').toLowerCase();
+      const normCode = code.replace(/[-\s]+/g, '');
+      const last4 = String(e.aadhaarLast4 || code.slice(-4)).toLowerCase();
+      const name = String(e.employee || '').toLowerCase();
+      const dept = String(e.dept || '').toLowerCase();
+      if (last4 === normQ || normCode.endsWith(normQ)) {
+        exactLast4.push(e);
+      } else if (code.includes(q) || normCode.includes(normQ) || last4.includes(normQ) || name.includes(q) || dept.includes(q)) {
+        partial.push(e);
+      }
+    });
+    return exactLast4.concat(partial);
+  }
+
+  function empOptionsHtml(list) {
+    const roster = Array.isArray(list) ? list : (window.AlgoriseAttendance ? window.AlgoriseAttendance.getRoster() : []);
+    if (!roster.length) return '<option value="" disabled selected>No matching employee found</option>';
+    return roster.map(e => {
+      const last4 = e.aadhaarLast4 || String(e.code || '').slice(-4);
+      return `<option value="${esc(e.code)}">${esc(e.code)} [${esc(last4)}] — ${esc(e.employee)} (${esc(e.dept)})</option>`;
+    }).join('');
+  }
+
+  function empPickerHtml(selectId, placeholder) {
+    const ph = placeholder || 'Last 4 digits of Emp ID (e.g. 0767) or Name...';
+    return `
+      <div class="input-group input-group-sm mb-1">
+        <span class="input-group-text bg-light text-muted">Search</span>
+        <input type="text" class="form-control form-control-sm" id="${esc(selectId)}Search" data-emp-search-for="${esc(selectId)}" placeholder="${esc(ph)}" autocomplete="off">
+        <button type="button" class="btn btn-outline-secondary" data-emp-clear-for="${esc(selectId)}" title="Reset list">&times;</button>
+      </div>
+      <select id="${esc(selectId)}" class="form-select form-select-sm">${empOptionsHtml()}</select>
+      <div class="text-muted mt-1" style="font-size:11px;" data-emp-match-info="${esc(selectId)}"></div>`;
+  }
+
+  function bindGlobalEmployeePickerEvents() {
+    if (typeof document === 'undefined' || document._algEmpPickerBound) return;
+    document._algEmpPickerBound = true;
+    function applyFilter(inputEl) {
+      const targetId = inputEl.getAttribute('data-emp-search-for');
+      const sel = document.getElementById(targetId);
+      if (!sel || !window.AlgoriseAttendance) return;
+      const roster = window.AlgoriseAttendance.getRoster();
+      const q = inputEl.value || '';
+      const matches = filterRosterByQuery(roster, q);
+      sel.innerHTML = empOptionsHtml(matches);
+      if (matches.length) sel.value = matches[0].code;
+      const info = document.querySelector(`[data-emp-match-info="${targetId}"]`);
+      if (info) {
+        if (!q.trim()) {
+          info.textContent = '';
+          info.className = 'text-muted mt-1';
+        } else if (matches.length) {
+          const top = matches[0];
+          const l4 = top.aadhaarLast4 || String(top.code || '').slice(-4);
+          info.textContent = `Selected: ${top.employee} (${top.code}, Last 4: ${l4}) • ${matches.length} of ${roster.length} match(es)`;
+          info.className = 'text-success fw-semibold mt-1';
+        } else {
+          info.textContent = `No employee found matching "${q.trim()}"`;
+          info.className = 'text-danger fw-semibold mt-1';
+        }
+      }
+    }
+    document.addEventListener('input', e => {
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-emp-search-for')) {
+        applyFilter(e.target);
+      }
+    });
+    document.addEventListener('click', e => {
+      const clearBtn = e.target && e.target.closest ? e.target.closest('[data-emp-clear-for]') : null;
+      if (!clearBtn) return;
+      const targetId = clearBtn.getAttribute('data-emp-clear-for');
+      const inp = document.querySelector(`[data-emp-search-for="${targetId}"]`);
+      if (inp) {
+        inp.value = '';
+        applyFilter(inp);
+        inp.focus();
+      }
+    });
   }
 
   function kpiRowHtml(cards) {
@@ -225,8 +308,8 @@ const AlgorisePages = (function() {
             </div>
             <div class="modal-body">
               <div class="mb-2">
-                <label class="form-label small fw-semibold">Employee</label>
-                <select id="attManEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+                <label class="form-label small fw-semibold">Employee (Search by Last 4 Digits of ID or Name)</label>
+                ${empPickerHtml('attManEmpSel')}
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-6">
@@ -281,7 +364,15 @@ const AlgorisePages = (function() {
       root.querySelector('#attDateIn').onchange = e => { selectedDate = e.target.value; render(); };
       root.querySelector('#attDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
       root.querySelector('#attSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
-      root.querySelector('#btnOpenAttManualPunch').onclick = () => openModal('attManualPunchModal');
+      root.querySelector('#btnOpenAttManualPunch').onclick = () => {
+        const sIn = root.querySelector('#attManEmpSelSearch');
+        if (sIn && sIn.value) {
+          sIn.value = '';
+          sIn.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        openModal('attManualPunchModal');
+        setTimeout(() => { if (sIn) sIn.focus(); }, 180);
+      };
 
       const wtSel = root.querySelector('#attManWorkTypeSel');
       const wiSel = root.querySelector('#attManWorkItemSel');
@@ -296,6 +387,7 @@ const AlgorisePages = (function() {
       });
       root.querySelector('#btnSaveAttManualPunch').onclick = () => {
         const code = root.querySelector('#attManEmpSel').value;
+        if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
         const type = root.querySelector('#attManTypeSel').value;
         const workType = root.querySelector('#attManWorkTypeSel').value;
         const machineOrWork = root.querySelector('#attManWorkItemSel').value;
@@ -373,8 +465,8 @@ const AlgorisePages = (function() {
             </div>
             <div class="row g-2 align-items-end">
               <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Employee</label>
-                <select id="inlineManEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select>
+                <label class="form-label small fw-semibold mb-1">Employee (Last 4 ID / Name)</label>
+                ${empPickerHtml('inlineManEmpSel')}
               </div>
               <div class="col-md-2">
                 <label class="form-label small fw-semibold mb-1">Work Type</label>
@@ -475,7 +567,7 @@ const AlgorisePages = (function() {
           <div class="modal-dialog"><div class="modal-content">
             <div class="modal-header"><h5 class="modal-title">Record Manual Attendance Punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('manualLogModal')"></button></div>
             <div class="modal-body">
-              <div class="mb-2"><label class="form-label small fw-semibold">Employee</label><select id="manEmpSel" class="form-select form-select-sm">${empOptionsHtml()}</select></div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee (Last 4 ID / Name)</label>${empPickerHtml('manEmpSel')}</div>
               <div class="row g-2 mb-2">
                 <div class="col-6">
                   <label class="form-label small fw-semibold">Work Type</label>
@@ -525,6 +617,7 @@ const AlgorisePages = (function() {
       });
       root.querySelector('#btnSubmitInlineManualPunch').onclick = () => {
         const code = root.querySelector('#inlineManEmpSel').value;
+        if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
         const workType = root.querySelector('#inlineManWorkType').value;
         const machineOrWork = root.querySelector('#inlineManWorkItem').value;
         const dutyHours = Number(root.querySelector('#inlineManDutyHours').value || 8);
@@ -554,6 +647,7 @@ const AlgorisePages = (function() {
       root.querySelector('#btnExportLogs').onclick = () => downloadFile('Attendance_Logs_JMFU2.csv', AlgoriseAttendance.generateLogsCsv());
       root.querySelector('#btnSaveManualPunch').onclick = () => {
         const code = root.querySelector('#manEmpSel').value;
+        if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
         const type = root.querySelector('#manTypeSel').value;
         const workType = root.querySelector('#manWorkTypeSel').value;
         const machineOrWork = root.querySelector('#manWorkItemSel').value;
@@ -3021,6 +3115,7 @@ const AlgorisePages = (function() {
   }
 
   function autoMount() {
+    bindGlobalEmployeePickerEvents();
     if (window.AlgoriseRBAC && typeof window.AlgoriseRBAC.canAccessCurrentPage === 'function' && !window.AlgoriseRBAC.canAccessCurrentPage()) {
       return;
     }
@@ -3071,7 +3166,7 @@ const AlgorisePages = (function() {
     }
   }
 
-  return { closeModal, openModal, autoMount };
+  return { closeModal, openModal, autoMount, filterRosterByQuery };
 })();
 
 if (typeof window !== 'undefined') {
