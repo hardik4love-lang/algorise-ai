@@ -142,6 +142,19 @@
     const isRootDev = user.rootDeveloper === true || roleKey === 'developer';
     const currentPage = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
 
+    // 1b. Inject Add Employee link into Employee Management submenu if absent
+    const empSubMenu = document.querySelector('#employee_management ul.sub-menu');
+    if (empSubMenu && !empSubMenu.querySelector('a[href="employee-create.html"]')) {
+      const addLi = document.createElement('li');
+      addLi.className = 'nav-item';
+      addLi.innerHTML = `<a href="employee-create.html" data-href="employee-create.html" class="nav-link">+ Add Employee (Aadhaar)</a>`;
+      if (empSubMenu.firstChild) {
+        empSubMenu.insertBefore(addLi, empSubMenu.firstChild.nextSibling);
+      } else {
+        empSubMenu.appendChild(addLi);
+      }
+    }
+
     // 1. Inject Canteen link into NobleUI Sidebar if absent
     const sideNav = document.querySelector('.sidebar-body ul.nav');
     if (sideNav && !sideNav.querySelector('a[href="canteen.html"]')) {

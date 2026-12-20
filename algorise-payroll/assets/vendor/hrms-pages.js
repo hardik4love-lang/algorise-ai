@@ -246,6 +246,7 @@ const AlgorisePages = (function() {
                 <input type="text" id="attSearchIn" class="form-control form-control-sm" placeholder="Name, Aadhaar ID, Machine..." value="${esc(searchQ)}">
               </div>
               <div class="col-md-5 d-flex gap-2 flex-wrap justify-content-md-end">
+                <button type="button" id="btnOpenAttAddEmp" class="btn btn-sm btn-info text-white fw-semibold">+ Add Employee</button>
                 <button type="button" id="btnOpenAttManualPunch" class="btn btn-sm btn-primary">+ Manual Punching</button>
                 <a href="attendance-logs.html" class="btn btn-sm btn-outline-dark">Final Manual Punching Page &rarr;</a>
                 <button type="button" id="btnBulkPresent" class="btn btn-sm btn-success">Bulk Present</button>
@@ -358,12 +359,158 @@ const AlgorisePages = (function() {
               </div>
             </div>
           </div></div>
+        </div>
+        <div class="modal fade" id="attAddEmpModal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold">Add / Onboard Employee via Aadhaar (Auto-Extract Photo &amp; Details)</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attAddEmpModal')"></button>
+            </div>
+            <div class="modal-body">
+              <div class="row g-2 mb-2 p-2 rounded border bg-light align-items-center">
+                <div class="col-auto">
+                  <div id="attAddPhotoPreviewBox" style="width:68px;height:68px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
+                    <span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>
+                  </div>
+                </div>
+                <div class="col">
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label class="form-label small fw-semibold mb-1">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label>
+                      <input type="file" id="attAddAadhaarFront" accept="image/*,.pdf" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-semibold mb-1">2. Upload Aadhaar BACK (Address, S/O)</label>
+                      <input type="file" id="attAddAadhaarBack" accept="image/*,.pdf" class="form-control form-control-sm">
+                    </div>
+                  </div>
+                </div>
+                <div class="col-12 mt-1" id="attAddOcrStatus"></div>
+                <div class="col-12 mt-1" id="attAddFilePreview"></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label>
+                  <input id="attAddAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label>
+                  <input id="attAddEmpCode" readonly class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit ID">
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-4"><label class="form-label small fw-semibold">First Name *</label><input id="attAddFirst" class="form-control form-control-sm" placeholder="First"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Middle Name</label><input id="attAddMiddle" class="form-control form-control-sm" placeholder="Middle / S/O"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Last Name</label><input id="attAddLast" class="form-control form-control-sm" placeholder="Surname"></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="attAddDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
+                <div class="col-md-2"><label class="form-label small fw-semibold">Age</label><input type="number" id="attAddAge" class="form-control form-control-sm" value="30"></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Gender</label><select id="attAddGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="attAddDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-5"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="attAddFather" class="form-control form-control-sm" placeholder="S/O Name"></div>
+                <div class="col-md-7"><label class="form-label small fw-semibold">Address</label><input id="attAddAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN"></div>
+              </div>
+              <div class="row g-2">
+                <div class="col-md-7">
+                  <label class="form-label small fw-semibold">Machine Working On / Clerical Work</label>
+                  <select id="attAddWorkItem" class="form-select form-select-sm">${workSelectHtml('Folding Line 1')}</select>
+                </div>
+                <div class="col-md-5">
+                  <label class="form-label small fw-semibold">Initial Duty Hours (Today)</label>
+                  <input id="attAddDutyHours" type="number" step="0.5" min="0" max="24" class="form-control form-control-sm" value="8">
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+              <a href="supervisor.html" class="btn btn-sm btn-outline-success">Open Supervisor Phone Onboard &rarr;</a>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('attAddEmpModal')">Cancel</button>
+                <button type="button" id="btnSaveAttAddEmp" class="btn btn-sm btn-primary">Save Employee &amp; Mark Present</button>
+              </div>
+            </div>
+          </div></div>
         </div>`;
 
       root.querySelector('#attDeptSel').value = deptFilter;
       root.querySelector('#attDateIn').onchange = e => { selectedDate = e.target.value; render(); };
       root.querySelector('#attDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
       root.querySelector('#attSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      const attAddState = {};
+      root.querySelector('#btnOpenAttAddEmp').onclick = () => {
+        Object.keys(attAddState).forEach(k => delete attAddState[k]);
+        ['attAddAadhaarNum', 'attAddEmpCode', 'attAddFirst', 'attAddMiddle', 'attAddLast', 'attAddDob', 'attAddFather', 'attAddAddress'].forEach(id => {
+          const el = root.querySelector('#' + id);
+          if (el) el.value = '';
+        });
+        root.querySelector('#attAddAge').value = 30;
+        root.querySelector('#attAddGender').value = '';
+        root.querySelector('#attAddOcrStatus').innerHTML = '';
+        root.querySelector('#attAddFilePreview').innerHTML = '';
+        root.querySelector('#attAddPhotoPreviewBox').innerHTML = '<span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>';
+        bindAadhaarUploader({
+          root,
+          fileId: 'attAddAadhaarFront',
+          backFileId: 'attAddAadhaarBack',
+          numId: 'attAddAadhaarNum',
+          codeId: 'attAddEmpCode',
+          firstNameId: 'attAddFirst',
+          middleNameId: 'attAddMiddle',
+          lastNameId: 'attAddLast',
+          dobId: 'attAddDob',
+          ageId: 'attAddAge',
+          genderId: 'attAddGender',
+          fatherId: 'attAddFather',
+          addressId: 'attAddAddress',
+          photoPreviewId: 'attAddPhotoPreviewBox',
+          previewId: 'attAddFilePreview',
+          statusId: 'attAddOcrStatus',
+          state: attAddState
+        });
+        openModal('attAddEmpModal');
+      };
+      root.querySelector('#btnSaveAttAddEmp').onclick = () => {
+        const firstName = root.querySelector('#attAddFirst').value.trim();
+        const middleName = root.querySelector('#attAddMiddle').value.trim();
+        const lastName = root.querySelector('#attAddLast').value.trim();
+        const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ').toUpperCase();
+        if (!fullName) { toast('Please enter or OCR-scan Employee Name.', 'warning'); return; }
+        const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
+          aadhaarNumber: root.querySelector('#attAddAadhaarNum').value,
+          fileName: attAddState.fileName,
+          fileType: attAddState.fileType,
+          fileDataUrl: attAddState.fileDataUrl,
+          backFileName: attAddState.backFileName,
+          backFileType: attAddState.backFileType,
+          backFileDataUrl: attAddState.backFileDataUrl,
+          photoDataUrl: attAddState.photoDataUrl || attAddState.extractedPhotoDataUrl || '',
+          firstName,
+          middleName,
+          lastName,
+          employee: fullName,
+          dob: root.querySelector('#attAddDob').value || attAddState.dob || '',
+          age: Number(root.querySelector('#attAddAge').value || attAddState.age || 30),
+          gender: root.querySelector('#attAddGender').value || attAddState.gender || '',
+          fatherName: root.querySelector('#attAddFather').value || attAddState.fatherName || '',
+          address: root.querySelector('#attAddAddress').value || attAddState.address || '',
+          dept: root.querySelector('#attAddDept').value,
+          basic: 13500
+        });
+        if (res.error) { toast(res.message, 'danger'); return; }
+        const workEl = root.querySelector('#attAddWorkItem');
+        const selOpt = workEl.options[workEl.selectedIndex];
+        const workType = (selOpt && selOpt.dataset.wt) || (workEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+        const dutyHours = Number(root.querySelector('#attAddDutyHours').value || 8);
+        AlgoriseAttendance.markMuster(res.code, {
+          workType, machineOrWork: workEl.value, dutyHours, status: 'Present', source: 'Aadhaar Onboarding'
+        }, selectedDate);
+        closeModal('attAddEmpModal');
+        toast(`Added ${res.employee} (ID: ${res.code}) with extracted photo & Aadhaar details!`, 'success');
+        render();
+      };
+
       root.querySelector('#btnOpenAttManualPunch').onclick = () => {
         const sIn = root.querySelector('#attManEmpSelSearch');
         if (sIn && sIn.value) {
