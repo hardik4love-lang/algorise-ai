@@ -138,6 +138,7 @@ const AlgorisePayroll = (function() {
   }
 
   const DEFAULT_PAYROLL = [
+    computeRecord({ id: 'PAY-2026-1011', empCode: '857379190767', name: 'SUNIL KUMAR', dept: 'FOLDING', designation: 'Machine Operator', age: 32, pan: 'ABCPK0767S', uan: '101234560767', esicNo: '3710000767', workingDays: 26, presentDays: 26, otHours: 12, baseBasic: 13500, baseHra: 2700, bonus: 600, advance: 0, bankAcc: 'SBI •••• 0767', accountNo: '30112207674411', ifsc: 'SBIN0000488', monthNumber: 12 }),
     computeRecord({ id: 'PAY-2026-1001', empCode: 'EMP-002', name: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', designation: 'Department Head', age: 36, pan: 'ABCPD4012K', uan: '101234567801', esicNo: '3710004401', workingDays: 26, presentDays: 26, otHours: 18, baseBasic: 16000, baseHra: 3200, bonus: 1500, advance: 0, bankAcc: 'HDFC Bank •••• 4012', accountNo: '50100040129811', ifsc: 'HDFC0001204', monthNumber: 12 }),
     computeRecord({ id: 'PAY-2026-1002', empCode: 'EMP-004', name: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', designation: 'Maintenance Lead', age: 31, pan: 'ABCPN8821M', uan: '101234567802', esicNo: '3710004402', workingDays: 26, presentDays: 25, otHours: 12, baseBasic: 14500, baseHra: 2900, bonus: 1000, advance: 1000, bankAcc: 'SBI •••• 8821', accountNo: '30112288210044', ifsc: 'SBIN0000488', monthNumber: 12 }),
     computeRecord({ id: 'PAY-2026-1003', empCode: 'EMP-005', name: 'AMAN SANJAY PANDEY', dept: 'SPOTTING', designation: 'Section Incharge', age: 29, pan: 'ABCPA1092P', uan: '101234567803', esicNo: '3710004403', workingDays: 26, presentDays: 26, otHours: 14, baseBasic: 14000, baseHra: 2800, bonus: 1200, advance: 0, bankAcc: 'Bank of Baroda •••• 1092', accountNo: '02990100010921', ifsc: 'BARB0SURAT0', monthNumber: 12 }),
@@ -191,7 +192,15 @@ const AlgorisePayroll = (function() {
   function getRecords() {
     try {
       const data = localStorage.getItem(STORAGE_KEY_PAYROLL);
-      if (data) return JSON.parse(data);
+      if (data) {
+        const list = JSON.parse(data);
+        const sunil = DEFAULT_PAYROLL.find(r => r.empCode === '857379190767');
+        if (sunil && !list.some(r => r.empCode === '857379190767')) {
+          list.unshift(sunil);
+          safeWrite(STORAGE_KEY_PAYROLL, list);
+        }
+        return list;
+      }
     } catch(e) {}
     safeWrite(STORAGE_KEY_PAYROLL, DEFAULT_PAYROLL);
     return DEFAULT_PAYROLL.slice();

@@ -67,6 +67,7 @@ SURFACES = [
     "algorise-payroll/assets/flags/4x3/ru.svg",
     "algorise-payroll/assets/flags/4x3/sa.svg",
     "algorise-payroll/assets/flags/4x3/us.svg",
+    "algorise-payroll/assets/vendor/aadhaar-ocr.js",
     "algorise-payroll/assets/vendor/ai-assistant.css",
     "algorise-payroll/assets/vendor/attendance-core.js",
     "algorise-payroll/assets/vendor/core.css",

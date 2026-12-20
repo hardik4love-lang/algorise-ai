@@ -19,6 +19,7 @@ const AlgoriseAttendance = (function() {
   const COOLDOWN_MS = 60 * 1000;
 
   const ROSTER = [
+    { code: '857379190767', employee: 'SUNIL KUMAR', dept: 'FOLDING', designation: 'Machine Operator', shift: 'Day Shift A (08:30-19:00)', basic: 13500, age: 32, dob: '01/01/1994', gender: 'Male', fatherName: 'S/O: Sukdev Chaudhari', address: 'Gram Nagwan, Post Nagwan Pathara, Gaya, Bihar - 824210', uan: '101234560767', esicNo: '3710000767', machines: 2, aadhaarLast4: '0767', aadhaarMasked: 'XXXX-XXXX-0767', aadhaarVerified: true, aadhaarFileName: 'sunil_kumar_aadhaar_front.jpg', aadhaarBackFileName: 'sunil_kumar_aadhaar_back.jpg', aadhaarUploadedAt: '2026-12-20', aadhaarSha256: 'a857379190767c01' },
     { code: 'EMP-001', employee: 'ANIL JETHMAL RAYMANGA', dept: 'ADMINISTRATION', designation: 'Managing Director', shift: 'General Admin (09:30-18:30)', basic: 45000, age: 44, uan: '101234567800', esicNo: '', machines: 0 },
     { code: 'EMP-002', employee: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', designation: 'Department Head', shift: 'Day Shift A (08:30-19:00)', basic: 16000, age: 36, uan: '101234567801', esicNo: '3710004401', machines: 2 },
     { code: 'EMP-003', employee: 'RAVI SHANKAR SHARMA', dept: 'JET', designation: 'Jet Operator', shift: 'Day Shift A (08:30-19:00)', basic: 15200, age: 34, uan: '101234567807', esicNo: '3710004407', machines: 3 },
@@ -118,7 +119,15 @@ const AlgoriseAttendance = (function() {
 
   function getRoster() {
     const saved = safeRead(STORAGE_KEY_ROSTER, null);
-    if (saved && Array.isArray(saved) && saved.length) return saved;
+    if (saved && Array.isArray(saved) && saved.length) {
+      // Ensure newly verified seed record 857379190767 (Sunil Kumar) is present on upgrade
+      const sunil = ROSTER.find(x => x.code === '857379190767');
+      if (sunil && !saved.some(e => e.code === '857379190767')) {
+        saved.unshift(Object.assign({}, sunil));
+        safeWrite(STORAGE_KEY_ROSTER, saved);
+      }
+      return saved;
+    }
     const seeded = ROSTER.map(e => Object.assign({
       aadhaarLast4: '',
       aadhaarMasked: '',
@@ -126,6 +135,9 @@ const AlgoriseAttendance = (function() {
       aadhaarFileName: '',
       aadhaarFileType: '',
       aadhaarDataUrl: '',
+      aadhaarBackFileName: '',
+      aadhaarBackFileType: '',
+      aadhaarBackDataUrl: '',
       aadhaarUploadedAt: ''
     }, e));
     safeWrite(STORAGE_KEY_ROSTER, seeded);
@@ -230,6 +242,10 @@ const AlgoriseAttendance = (function() {
       shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',
       basic: Number(payload.basic || prev.basic || 13500),
       age: Number(payload.age || prev.age || 30),
+      dob: payload.dob || prev.dob || '',
+      gender: payload.gender || prev.gender || '',
+      fatherName: payload.fatherName || prev.fatherName || '',
+      address: payload.address || prev.address || '',
       uan: payload.uan || prev.uan || ('10123456' + parsed.last4),
       esicNo: payload.esicNo !== undefined ? payload.esicNo : (prev.esicNo || ('371000' + parsed.last4)),
       machines: Number(payload.machines || prev.machines || 2),
@@ -239,8 +255,11 @@ const AlgoriseAttendance = (function() {
       aadhaarFileName: payload.fileName,
       aadhaarFileType: payload.fileType || 'image/jpeg',
       aadhaarDataUrl: payload.fileDataUrl || prev.aadhaarDataUrl || '',
+      aadhaarBackFileName: payload.backFileName || prev.aadhaarBackFileName || '',
+      aadhaarBackFileType: payload.backFileType || prev.aadhaarBackFileType || '',
+      aadhaarBackDataUrl: payload.backFileDataUrl || prev.aadhaarBackDataUrl || '',
       aadhaarUploadedAt: new Date().toISOString().slice(0, 10),
-      aadhaarSha256: simpleDigestHex(parsed.digits + '|' + payload.fileName)
+      aadhaarSha256: simpleDigestHex(parsed.digits + '|' + payload.fileName + '|' + (payload.backFileName || ''))
     };
 
     if (existingIdx !== -1) {

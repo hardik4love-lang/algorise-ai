@@ -361,26 +361,43 @@
       <form onsubmit="submitNewEmployee(event)" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
           <div>
+            <label for="empAadhaarFileIn" class="block text-xs font-medium text-slate-600 mb-1">1. Aadhaar FRONT (Name, Photo, DOB) *</label>
+            <input id="empAadhaarFileIn" type="file" accept="image/*,.pdf" required onchange="scanHrmsAadhaarFiles()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label for="empAadhaarBackFileIn" class="block text-xs font-medium text-slate-600 mb-1">2. Aadhaar BACK (Address, S/O)</label>
+            <input id="empAadhaarBackFileIn" type="file" accept="image/*,.pdf" onchange="scanHrmsAadhaarFiles()" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+          </div>
+        </div>
+        <div id="hrmsAadhaarOcrStatus" class="text-[11px] font-semibold text-emerald-700 hidden"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
             <label for="empAadhaarIn" class="block text-xs font-medium text-slate-600 mb-1">12-Digit Aadhaar Number *</label>
-            <input id="empAadhaarIn" type="text" maxlength="14" required placeholder="9876 5432 4829" oninput="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+            <input id="empAadhaarIn" type="text" maxlength="14" required placeholder="8573 7919 0767" oninput="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
           </div>
           <div>
             <label for="empCodeIn" class="block text-xs font-medium text-slate-600 mb-1">Employee ID (Full 12-Digit Aadhaar)</label>
             <input id="empCodeIn" type="text" readonly required placeholder="Auto 12-Digit Aadhaar" class="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs num font-bold text-emerald-700" />
           </div>
         </div>
-        <div>
-          <label for="empAadhaarFileIn" class="block text-xs font-medium text-slate-600 mb-1">Upload Aadhaar Card (Image / PDF) *</label>
-          <input id="empAadhaarFileIn" type="file" accept="image/*,.pdf" required onchange="syncEmpIdFromAadhaar()" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
-        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="empNameIn" class="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
-            <input id="empNameIn" type="text" required placeholder="Kiran Solanki" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="empNameIn" type="text" required placeholder="Auto-filled or type name" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
           <div>
             <label for="empDeptIn" class="block text-xs font-medium text-slate-600 mb-1">Department</label>
-            <input id="empDeptIn" type="text" required value="Dyeing &amp; Finishing" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            <input id="empDeptIn" type="text" required value="Folding" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="empDobIn" class="block text-xs font-medium text-slate-600 mb-1">DOB &amp; Gender</label>
+            <input id="empDobIn" type="text" placeholder="01/01/1994 • Male" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="empAddrIn" class="block text-xs font-medium text-slate-600 mb-1">S/O &amp; Address</label>
+            <input id="empAddrIn" type="text" placeholder="Village, Post, District, PIN" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </div>
         </div>
           <div>
@@ -467,6 +484,7 @@
 
   <script src="/config.js"></script>
   <script src="/assets/algorise-shell.js"></script>
+  <script src="/algorise-payroll/assets/vendor/aadhaar-ocr.js"></script>
   <script>
     let _lastPayroll = null;
     let _camStream = null;
@@ -477,6 +495,7 @@
       defaults() {
         return {
           employees: [
+            { emp_code: "857379190767", full_name: "Sunil Kumar", department: "Folding", designation: "Machine Operator", shift_name: "Day Shift A (08:30-19:00)", monthly_basic_inr: 13500, pf_applicable: true, esic_applicable: true, face_template_hash: "a857379190767c01", aadhaar_masked: "XXXX-XXXX-0767", dob: "01/01/1994", address: "Nagwan, Gaya, Bihar - 824210" },
             { emp_code: "EMP-002", full_name: "Dheeraj Kumar Singh", department: "RO Plant", designation: "Department Head", shift_name: "Day Shift A (08:30-19:00)", monthly_basic_inr: 16000, pf_applicable: true, esic_applicable: true, face_template_hash: "8f29a10c4d77e2b1" },
             { emp_code: "EMP-004", full_name: "Nurzan Kumari Jmaludin", department: "Maintenance", designation: "Maintenance Lead", shift_name: "Day Shift A (08:30-19:00)", monthly_basic_inr: 14500, pf_applicable: true, esic_applicable: true, face_template_hash: "4b17e90c33a1f822" },
             { emp_code: "EMP-005", full_name: "Aman Sanjay Pandey", department: "Spotting", designation: "Section Incharge", shift_name: "Day Shift A (08:30-19:00)", monthly_basic_inr: 14000, pf_applicable: true, esic_applicable: true, face_template_hash: "71d0a82f9c55b012" },
@@ -514,7 +533,14 @@
       get() {
         try {
           const raw = localStorage.getItem(this.key);
-          if (raw) return JSON.parse(raw);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.employees && !parsed.employees.some(e => e.emp_code === "857379190767")) {
+              parsed.employees.unshift(this.defaults().employees[0]);
+              localStorage.setItem(this.key, JSON.stringify(parsed));
+            }
+            return parsed;
+          }
         } catch(e) {}
         const d = this.defaults();
         localStorage.setItem(this.key, JSON.stringify(d));
@@ -881,17 +907,55 @@
       codeIn.value = clean12.length === 12 ? clean12 : "";
     }
 
+    async function scanHrmsAadhaarFiles() {
+      syncEmpIdFromAadhaar();
+      const fEl = document.getElementById("empAadhaarFileIn");
+      const bEl = document.getElementById("empAadhaarBackFileIn");
+      const stEl = document.getElementById("hrmsAadhaarOcrStatus");
+      const fFile = fEl && fEl.files && fEl.files[0];
+      const bFile = bEl && bEl.files && bEl.files[0];
+      if ((!fFile && !bFile) || typeof AlgoriseAadhaarOCR === "undefined") return;
+      stEl.classList.remove("hidden");
+      stEl.textContent = "Scanning Aadhaar Front & Back via OCR...";
+      try {
+        const res = await AlgoriseAadhaarOCR.scanFiles({
+          frontFile: fFile || null,
+          backFile: bFile || null,
+          onProgress: m => { stEl.textContent = m; }
+        });
+        if (res.aadhaarNumber) {
+          document.getElementById("empAadhaarIn").value = res.aadhaarNumber;
+          syncEmpIdFromAadhaar();
+        }
+        if (res.name && !document.getElementById("empNameIn").value.trim()) {
+          document.getElementById("empNameIn").value = res.name;
+        }
+        if (res.dob || res.gender) {
+          document.getElementById("empDobIn").value = [res.dob, res.gender].filter(Boolean).join(" • ");
+        }
+        if (res.fatherName || res.address) {
+          document.getElementById("empAddrIn").value = [res.fatherName, res.address].filter(Boolean).join(", ").slice(0, 140);
+        }
+        stEl.textContent = res.aadhaarNumber
+          ? `OCR Extracted: ID ${res.aadhaarNumber}${res.name ? " • " + res.name : ""}${res.dob ? " • DOB " + res.dob : ""}`
+          : "Aadhaar files attached (enter/confirm 12-digit number below).";
+      } catch (err) {
+        stEl.textContent = "Aadhaar attached; verify 12-digit number below.";
+      }
+    }
+
     async function submitNewEmployee(e) {
       e.preventDefault();
       syncEmpIdFromAadhaar();
       const digits = String(document.getElementById("empAadhaarIn").value || "").replace(/\D+/g, "");
       const fileEl = document.getElementById("empAadhaarFileIn");
+      const backEl = document.getElementById("empAadhaarBackFileIn");
       if (!/^\d{12}$/.test(digits)) {
         document.getElementById("punchStatusOut").textContent = "Aadhaar validation error: enter a 12-digit Aadhaar number (full 12 digits become Employee ID).";
         return;
       }
       if (!fileEl || !fileEl.files || !fileEl.files[0]) {
-        document.getElementById("punchStatusOut").textContent = "Aadhaar card upload is mandatory.";
+        document.getElementById("punchStatusOut").textContent = "Aadhaar Front card upload is mandatory.";
         return;
       }
       const last4 = digits.slice(-4);
@@ -904,6 +968,9 @@
           emp_code: digits,
           aadhaar_masked: `XXXX-XXXX-${last4}`,
           aadhaar_file: fileEl.files[0].name,
+          aadhaar_back_file: (backEl && backEl.files && backEl.files[0]) ? backEl.files[0].name : "",
+          dob: (document.getElementById("empDobIn") || {}).value || "",
+          address: (document.getElementById("empAddrIn") || {}).value || "",
           full_name: document.getElementById("empNameIn").value.trim(),
           department: document.getElementById("empDeptIn").value.trim(),
           designation: document.getElementById("empDesigIn").value.trim(),

@@ -313,7 +313,9 @@
             </div>
             <div style="font-size:11px;color:#99f6e4;margin-top:2px;font-family:monospace;">
               UAN: ${esc(emp.uan || 'Verified')} &bull; ESIC: ${esc(emp.esicNo || 'N/A')}
+              ${emp.dob ? ` &bull; DOB: ${esc(emp.dob)}` : ''}${emp.gender ? ` (${esc(emp.gender)})` : ''}
             </div>
+            ${emp.fatherName || emp.address ? `<div style="font-size:11px;color:#e2e8f0;margin-top:2px;">${emp.fatherName ? esc(emp.fatherName) + ' &bull; ' : ''}${esc(emp.address || '')}</div>` : ''}
           </div>
         </div>
         <button type="button" id="algCloseCardBtn" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">Close &times;</button>

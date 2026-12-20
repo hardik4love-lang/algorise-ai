@@ -1561,13 +1561,23 @@ const AlgorisePages = (function() {
     render();
   }
 
-  // Shared Aadhaar KYC File Reader + Full 12-Digit Aadhaar Auto-ID Binder
+  // Shared Aadhaar KYC Front + Back File Reader + Auto-OCR Scanner + Full 12-Digit Auto-ID Binder
   function bindAadhaarUploader(cfg) {
-    const { root, fileId, numId, codeId, previewId, state } = cfg;
+    const {
+      root, fileId, backFileId, numId, codeId, nameId, dobId, ageId, genderId, fatherId, addressId, previewId, statusId, state
+    } = cfg;
     const fileEl = root.querySelector('#' + fileId);
+    const backEl = backFileId ? root.querySelector('#' + backFileId) : null;
     const numEl = root.querySelector('#' + numId);
     const codeEl = root.querySelector('#' + codeId);
+    const nameEl = nameId ? root.querySelector('#' + nameId) : null;
+    const dobEl = dobId ? root.querySelector('#' + dobId) : null;
+    const ageEl = ageId ? root.querySelector('#' + ageId) : null;
+    const genderEl = genderId ? root.querySelector('#' + genderId) : null;
+    const fatherEl = fatherId ? root.querySelector('#' + fatherId) : null;
+    const addressEl = addressId ? root.querySelector('#' + addressId) : null;
     const previewEl = root.querySelector('#' + previewId);
+    const statusEl = statusId ? root.querySelector('#' + statusId) : null;
 
     function syncIdFromNumber() {
       const parsed = AlgoriseAttendance.parseAadhaarInput(numEl.value);
@@ -1587,53 +1597,111 @@ const AlgorisePages = (function() {
       }
     }
 
-    if (numEl) numEl.oninput = syncIdFromNumber;
+    function renderThumbnails() {
+      if (!previewEl) return;
+      const cards = [];
+      if (state.fileName) {
+        cards.push(`
+          <div class="d-flex align-items-center gap-2 p-2 rounded border bg-light flex-grow-1">
+            ${state.fileDataUrl ? `<img src="${state.fileDataUrl}" style="height:52px;width:82px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '<span class="badge bg-info">PDF</span>'}
+            <div class="small"><strong class="text-success d-block">Front Card</strong>${esc(state.fileName)}</div>
+          </div>`);
+      }
+      if (state.backFileName) {
+        cards.push(`
+          <div class="d-flex align-items-center gap-2 p-2 rounded border bg-light flex-grow-1">
+            ${state.backFileDataUrl ? `<img src="${state.backFileDataUrl}" style="height:52px;width:82px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">` : '<span class="badge bg-info">PDF</span>'}
+            <div class="small"><strong class="text-success d-block">Back Card</strong>${esc(state.backFileName)}</div>
+          </div>`);
+      }
+      previewEl.innerHTML = cards.length ? `<div class="d-flex gap-2 flex-wrap">${cards.join('')}</div>` : '';
+    }
 
-    if (fileEl) {
-      fileEl.onchange = function() {
-        const f = fileEl.files && fileEl.files[0];
-        if (!f) return;
-        state.fileName = f.name;
-        state.fileType = f.type || (f.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+    async function runOcrIfReady() {
+      const fFile = fileEl && fileEl.files && fileEl.files[0];
+      const bFile = backEl && backEl.files && backEl.files[0];
+      if (!fFile && !bFile) return;
 
-        // Auto-extract 12 digits if present in filename and number input is empty
-        const match12 = f.name.match(/(\d{12})/);
-        if (match12 && numEl && !numEl.value.trim()) {
-          numEl.value = match12[1];
+      if (fFile) {
+        state.fileName = fFile.name;
+        state.fileType = fFile.type || (fFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+      }
+      if (bFile) {
+        state.backFileName = bFile.name;
+        state.backFileType = bFile.type || (bFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+      }
+
+      if (typeof AlgoriseAadhaarOCR === 'undefined') {
+        // Basic FileReader fallback if OCR script didn't load
+        renderThumbnails();
+        return;
+      }
+
+      if (statusEl) {
+        statusEl.innerHTML = '<span class="badge bg-warning text-dark">Scanning Aadhaar Front &amp; Back via OCR...</span>';
+      }
+
+      try {
+        const res = await AlgoriseAadhaarOCR.scanFiles({
+          frontFile: fFile || null,
+          backFile: bFile || null,
+          onProgress: msg => {
+            if (statusEl) statusEl.innerHTML = `<span class="badge bg-warning text-dark">${esc(msg)}</span>`;
+          }
+        });
+
+        if (res.frontPreview) state.fileDataUrl = res.frontPreview;
+        if (res.backPreview) state.backFileDataUrl = res.backPreview;
+        renderThumbnails();
+
+        const filled = [];
+        if (res.aadhaarNumber && (!numEl.value.trim() || res.verhoeffValid)) {
+          numEl.value = res.aadhaarNumber;
           syncIdFromNumber();
+          filled.push('ID: ' + res.aadhaarNumber);
+        }
+        if (res.name && nameEl && !nameEl.value.trim()) {
+          nameEl.value = res.name;
+          filled.push(res.name);
+        }
+        if (res.dob && dobEl) {
+          dobEl.value = res.dob;
+          state.dob = res.dob;
+          filled.push('DOB ' + res.dob);
+        }
+        if (res.age && ageEl) {
+          ageEl.value = res.age;
+          state.age = res.age;
+        }
+        if (res.gender && genderEl) {
+          genderEl.value = res.gender;
+          state.gender = res.gender;
+        }
+        if (res.fatherName && fatherEl && !fatherEl.value.trim()) {
+          fatherEl.value = res.fatherName;
+          state.fatherName = res.fatherName;
+        }
+        if (res.address && addressEl && !addressEl.value.trim()) {
+          addressEl.value = res.address;
+          state.address = res.address;
         }
 
-        const reader = new FileReader();
-        reader.onload = function(ev) {
-          const dataUrl = ev.target.result;
-          if (state.fileType.startsWith('image/')) {
-            const img = new Image();
-            img.onload = function() {
-              const maxW = 720;
-              const scale = Math.min(1, maxW / (img.width || maxW));
-              const c = document.createElement('canvas');
-              c.width = Math.round((img.width || 400) * scale);
-              c.height = Math.round((img.height || 260) * scale);
-              c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-              state.fileDataUrl = c.toDataURL('image/jpeg', 0.72);
-              if (previewEl) {
-                previewEl.innerHTML = `<div class="d-flex align-items-center gap-2 p-2 rounded border bg-light">
-                  <img src="${state.fileDataUrl}" style="height:48px;width:72px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;">
-                  <div class="small"><strong class="text-success">Aadhaar Attached:</strong> ${esc(f.name)}</div>
-                </div>`;
-              }
-            };
-            img.src = dataUrl;
-          } else {
-            state.fileDataUrl = dataUrl.length <= 450000 ? dataUrl : '';
-            if (previewEl) {
-              previewEl.innerHTML = `<div class="p-2 rounded border bg-light small"><strong class="text-success">PDF Aadhaar Attached:</strong> ${esc(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)</div>`;
-            }
-          }
-        };
-        reader.readAsDataURL(f);
-      };
+        if (statusEl) {
+          statusEl.innerHTML = filled.length
+            ? `<span class="badge bg-success">Auto-OCR Verified: ${esc(filled.join(' • '))}</span>`
+            : `<span class="badge bg-secondary">Card attached (${res.verhoeffValid ? 'Checksum OK' : 'Verify 12-digit number below'})</span>`;
+        }
+      } catch (err) {
+        renderThumbnails();
+        if (statusEl) {
+          statusEl.innerHTML = '<span class="badge bg-info text-dark">Card attached (enter/verify 12-digit Aadhaar below)</span>';
+        }
+      }
     }
+
+    if (numEl) numEl.oninput = syncIdFromNumber;
+    if (fileEl) fileEl.onchange = runOcrIfReady;
+    if (backEl) backEl.onchange = runOcrIfReady;
     return { syncIdFromNumber };
   }
 
@@ -1706,37 +1774,51 @@ const AlgorisePages = (function() {
             <div class="modal-header"><h5 class="modal-title" id="aadhModalTitle">Upload Aadhaar Card &amp; Auto-Assign Full Aadhaar ID</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('aadhaarOnboardModal')"></button></div>
             <div class="modal-body">
               <div class="alert alert-info py-2 small mb-3">
-                <strong>Policy Rule (5,000+ Staff Scale):</strong> Uploading an employee's Aadhaar Card is mandatory. Their <strong>full 12-digit Aadhaar number</strong> automatically becomes their unique, collision-free <strong>Employee ID</strong>.
+                <strong>Policy Rule (5,000+ Staff Scale):</strong> Upload both Front &amp; Back of the Aadhaar Card — our built-in OCR automatically reads the <strong>full 12-digit Aadhaar (Employee ID)</strong>, Name, DOB, Father's Name, and Address.
+              </div>
+              <div class="row g-2 mb-2 p-2 rounded border bg-light">
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label>
+                  <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label>
+                  <input type="file" id="aoAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 mt-2" id="aoOcrStatus"></div>
+                <div class="col-12 mt-1" id="aoFilePreview"></div>
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-md-5"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="e.g. Rameshbhai Patel"></div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label>
+                  <input id="aoAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">Auto Employee ID (Full 12-Digit Aadhaar)</label>
+                  <input id="aoEmpCode" readonly class="form-control form-control-sm font-monospace bg-white" placeholder="Auto (12-Digit Aadhaar)">
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-5"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
                 <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="aoDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
-                <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="14500"></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="13500"></div>
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-md-6"><label class="form-label small fw-semibold">Designation</label><input id="aoDesig" class="form-control form-control-sm" value="Machine Operator"></div>
-                <div class="col-md-6"><label class="form-label small fw-semibold">Shift</label>
+                <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="aoDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
+                <div class="col-md-2"><label class="form-label small fw-semibold">Age</label><input type="number" id="aoAge" class="form-control form-control-sm" value="30"></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Gender</label><select id="aoGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">S/O / Father Name</label><input id="aoFather" class="form-control form-control-sm" placeholder="S/O: Sukdev Chaudhari"></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><input id="aoDesig" class="form-control form-control-sm" value="Machine Operator"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Shift</label>
                   <select id="aoShift" class="form-select form-select-sm">
                     <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
                     <option value="Night Shift B (19:30-06:00)">Night Shift B (19:30-06:00)</option>
                     <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
                   </select>
                 </div>
-              </div>
-              <div class="row g-2 mb-2 p-2 rounded border bg-light">
-                <div class="col-md-4">
-                  <label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label>
-                  <input id="aoAadhaarNum" maxlength="14" class="form-control form-control-sm font-monospace" placeholder="9876 5432 4829">
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label small fw-semibold">Auto Employee ID (Full Aadhaar)</label>
-                  <input id="aoEmpCode" readonly class="form-control form-control-sm font-monospace bg-white" placeholder="Auto (12-Digit Aadhaar)">
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label>
-                  <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
-                </div>
-                <div class="col-12 mt-2" id="aoFilePreview"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Aadhaar Address</label><input id="aoAddress" class="form-control form-control-sm" placeholder="Village, Post, District, PIN"></div>
               </div>
             </div>
             <div class="modal-footer">
@@ -1761,17 +1843,27 @@ const AlgorisePages = (function() {
         uploadState = { existingCode: existingEmp ? existingEmp.code : '' };
         root.querySelector('#aadhModalTitle').textContent = existingEmp
           ? `Upload Aadhaar Card for ${existingEmp.employee}`
-          : 'Onboard Employee via Aadhaar Card (Full 12-Digit Aadhaar = Employee ID)';
+          : 'Onboard Employee via Aadhaar Card (Front & Back OCR + Full 12-Digit ID)';
         root.querySelector('#aoName').value = existingEmp ? existingEmp.employee : '';
         root.querySelector('#aoDept').value = existingEmp ? existingEmp.dept : 'FOLDING';
-        root.querySelector('#aoBasic').value = existingEmp ? existingEmp.basic : 14500;
+        root.querySelector('#aoBasic').value = existingEmp ? existingEmp.basic : 13500;
+        root.querySelector('#aoDob').value = existingEmp ? (existingEmp.dob || '') : '';
+        root.querySelector('#aoAge').value = existingEmp ? (existingEmp.age || 30) : 30;
+        root.querySelector('#aoGender').value = existingEmp ? (existingEmp.gender || '') : '';
+        root.querySelector('#aoFather').value = existingEmp ? (existingEmp.fatherName || '') : '';
+        root.querySelector('#aoAddress').value = existingEmp ? (existingEmp.address || '') : '';
         root.querySelector('#aoDesig').value = existingEmp ? existingEmp.designation : 'Machine Operator';
         root.querySelector('#aoShift').value = existingEmp ? existingEmp.shift : 'Day Shift A (08:30-19:00)';
         root.querySelector('#aoAadhaarNum').value = '';
         root.querySelector('#aoEmpCode').value = '';
+        root.querySelector('#aoOcrStatus').innerHTML = '';
         root.querySelector('#aoFilePreview').innerHTML = '';
         bindAadhaarUploader({
-          root, fileId: 'aoAadhaarFile', numId: 'aoAadhaarNum', codeId: 'aoEmpCode', previewId: 'aoFilePreview', state: uploadState
+          root, fileId: 'aoAadhaarFile', backFileId: 'aoAadhaarBackFile',
+          numId: 'aoAadhaarNum', codeId: 'aoEmpCode', nameId: 'aoName',
+          dobId: 'aoDob', ageId: 'aoAge', genderId: 'aoGender',
+          fatherId: 'aoFather', addressId: 'aoAddress',
+          previewId: 'aoFilePreview', statusId: 'aoOcrStatus', state: uploadState
         });
         openModal('aadhaarOnboardModal');
       }
@@ -1789,13 +1881,20 @@ const AlgorisePages = (function() {
             <div class="p-3 rounded border bg-light mb-3 small">
               <div><strong>Employee ID (Full 12-Digit Aadhaar):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
               <div class="mt-1"><strong>Name:</strong> ${esc(emp.employee)} &bull; <strong>Department:</strong> ${esc(emp.dept)}</div>
+              ${emp.dob || emp.gender ? `<div class="mt-1"><strong>DOB / Gender:</strong> ${esc(emp.dob || '-')} ${emp.gender ? '(' + esc(emp.gender) + ')' : ''} &bull; <strong>Age:</strong> ${emp.age || 30}</div>` : ''}
+              ${emp.fatherName || emp.address ? `<div class="mt-1"><strong>Guardian &amp; Address:</strong> ${esc(emp.fatherName || '')} ${emp.address ? '— ' + esc(emp.address) : ''}</div>` : ''}
               <div class="mt-1"><strong>Masked Aadhaar Number:</strong> <span class="font-monospace fw-bold text-success">${esc(emp.aadhaarMasked)}</span></div>
-              <div class="mt-1"><strong>Uploaded File:</strong> ${esc(emp.aadhaarFileName)} (Verified on ${esc(emp.aadhaarUploadedAt)})</div>
+              <div class="mt-1"><strong>Uploaded Files:</strong> ${esc(emp.aadhaarFileName)}${emp.aadhaarBackFileName ? ' &amp; ' + esc(emp.aadhaarBackFileName) : ''} (Verified on ${esc(emp.aadhaarUploadedAt)})</div>
               <div class="mt-1"><strong>Verification SHA-256:</strong> <span class="font-monospace text-muted">${esc(emp.aadhaarSha256)}</span></div>
             </div>
-            ${emp.aadhaarDataUrl && emp.aadhaarFileType && emp.aadhaarFileType.startsWith('image/')
-              ? `<div class="text-center"><img src="${emp.aadhaarDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:360px;" alt="Aadhaar Document"></div>`
-              : `<div class="alert alert-secondary small mb-0">Document stored safely: <strong>${esc(emp.aadhaarFileName)}</strong> (${esc(emp.aadhaarFileType)})</div>`}`;
+            <div class="row g-3">
+              ${emp.aadhaarDataUrl && emp.aadhaarFileType && emp.aadhaarFileType.startsWith('image/')
+                ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Front</div><img src="${emp.aadhaarDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Front"></div>` : ''}
+              ${emp.aadhaarBackDataUrl && emp.aadhaarBackFileType && emp.aadhaarBackFileType.startsWith('image/')
+                ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Back</div><img src="${emp.aadhaarBackDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Back"></div>` : ''}
+              ${!emp.aadhaarDataUrl && !emp.aadhaarBackDataUrl
+                ? `<div class="col-12"><div class="alert alert-secondary small mb-0">Verified KYC Profile stored safely (${esc(emp.aadhaarFileName)}). Re-upload Front/Back images via Update Aadhaar to preview photos locally in this browser.</div></div>` : ''}
+            </div>`;
           openModal('aadhaarViewModal');
         };
       });
@@ -1807,11 +1906,19 @@ const AlgorisePages = (function() {
           fileName: uploadState.fileName,
           fileType: uploadState.fileType,
           fileDataUrl: uploadState.fileDataUrl,
+          backFileName: uploadState.backFileName,
+          backFileType: uploadState.backFileType,
+          backFileDataUrl: uploadState.backFileDataUrl,
           employee: root.querySelector('#aoName').value,
           dept: root.querySelector('#aoDept').value,
           designation: root.querySelector('#aoDesig').value,
           shift: root.querySelector('#aoShift').value,
-          basic: Number(root.querySelector('#aoBasic').value || 14500)
+          basic: Number(root.querySelector('#aoBasic').value || 13500),
+          dob: root.querySelector('#aoDob').value || uploadState.dob || '',
+          age: Number(root.querySelector('#aoAge').value || uploadState.age || 30),
+          gender: root.querySelector('#aoGender').value || uploadState.gender || '',
+          fatherName: root.querySelector('#aoFather').value || uploadState.fatherName || '',
+          address: root.querySelector('#aoAddress').value || uploadState.address || ''
         });
         if (res.error) {
           toast(res.message, 'danger');
@@ -1833,12 +1940,22 @@ const AlgorisePages = (function() {
       <div class="card border-0 shadow-sm" style="border-radius:12px;">
         <div class="card-body">
           <div class="alert alert-primary small mb-3">
-            <strong>UIDAI Onboarding Rule (5,000+ Scale):</strong> Every employee must upload their Aadhaar Card image/PDF. Their permanent <strong>Employee ID is automatically set to their full 12-digit Aadhaar number</strong> and synced to Attendance &amp; Payroll.
+            <strong>UIDAI Auto-OCR Onboarding (5,000+ Scale):</strong> Upload Front &amp; Back of the Aadhaar Card to automatically extract Name, DOB, Age, Address &amp; <strong>Full 12-Digit Aadhaar Employee ID</strong>.
           </div>
           <form id="empCreateForm" class="row g-3">
-            <div class="col-md-4"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="e.g. Sureshbhai Solanki"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label><input type="file" id="ecAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm"></div>
+            <div class="col-12" id="ecOcrStatus"></div>
+            <div class="col-12" id="ecFilePreview"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="ecDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><input id="ecDesig" required class="form-control form-control-sm" value="Machine Operator"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="ecDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Age (Years)</label><input type="number" id="ecAge" required min="18" max="75" class="form-control form-control-sm" value="30"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Gender</label><select id="ecGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="13500"></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Shift Schedule</label>
               <select id="ecShift" class="form-select form-select-sm">
                 <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
@@ -1846,13 +1963,8 @@ const AlgorisePages = (function() {
                 <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
               </select>
             </div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic Salary (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="14500"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Age (Years)</label><input type="number" id="ecAge" required min="18" max="75" class="form-control form-control-sm" value="30"></div>
-            <div class="col-12"><hr class="my-1"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="9876 5432 4829"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Upload Aadhaar Card (Image / PDF) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
-            <div class="col-12" id="ecFilePreview"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="ecFather" class="form-control form-control-sm" placeholder="S/O: Sukdev Chaudhari"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Address</label><input id="ecAddress" class="form-control form-control-sm" placeholder="Nagwan, Gaya, Bihar - 824210"></div>
             <div class="col-12 d-flex gap-2 pt-2">
               <button type="submit" class="btn btn-primary btn-sm px-4">Verify Aadhaar &amp; Onboard Employee</button>
               <a href="employees.html" class="btn btn-outline-secondary btn-sm">View Employee Directory</a>
@@ -1862,7 +1974,11 @@ const AlgorisePages = (function() {
       </div>`;
 
     bindAadhaarUploader({
-      root, fileId: 'ecAadhaarFile', numId: 'ecAadhaarNum', codeId: 'ecEmpCode', previewId: 'ecFilePreview', state
+      root, fileId: 'ecAadhaarFile', backFileId: 'ecAadhaarBackFile',
+      numId: 'ecAadhaarNum', codeId: 'ecEmpCode', nameId: 'ecName',
+      dobId: 'ecDob', ageId: 'ecAge', genderId: 'ecGender',
+      fatherId: 'ecFather', addressId: 'ecAddress',
+      previewId: 'ecFilePreview', statusId: 'ecOcrStatus', state
     });
 
     root.querySelector('#empCreateForm').onsubmit = function(e) {
@@ -1872,12 +1988,19 @@ const AlgorisePages = (function() {
         fileName: state.fileName,
         fileType: state.fileType,
         fileDataUrl: state.fileDataUrl,
+        backFileName: state.backFileName,
+        backFileType: state.backFileType,
+        backFileDataUrl: state.backFileDataUrl,
         employee: root.querySelector('#ecName').value,
         dept: root.querySelector('#ecDept').value,
         designation: root.querySelector('#ecDesig').value,
         shift: root.querySelector('#ecShift').value,
-        basic: Number(root.querySelector('#ecBasic').value || 14500),
-        age: Number(root.querySelector('#ecAge').value || 30)
+        basic: Number(root.querySelector('#ecBasic').value || 13500),
+        age: Number(root.querySelector('#ecAge').value || 30),
+        dob: root.querySelector('#ecDob').value || state.dob || '',
+        gender: root.querySelector('#ecGender').value || state.gender || '',
+        fatherName: root.querySelector('#ecFather').value || state.fatherName || '',
+        address: root.querySelector('#ecAddress').value || state.address || ''
       });
       if (res.error) {
         toast(res.message, 'danger');
