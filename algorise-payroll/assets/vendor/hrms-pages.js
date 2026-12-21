@@ -360,8 +360,8 @@ const AlgorisePages = (function() {
             </div>
           </div></div>
         </div>
-        <div class="modal fade" id="attAddEmpModal" tabindex="-1">
-          <div class="modal-dialog modal-lg"><div class="modal-content">
+        <div class="modal fade" id="attAddEmpModal" tabindex="-1" style="z-index:1060;">
+          <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header">
               <h5 class="modal-title fw-bold">Add / Onboard Employee via Aadhaar (Auto-Extract Photo &amp; Details)</h5>
               <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attAddEmpModal')"></button>
@@ -400,7 +400,7 @@ const AlgorisePages = (function() {
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-4"><label class="form-label small fw-semibold">First Name *</label><input id="attAddFirst" class="form-control form-control-sm" placeholder="First"></div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Middle Name</label><input id="attAddMiddle" class="form-control form-control-sm" placeholder="Middle / S/O"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Middle Name</label><input id="attAddMiddle" class="form-control form-control-sm" placeholder="Middle Name"></div>
                 <div class="col-md-4"><label class="form-label small fw-semibold">Last Name</label><input id="attAddLast" class="form-control form-control-sm" placeholder="Surname"></div>
               </div>
               <div class="row g-2 mb-2">
@@ -2826,7 +2826,7 @@ const AlgorisePages = (function() {
                     </div>
                     <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Middle Name</label>
-                      <input id="supMiddleName" class="form-control form-control-sm" placeholder="Middle / S/O">
+                      <input id="supMiddleName" class="form-control form-control-sm" placeholder="Middle Name">
                     </div>
                     <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Last Name</label>

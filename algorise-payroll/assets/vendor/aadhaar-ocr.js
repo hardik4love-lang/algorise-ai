@@ -298,14 +298,9 @@ const AlgoriseAadhaarOCR = (function() {
     return { fatherName, address };
   }
 
-  function splitIndianName(fullName, fatherName) {
+  function splitIndianName(fullName) {
     const clean = String(fullName || '').replace(/\s+/g, ' ').trim();
     const parts = clean ? clean.split(' ') : [];
-    const fatherClean = String(fatherName || '')
-      .replace(/^[SDWC]\/[O0][:.\s-]*/i, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const fatherFirst = fatherClean ? fatherClean.split(' ')[0] : '';
 
     if (parts.length >= 3) {
       return {
@@ -317,18 +312,18 @@ const AlgoriseAadhaarOCR = (function() {
     if (parts.length === 2) {
       return {
         firstName: parts[0],
-        middleName: fatherFirst,
+        middleName: '',
         lastName: parts[1]
       };
     }
     if (parts.length === 1) {
       return {
         firstName: parts[0],
-        middleName: fatherFirst,
+        middleName: '',
         lastName: ''
       };
     }
-    return { firstName: '', middleName: fatherFirst, lastName: '' };
+    return { firstName: '', middleName: '', lastName: '' };
   }
 
   function parseAadhaarOcrText(frontText, backText, digitsHintText) {
