@@ -15,17 +15,50 @@ sys.path.insert(0, str(ROOT))
 
 
 @pytest.fixture(scope="module")
-def production_client():
-    previous = dict(__import__("os").environ)
-    __import__("os").environ.update({
+def production_client(tmp_path_factory):
+    import asyncio
+    import os
+    from engine.client_auth import hash_pin
+    from engine.config import get_settings
+    from engine.database import db_manager
+    from engine.models_sqlalchemy import Client
+
+    db_file = tmp_path_factory.mktemp("disconnect_db") / "disconnect_test.db"
+    previous = dict(os.environ)
+    os.environ.update({
         "ENVIRONMENT": "production",
         "MIGRATE_ON_START": "false",
         "REDIS_REQUIRED": "false",
         "ENABLE_EMBEDDED_SCHEDULER": "false",
+        "DATABASE_URL": f"sqlite+aiosqlite:///{db_file.as_posix()}",
         "SECRET_KEY": "test-not-a-real-secret",
         "ADMIN_SECRET": "test-not-a-real-secret",
         "FB_APP_SECRET": "test-not-a-real-secret",
     })
+    get_settings.cache_clear()
+    db_manager.initialize()
+
+    async def seed_test_client():
+        await db_manager.create_tables()
+        async with db_manager.session() as session:
+            session.add(
+                Client(
+                    id="client_demo_merchant",
+                    name="Demo Textile Atelier (Surat)",
+                    tier="Surat Business Pro",
+                    api_key_hash="test_disconnect_client_key_hash",
+                    pin_hash=hash_pin("2026"),
+                    phone="+91 98765 43210",
+                    email="demo@example.com",
+                    city="Surat",
+                    fb_page_id="100000000000001",
+                    fb_page_name="Demo Textile Atelier",
+                    is_active=True,
+                    settings={},
+                )
+            )
+
+    asyncio.run(seed_test_client())
 
     from fastapi.testclient import TestClient
     from engine.main import app
@@ -33,8 +66,11 @@ def production_client():
     with TestClient(app) as client:
         yield client
 
-    __import__("os").environ.clear()
-    __import__("os").environ.update(previous)
+    asyncio.run(db_manager.close())
+    os.environ.clear()
+    os.environ.update(previous)
+    get_settings.cache_clear()
+    db_manager.initialize()
 
 
 def test_the_disconnect_route_exists():

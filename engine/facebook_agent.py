@@ -514,7 +514,7 @@ class FacebookAgentEngine:
         poach_hits = self.detect_poaching_risk(text)
         if not has_phone and not poach_hits:
             return False, ""
-        reason = "phone_exposed" if has_phone else "poach_risk"
+        reason = "poach_risk" if poach_hits else "phone_exposed"
         hidden = self.hide_comment_for_privacy(comment_id, access_token)
         return hidden, (reason if hidden else "")
 

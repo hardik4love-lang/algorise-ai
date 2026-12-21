@@ -1625,7 +1625,7 @@
               await apiFetch('/meta/comments/hide', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ comment_id: c.id })
+                body: JSON.stringify({ comment_id: c.id, client_id: currentClientId, page_id: pageId })
               });
             } catch (_) {}
           }
@@ -1637,7 +1637,7 @@
               const rResp = await apiFetch('/meta/comments/reply', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ comment_id: c.id, message: replyMsg })
+                body: JSON.stringify({ comment_id: c.id, message: replyMsg, client_id: currentClientId, page_id: pageId })
               });
               if (rResp.ok) repliesSent++;
             } catch (_) {}
@@ -1753,7 +1753,7 @@
         return;
       }
       try {
-        const resp = await apiFetch(`/client/${currentClientId}/groups-and-reel`);
+        const resp = await apiFetch(`/client/${currentClientId}/groups-and-reel?pin=${encodeURIComponent(currentPin || '2026')}`);
         if (resp.ok) {
           const data = await resp.json();
           portalAll100Groups = data.groups || [];

@@ -54,7 +54,7 @@ class EnquiryTracking(Base):
     comment_id = Column(String(128), index=True, nullable=False)
     client_id = Column(String(64), index=True)
     page_id = Column(String(64))
-    lead_id = Column(Integer, index=True)
+    lead_id = Column(String(64), index=True)
     created_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -125,11 +125,14 @@ def register_comment(
             session.query(EnquiryTracking)
             .filter(
                 EnquiryTracking.comment_id == comment_id,
-                EnquiryTracking.page_id == (page_id or ""),
+                EnquiryTracking.page_id == (page_id or None),
             )
             .first()
         )
         if existing is not None:
+            if client_id and not existing.client_id:
+                existing.client_id = client_id
+                session.commit()
             return existing.code
 
         code = make_code(comment_id, page_id)
@@ -186,7 +189,7 @@ def resolve(code: Optional[str], session=None) -> Optional[dict]:
             session.close()
 
 
-def attach_lead(code: str, lead_id: int, session=None) -> bool:
+def attach_lead(code: str, lead_id: str | int, session=None) -> bool:
     """Record that an enquiry carrying this code became this lead.
 
     This is the join that makes the funnel honest: the enquiry is now tied
@@ -210,7 +213,7 @@ def attach_lead(code: str, lead_id: int, session=None) -> bool:
         if row is None:
             return False
         if row.lead_id is None:
-            row.lead_id = lead_id
+            row.lead_id = str(lead_id)
             row.converted_at = datetime.now(timezone.utc)
             session.commit()
         return True

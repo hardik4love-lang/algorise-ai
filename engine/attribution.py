@@ -148,10 +148,24 @@ def build_funnel(session, client_id: Optional[str] = None) -> dict[str, Any]:
     Every stage is counted from stored rows. A stage with no evidence is
     reported as zero with a note, never estimated.
     """
-    from engine.models_sqlalchemy import Lead, OutreachMessage
+    from engine.enquiry_tracking import EnquiryTracking, ensure_table as ensure_tracking_table
+    from engine.models_sqlalchemy import Lead, OutreachMessage, ProcessedComment
+    from engine.whatsapp_webhook import InboundMessage, ensure_inbound_table
 
     execs = comment_ids_from_executions(session, client_id)
     replied = {cid: e for cid, e in execs.items() if e["replies"] > 0}
+
+    # Include persistent processed comments so webhook/scheduler replies count too
+    try:
+        ProcessedComment.__table__.create(bind=session.get_bind(), checkfirst=True)
+        q_proc = session.query(ProcessedComment)
+        if client_id:
+            q_proc = q_proc.filter(ProcessedComment.client_id == client_id)
+        for proc in q_proc.all():
+            if proc.reply_id and proc.comment_id not in replied:
+                replied[proc.comment_id] = {"replies": 1, "hides": 1 if proc.hidden else 0}
+    except Exception:
+        pass
 
     q_leads = session.query(Lead)
     if client_id:
@@ -163,19 +177,30 @@ def build_funnel(session, client_id: Optional[str] = None) -> dict[str, Any]:
         l.fb_comment_id: l for l in leads_with_comment
     }
 
-    q_msgs = session.query(OutreachMessage)
-    if client_id:
-        lead_ids = [l.id for l in leads]
-        q_msgs = q_msgs.filter(OutreachMessage.lead_id.in_(lead_ids))
-    messages = q_msgs.all()
-    msgs_by_lead: dict[int, list] = {}
-    for m in messages:
-        msgs_by_lead.setdefault(m.lead_id, []).append(m)
+    lead_ids = [str(l.id) for l in leads]
+    messages = []
+    if lead_ids:
+        q_msgs = session.query(OutreachMessage).filter(OutreachMessage.lead_id.in_(lead_ids))
+        messages = q_msgs.all()
+    elif not client_id:
+        messages = session.query(OutreachMessage).all()
 
     delivered = sum(
         1 for m in messages if (m.status or "").lower() in
         ("delivered", "sent", "read")
     )
+
+    # Also count inbound WhatsApp messages + tracked DM conversions tied to this tenant
+    try:
+        ensure_inbound_table(session)
+        ensure_tracking_table(session)
+        q_in = session.query(InboundMessage)
+        if client_id:
+            q_in = q_in.filter(InboundMessage.client_id == client_id)
+        inbound_rows = q_in.all()
+        delivered += len(inbound_rows)
+    except Exception:
+        pass
 
     outcomes = session.query(CommentOutcome)
     if client_id:

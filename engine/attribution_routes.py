@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/v1/attribution", tags=["attribution"])
 
 class OutcomeRequest(BaseModel):
     comment_id: str = Field(min_length=4, max_length=128)
+    client_id: Optional[str] = Field(default=None, max_length=64)
     outcome: str = Field(pattern="^(converted|lost|pending)$")
     outcome_value_inr: Optional[float] = Field(default=None, ge=0)
     recorded_by: Optional[str] = Field(default=None, max_length=128)
@@ -76,6 +77,7 @@ def pending_outcomes(
         out = [
             {
                 "wa_message_id": r.wa_message_id,
+                "client_id": r.client_id,
                 "from_phone": r.from_phone,
                 "profile_name": r.profile_name,
                 "body": r.body,
@@ -85,7 +87,7 @@ def pending_outcomes(
                 if r.received_at else None,
             }
             for r in rows
-            if r.wa_message_id not in recorded
+            if (r.tracked_comment_id not in recorded) and (r.wa_message_id not in recorded)
         ][:limit]
         return {
             "count": len(out),
@@ -100,6 +102,29 @@ def pending_outcomes(
         session.close()
 
 
+def _resolve_outcome_client_id(session, req: OutcomeRequest) -> str:
+    if req.client_id:
+        return req.client_id
+    from engine.enquiry_tracking import EnquiryTracking, ensure_table as ensure_tracking_table
+    from engine.models_sqlalchemy import Lead
+    from engine.whatsapp_webhook import InboundMessage, ensure_inbound_table
+
+    ensure_tracking_table(session)
+    trk = session.query(EnquiryTracking).filter(EnquiryTracking.comment_id == req.comment_id).first()
+    if trk and trk.client_id:
+        return trk.client_id
+    lead = session.query(Lead).filter(Lead.fb_comment_id == req.comment_id).first()
+    if lead and lead.client_id:
+        return lead.client_id
+    ensure_inbound_table(session)
+    inb = session.query(InboundMessage).filter(
+        (InboundMessage.tracked_comment_id == req.comment_id) | (InboundMessage.wa_message_id == req.comment_id)
+    ).first()
+    if inb and inb.client_id:
+        return inb.client_id
+    return "unassigned"
+
+
 @router.post("/outcome", status_code=201)
 def record_outcome(req: OutcomeRequest, _: Any = Depends(require_api_key)):
     """Record what actually happened to a comment-derived lead.
@@ -112,6 +137,7 @@ def record_outcome(req: OutcomeRequest, _: Any = Depends(require_api_key)):
     session = _session()
     try:
         CommentOutcome.__table__.create(bind=session.get_bind(), checkfirst=True)
+        resolved_client_id = _resolve_outcome_client_id(session, req)
         existing = (
             session.query(CommentOutcome)
             .filter(CommentOutcome.comment_id == req.comment_id)
@@ -120,7 +146,7 @@ def record_outcome(req: OutcomeRequest, _: Any = Depends(require_api_key)):
         if existing is None:
             row = CommentOutcome(
                 comment_id=req.comment_id,
-                client_id="unknown",
+                client_id=resolved_client_id,
                 outcome=req.outcome,
                 outcome_value_inr=req.outcome_value_inr,
                 recorded_by=req.recorded_by,
@@ -128,6 +154,8 @@ def record_outcome(req: OutcomeRequest, _: Any = Depends(require_api_key)):
             )
         else:
             row = existing
+            if req.client_id or row.client_id in (None, "", "unknown", "unassigned"):
+                row.client_id = resolved_client_id
             row.outcome = req.outcome
             row.outcome_value_inr = req.outcome_value_inr
             row.recorded_by = req.recorded_by or row.recorded_by

@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 
 from engine.facebook_agent import FacebookAgentEngine
 from engine.guardrails import safety_gate
-from engine.security import require_api_key
+from engine.security import compute_meta_signature, require_api_key, verify_meta_signature
 
 router = APIRouter(prefix="/api/v1/meta", tags=["meta"])
 
@@ -55,6 +55,7 @@ _PHONE_MASK_RE = re.compile(r"(?:\+?\d[\d\s\-]{8,14}\d)")
 
 class PageFeedRequest(BaseModel):
     page_id: str
+    client_id: Optional[str] = None
     access_token: Optional[str] = Field(
         default=None,
         description="Omit to use the client's stored Meta token. Supplying one "
@@ -65,18 +66,24 @@ class PageFeedRequest(BaseModel):
 
 class CommentsRequest(BaseModel):
     post_id: str
+    client_id: Optional[str] = None
+    page_id: Optional[str] = None
     access_token: Optional[str] = None
     limit: int = Field(default=25, ge=1, le=100)
 
 
 class HideRequest(BaseModel):
     comment_id: str
+    client_id: Optional[str] = None
+    page_id: Optional[str] = None
     access_token: Optional[str] = None
 
 
 class ReplyRequest(BaseModel):
     comment_id: str
     message: str = Field(min_length=1, max_length=2000)
+    client_id: Optional[str] = None
+    page_id: Optional[str] = None
     access_token: Optional[str] = None
 
 
@@ -85,54 +92,134 @@ class ReplyRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _client_token(explicit: Optional[str]) -> str:
-    """Resolve the token to use.
+def _resolve_client_row(session, client_id: Optional[str] = None, page_id: Optional[str] = None):
+    """Resolve the exact tenant Client row by client_id or page_id (never cross-tenant)."""
+    from engine.models_sqlalchemy import Client
+
+    if client_id:
+        return (
+            session.query(Client)
+            .filter(Client.id == client_id, Client.is_active.is_(True))
+            .first()
+        )
+    if page_id:
+        direct = (
+            session.query(Client)
+            .filter(Client.fb_page_id == page_id, Client.is_active.is_(True))
+            .first()
+        )
+        if direct is not None:
+            return direct
+        for candidate in session.query(Client).filter(Client.is_active.is_(True)).all():
+            cfg = candidate.settings if isinstance(candidate.settings, dict) else {}
+            for slot in cfg.get("connected_meta_pages") or []:
+                if isinstance(slot, dict) and str(slot.get("page_id", "")).strip() == page_id:
+                    return candidate
+    return None
+
+
+def _client_token_with_id(
+    explicit: Optional[str],
+    client_id: Optional[str] = None,
+    page_id: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    """Resolve the token and verified tenant client_id.
 
     An explicit token is honoured because onboarding may need it before a
-    token is stored. Once stored, callers should omit it.
+    token is stored. When omitted, client_id or page_id MUST be provided so
+    one tenant can never borrow another tenant's Meta token.
     """
     if explicit:
-        return explicit
-    stored = _stored_client_token()
+        resolved_cid = client_id
+        if not resolved_cid and page_id:
+            from engine.database import sync_session
+
+            session = sync_session()
+            try:
+                row = _resolve_client_row(session, page_id=page_id)
+                if row is not None:
+                    resolved_cid = row.id
+            finally:
+                session.close()
+        return explicit, resolved_cid
+
+    if not client_id and not page_id:
+        raise HTTPException(
+            400,
+            "client_id or page_id is required to resolve a stored Meta access token.",
+        )
+
+    stored, resolved_cid = _stored_client_token_with_id(client_id=client_id, page_id=page_id)
     if not stored:
         raise HTTPException(
             503,
-            "no Meta access token available. Set one on the client record, or "
-            "supply access_token for first-time onboarding.",
+            "no Meta access token available for this client/page. Set one on the "
+            "client record, or supply access_token for first-time onboarding.",
         )
-    return stored
+    return stored, resolved_cid
 
 
-def _stored_client_token() -> Optional[str]:
-    """Return the usable Meta token for the active client.
+def _client_token(
+    explicit: Optional[str],
+    client_id: Optional[str] = None,
+    page_id: Optional[str] = None,
+) -> str:
+    token, _ = _client_token_with_id(explicit, client_id=client_id, page_id=page_id)
+    return token
 
-    The token is stored encrypted, so it has to be decrypted here.
-    Returning the stored value sends the ciphertext to Graph, which
-    fails with "Cannot parse access token".
-    """
+
+def _stored_client_token_with_id(
+    client_id: Optional[str] = None,
+    page_id: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Return (decrypted Meta token, client_id) for the requested tenant."""
+    if not client_id and not page_id:
+        return None, None
+
     from engine.database import sync_session
-    from engine.models_sqlalchemy import Client
     from engine.scheduler import _safe_decrypt
 
     session = sync_session()
     try:
-        row = (
-            session.query(Client)
-            .filter(Client.is_active.is_(True))
-            .first()
-        )
+        row = _resolve_client_row(session, client_id=client_id, page_id=page_id)
         if not row or not row.fb_access_token:
-            return None
+            return None, row.id if row else None
         if row.fb_access_token.startswith("simulated") or \
                 row.fb_access_token.startswith("dev_"):
-            return None
-        return _safe_decrypt(row.fb_access_token) or None
+            return None, row.id
+        return (_safe_decrypt(row.fb_access_token) or None), row.id
     finally:
         session.close()
 
 
+def _stored_client_token(
+    client_id: Optional[str] = None,
+    page_id: Optional[str] = None,
+) -> Optional[str]:
+    """Return the usable Meta token for the specified client or page."""
+    token, _ = _stored_client_token_with_id(client_id=client_id, page_id=page_id)
+    return token
+
+
+def _ensure_meta_hero_bot(session, bot_id: str) -> None:
+    from engine.models_sqlalchemy import HeroBot
+
+    if session.query(HeroBot).filter(HeroBot.id == bot_id).first() is None:
+        session.add(
+            HeroBot(
+                id=bot_id,
+                name=f"Meta Proxy ({bot_id})",
+                sector="marketing",
+                capability=f"Server-side Meta Graph proxy operation {bot_id}",
+                tuned_confidence=0.98,
+                target_latency_ms=150,
+            )
+        )
+        session.flush()
+
+
 def _record(
-    client_id: str,
+    client_id: Optional[str],
     bot_id: str,
     operation: str,
     success: bool,
@@ -141,13 +228,21 @@ def _record(
     reasoning: str = "",
     safety_clearance: bool = True,
 ) -> None:
-    """Persist an execution row with verified causal safety status."""
+    """Persist an execution row with verified foreign keys and causal safety status."""
+    if not client_id:
+        logger.info("meta_proxy {} success={} (no client_id; skipped BotExecution FK row)", operation, success)
+        return
     try:
         from engine.database import sync_session
-        from engine.models_sqlalchemy import BotExecution
+        from engine.models_sqlalchemy import BotExecution, Client
 
         session = sync_session()
         try:
+            client_exists = session.query(Client.id).filter(Client.id == client_id).first() is not None
+            if not client_exists:
+                logger.info("meta_proxy {} skipped BotExecution: client {} not in clients table", operation, client_id)
+                return
+            _ensure_meta_hero_bot(session, bot_id)
             session.add(
                 BotExecution(
                     task_id=(
@@ -156,10 +251,10 @@ def _record(
                     ),
                     bot_id=bot_id,
                     client_id=client_id,
-                    input_payload=operation,
+                    input_payload={"operation": operation},
                     output_data=output,
                     success=success,
-                    reasoning_trace=reasoning,
+                    reasoning_trace={"note": reasoning} if reasoning else None,
                     latency_ms=latency_ms,
                     safety_clearance=safety_clearance,
                 )
@@ -179,7 +274,9 @@ def _record(
 @router.post("/feed")
 async def page_feed(req: PageFeedRequest, _: Any = Depends(require_api_key)):
     """Page posts, fetched server-side."""
-    token = _client_token(req.access_token)
+    token, resolved_cid = _client_token_with_id(
+        req.access_token, client_id=req.client_id, page_id=req.page_id
+    )
     url = (
         f"https://graph.facebook.com/{GRAPH_VERSION}/{req.page_id}/feed"
         f"?fields=id,message,created_time,permalink_url"
@@ -191,20 +288,23 @@ async def page_feed(req: PageFeedRequest, _: Any = Depends(require_api_key)):
     latency = (datetime.now(timezone.utc) - started).total_seconds() * 1000
 
     if resp.status_code != 200:
-        _record("unknown", "meta_feed", "page_feed", False,
-                {"status": resp.status_code}, latency)
+        _record(resolved_cid, "meta_feed", "page_feed", False,
+                {"status": resp.status_code, "page_id": req.page_id}, latency)
         raise HTTPException(502, f"Meta Graph returned {resp.status_code}")
 
     body = resp.json()
-    _record("unknown", "meta_feed", "page_feed", True,
-            {"posts": len(body.get("data", []))}, latency)
+    _record(resolved_cid, "meta_feed", "page_feed", True,
+            {"posts": len(body.get("data", [])), "page_id": req.page_id}, latency)
     return {"posts": body.get("data", []), "paging": body.get("paging")}
 
 
 @router.post("/comments")
 async def post_comments(req: CommentsRequest, _: Any = Depends(require_api_key)):
     """Comments on a post, fetched server-side."""
-    token = _client_token(req.access_token)
+    inferred_page = req.page_id or (req.post_id.split("_")[0] if "_" in req.post_id else None)
+    token, resolved_cid = _client_token_with_id(
+        req.access_token, client_id=req.client_id, page_id=inferred_page
+    )
     url = (
         f"https://graph.facebook.com/{GRAPH_VERSION}/{req.post_id}/comments"
         f"?fields=id,message,created_time,from,is_hidden"
@@ -216,13 +316,13 @@ async def post_comments(req: CommentsRequest, _: Any = Depends(require_api_key))
     latency = (datetime.now(timezone.utc) - started).total_seconds() * 1000
 
     if resp.status_code != 200:
-        _record("unknown", "meta_comments", "post_comments", False,
-                {"status": resp.status_code}, latency)
+        _record(resolved_cid, "meta_comments", "post_comments", False,
+                {"status": resp.status_code, "post_id": req.post_id}, latency)
         raise HTTPException(502, f"Meta Graph returned {resp.status_code}")
 
     body = resp.json()
-    _record("unknown", "meta_comments", "post_comments", True,
-            {"comments": len(body.get("data", []))}, latency)
+    _record(resolved_cid, "meta_comments", "post_comments", True,
+            {"comments": len(body.get("data", [])), "post_id": req.post_id}, latency)
     return {"comments": body.get("data", []), "paging": body.get("paging")}
 
 
@@ -234,14 +334,17 @@ async def post_comments(req: CommentsRequest, _: Any = Depends(require_api_key))
 @router.post("/comments/hide")
 async def hide_comment(req: HideRequest, _: Any = Depends(require_api_key)):
     """Hide a comment. Previously issued from the browser with the page token."""
-    token = _client_token(req.access_token)
+    inferred_page = req.page_id or (req.comment_id.split("_")[0] if "_" in req.comment_id else None)
+    token, resolved_cid = _client_token_with_id(
+        req.access_token, client_id=req.client_id, page_id=inferred_page
+    )
     started = datetime.now(timezone.utc)
     ok = await asyncio.to_thread(_engine.hide_comment_for_privacy, req.comment_id, token)
     latency = (datetime.now(timezone.utc) - started).total_seconds() * 1000
 
     await asyncio.to_thread(
         _record,
-        "unknown", "meta_hide", "hide_comment", ok,
+        resolved_cid, "meta_hide", "hide_comment", ok,
         {"comment_id": req.comment_id, "hidden": ok}, latency,
         reasoning="proxied from dashboard; previously browser-side",
     )
@@ -253,12 +356,13 @@ async def hide_comment(req: HideRequest, _: Any = Depends(require_api_key)):
 @router.post("/comments/reply")
 async def reply_comment(req: ReplyRequest, _: Any = Depends(require_api_key)):
     """Reply to a comment with Causal Safety Gate audit."""
+    inferred_page = req.page_id or (req.comment_id.split("_")[0] if "_" in req.comment_id else None)
     # Deterministic Causal Safety Gate Pre-Flight
     audit_res = safety_gate.audit_detailed("meta_reply", {"message": req.message, "comment_id": req.comment_id})
     if not audit_res.is_approved:
         await asyncio.to_thread(
             _record,
-            "unknown", "meta_reply", "reply_comment", False,
+            req.client_id, "meta_reply", "reply_comment", False,
             {"comment_id": req.comment_id, "error": f"Causal safety block: {audit_res.status_code}"},
             audit_res.latency_ms,
             reasoning=f"Blocked by Algorise Causal Safety Gate: {audit_res.status_code}",
@@ -266,7 +370,9 @@ async def reply_comment(req: ReplyRequest, _: Any = Depends(require_api_key)):
         )
         raise HTTPException(422, f"Reply blocked by Algorise Causal Safety Gate: {audit_res.status_code}")
 
-    token = _client_token(req.access_token)
+    token, resolved_cid = _client_token_with_id(
+        req.access_token, client_id=req.client_id, page_id=inferred_page
+    )
     started = datetime.now(timezone.utc)
     result = await asyncio.to_thread(_engine.reply_to_comment, req.comment_id, req.message, token)
     latency = (datetime.now(timezone.utc) - started).total_seconds() * 1000
@@ -274,7 +380,7 @@ async def reply_comment(req: ReplyRequest, _: Any = Depends(require_api_key)):
     ok = bool(result.get("id"))
     await asyncio.to_thread(
         _record,
-        "unknown", "meta_reply", "reply_comment", ok,
+        resolved_cid, "meta_reply", "reply_comment", ok,
         {"comment_id": req.comment_id, "reply_id": result.get("id"),
          "error": result.get("error")},
         latency,
@@ -287,11 +393,23 @@ async def reply_comment(req: ReplyRequest, _: Any = Depends(require_api_key)):
 
 
 @router.get("/status")
-async def meta_status(_: Any = Depends(require_api_key)):
-    """Whether a Meta token is available, without exposing it."""
-    stored = _stored_client_token()
+async def meta_status(
+    client_id: Optional[str] = None,
+    page_id: Optional[str] = None,
+    _: Any = Depends(require_api_key),
+):
+    """Whether a Meta token is available for the given client/page, without exposing it."""
+    if not client_id and not page_id:
+        return {
+            "configured": False,
+            "graph_version": GRAPH_VERSION,
+            "note": "Supply client_id or page_id to check per-tenant Meta token status.",
+        }
+    stored = _stored_client_token(client_id=client_id, page_id=page_id)
     return {
         "configured": bool(stored),
+        "client_id": client_id,
+        "page_id": page_id,
         "graph_version": GRAPH_VERSION,
         "note": (
             "Calls are proxied server-side. The browser no longer holds a "
@@ -310,16 +428,13 @@ class WebhookSandboxRequest(BaseModel):
 async def verify_webhook_sandbox(req: WebhookSandboxRequest):
     """Deterministic HMAC-SHA256 verification and buyer-intent classification sandbox."""
     t0 = time.perf_counter()
-    digest = "sha256=" + hmac.new(
-        req.secret.encode("utf-8"),
-        req.payload.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    raw_bytes = req.payload.encode("utf-8")
+    digest = compute_meta_signature(raw_bytes, req.secret)
 
     signature_valid = (
         True
         if req.provided_signature is None
-        else hmac.compare_digest(req.provided_signature.strip(), digest)
+        else verify_meta_signature(raw_bytes, req.provided_signature, req.secret)
     )
     if not signature_valid:
         raise HTTPException(status_code=401, detail="Invalid X-Hub-Signature-256")

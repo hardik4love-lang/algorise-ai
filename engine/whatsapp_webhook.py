@@ -24,8 +24,6 @@ challenge is only echoed for an exact token match.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 from datetime import datetime, timezone
@@ -35,10 +33,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from loguru import logger
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
+from sqlalchemy import Column, DateTime, Integer, String, Text
 
 from engine.enquiry_tracking import attach_lead, extract_code, resolve
 from engine.models_sqlalchemy import Base
+from engine.security import enforce_meta_webhook_signature, verify_meta_hub_challenge
 
 router = APIRouter(prefix="/api/v1/whatsapp", tags=["whatsapp"])
 
@@ -63,7 +62,7 @@ class InboundMessage(Base):
     body = Column(Text)
     message_type = Column(String(32))
     timestamp = Column(DateTime(timezone=True))
-    lead_id = Column(Integer, index=True)
+    lead_id = Column(String(64), index=True)
     # Opaque code from the prefilled WhatsApp link, and the comment it
     # resolved to. Null when the buyer removed the reference line or came
     # without one, which is a missing attribution rather than an error.
@@ -118,45 +117,10 @@ def _verify_token() -> str:
     return os.getenv("WHATSAPP_VERIFY_TOKEN", "")
 
 
-def _constant_time_equals(a: str, b: str) -> bool:
-    return hmac.compare_digest(
-        (a or "").encode("utf-8"), (b or "").encode("utf-8")
-    )
-
-
 @router.get("/webhook")
 async def verify_webhook(request: Request) -> Any:
-    """Meta's subscription handshake.
-
-    Query parameters are read from the raw request rather than declared as
-    FastAPI parameters. Meta sends the literal keys ``hub.mode``,
-    ``hub.verify_token`` and ``hub.challenge``, which Python identifiers
-    cannot express, so declaring them would bind the wrong names and the
-    endpoint could never verify a real subscription.
-
-    A wrong token yields 403 rather than echoing the challenge. Echoing it
-    unconditionally would let anyone claim the endpoint.
-    """
-    expected = _verify_token()
-    if not expected:
-        logger.error(
-            "WHATSAPP_VERIFY_TOKEN is not set; the webhook cannot verify"
-        )
-        return PlainTextResponse("verification not configured", status_code=503)
-
-    params = request.query_params
-    mode = params.get("hub.mode", "")
-    supplied = params.get("hub.verify_token", "")
-    challenge = params.get("hub.challenge", "")
-
-    if mode == "subscribe" and _constant_time_equals(supplied, expected):
-        return PlainTextResponse(challenge)
-
-    logger.warning(
-        f"webhook verification failed: mode={mode} "
-        f"token_match={_constant_time_equals(supplied, expected)}"
-    )
-    return PlainTextResponse("forbidden", status_code=403)
+    """Meta's subscription handshake."""
+    return verify_meta_hub_challenge(request, _verify_token())
 
 
 # --- ingestion --------------------------------------------------------------
@@ -171,6 +135,9 @@ def parse_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
     for entry in payload.get("entry", []) or []:
         for change in entry.get("changes", []) or []:
             value = change.get("value") or {}
+            phone_number_id = str(
+                (value.get("metadata") or {}).get("phone_number_id") or ""
+            ).strip()
             contacts = {
                 c.get("wa_id"): c
                 for c in value.get("contacts", []) or []
@@ -179,6 +146,7 @@ def parse_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 sender = msg.get("from", "")
                 out.append({
                     "wa_message_id": msg.get("id", ""),
+                    "phone_number_id": phone_number_id,
                     "from_phone": sender,
                     "profile_name": (
                         contacts.get(sender, {}).get("profile", {}).get("name")
@@ -191,32 +159,50 @@ def parse_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _default_client_id() -> str:
-    """Which client an inbound message belongs to.
-
-    Meta's webhook carries the business account, not the Algorise client, so
-    with a single WhatsApp number the mapping is one-to-one. Overridable
-    because a multi-tenant deployment will need a per-number mapping table.
-    """
+    """Which client an inbound message belongs to when no tenant mapping matches."""
     return os.getenv("WHATSAPP_DEFAULT_CLIENT_ID", "unassigned")
 
 
-def _upsert_lead(session, phone: str, name: str | None, body: str) -> int:
-    """Create a Lead for an unknown number, or return the existing one."""
+def _resolve_client_id_for_phone_number_id(session, phone_number_id: str) -> str:
+    """Map an inbound Meta WhatsApp phone_number_id to its tenant client_id."""
+    if not phone_number_id:
+        return _default_client_id()
+    from engine.models_sqlalchemy import Client
+
+    for client in session.query(Client).filter(Client.is_active.is_(True)).all():
+        cfg = client.settings if isinstance(client.settings, dict) else {}
+        rules = cfg.get("agent_rules") if isinstance(cfg.get("agent_rules"), dict) else {}
+        if str(
+            cfg.get("whatsapp_phone_number_id")
+            or rules.get("whatsapp_phone_number_id")
+            or ""
+        ).strip() == phone_number_id:
+            return client.id
+        if str(client.fb_page_id or "").strip() == phone_number_id:
+            return client.id
+    return _default_client_id()
+
+
+def _upsert_lead(
+    session,
+    client_id: str,
+    phone: str,
+    name: str | None,
+    body: str,
+) -> str:
+    """Create a Lead for an unknown number within a tenant, or return existing Lead.id."""
     from engine.models_sqlalchemy import Lead
 
     existing = (
         session.query(Lead)
-        .filter(Lead.phone == phone)
+        .filter(Lead.client_id == client_id, Lead.phone == phone)
         .first()
     )
     if existing is not None:
-        return existing.id
+        return str(existing.id)
 
     lead = Lead(
-        # client_id is NOT NULL. Omitting it raised an IntegrityError that
-        # the broad handler below swallowed, so the enquiry was acknowledged
-        # and silently discarded.
-        client_id=_default_client_id(),
+        client_id=client_id,
         name=name or f"WhatsApp {phone[-4:]}",
         phone=phone,
         source="whatsapp_inbound",
@@ -226,21 +212,22 @@ def _upsert_lead(session, phone: str, name: str | None, body: str) -> int:
     )
     session.add(lead)
     session.flush()
-    return lead.id
+    return str(lead.id)
 
 
-_inbound_table_ensured = False
+_inbound_table_url: str | None = None
 
 
 def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
     """Process inbound WhatsApp messages synchronously in a dedicated worker thread."""
-    global _inbound_table_ensured
-    from engine.database import sync_session
+    global _inbound_table_url
+    from engine.database import _database_url, sync_session
 
     session = sync_session()
-    if not _inbound_table_ensured:
+    cur_url = _database_url()
+    if _inbound_table_url != cur_url:
         ensure_inbound_table(session)
-        _inbound_table_ensured = True
+        _inbound_table_url = cur_url
 
     stored = 0
     duplicates = 0
@@ -257,30 +244,38 @@ def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
                 duplicates += 1
                 continue
 
+            client_id = _resolve_client_id_for_phone_number_id(
+                session, msg.get("phone_number_id", "")
+            )
+            code = extract_code(msg.get("body"))
+            tracked_comment = None
+            tracked = resolve(code, session=session) if code else None
+            if tracked:
+                tracked_comment = tracked["comment_id"]
+                if not client_id or client_id == "unassigned":
+                    client_id = tracked.get("client_id") or client_id
+            elif code:
+                logger.info(
+                    f"inbound enquiry carried an unknown code: {code}"
+                )
+
             phone = msg["from_phone"]
             lead_id = None
             if phone:
                 try:
                     lead_id = _upsert_lead(
-                        session, phone, msg.get("profile_name"),
+                        session,
+                        client_id,
+                        phone,
+                        msg.get("profile_name"),
                         msg.get("body") or "",
                     )
                 except Exception as exc:  # noqa: BLE001
                     logger.error("could not create lead for {}: {}", str(phone), str(exc))
                     lead_id = None
 
-            code = extract_code(msg.get("body"))
-            tracked_comment = None
-            if code:
-                tracked = resolve(code, session=session)
-                if tracked:
-                    tracked_comment = tracked["comment_id"]
-                    if lead_id:
-                        attach_lead(code, lead_id, session=session)
-                else:
-                    logger.info(
-                        f"inbound enquiry carried an unknown code: {code}"
-                    )
+            if tracked and lead_id:
+                attach_lead(code, lead_id, session=session)
 
             ts = None
             if msg.get("timestamp"):
@@ -294,7 +289,7 @@ def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
             session.add(
                 InboundMessage(
                     wa_message_id=msg["wa_message_id"],
-                    client_id=None,
+                    client_id=client_id,
                     from_phone=phone,
                     profile_name=msg.get("profile_name"),
                     body=msg.get("body"),
@@ -321,12 +316,13 @@ def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
 async def receive_webhook(request: Request) -> Any:
     """Receive an inbound WhatsApp message and record it as a lead.
 
-    Always returns 200 for a well-formed Meta delivery, even when the message
-    cannot be stored. A 5xx makes Meta retry, and a message we already
-    recorded would be duplicated on the retry unless dedupe holds.
+    Enforces Meta X-Hub-Signature-256 verification before processing.
     """
+    raw_body = await request.body()
+    enforce_meta_webhook_signature(raw_body, request.headers.get("X-Hub-Signature-256"))
+
     try:
-        payload = await request.json()
+        payload = json.loads(raw_body.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError):
         logger.warning("webhook received a non-JSON body")
         return PlainTextResponse("bad request", status_code=400)

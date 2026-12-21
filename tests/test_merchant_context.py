@@ -120,16 +120,16 @@ def test_private_dm_uses_the_clients_link(engine):
     dm = engine.build_private_dm("કિંમત?", merchant=ctx)
 
     assert "Delta Sarees" in dm
-    assert "wa.me/9988776655" in dm
+    assert "wa.me/919988776655" in dm
     assert "63552" not in dm
 
 
 def test_whatsapp_link_normalises_the_country_code():
     ctx = MerchantContext(whatsapp_number="+91 98765 43210")
-    assert ctx.whatsapp_link == "https://wa.me/9876543210"
+    assert ctx.whatsapp_link == "https://wa.me/919876543210"
 
     ctx = MerchantContext(whatsapp_number="9876543210")
-    assert ctx.whatsapp_link == "https://wa.me/9876543210"
+    assert ctx.whatsapp_link == "https://wa.me/919876543210"
 
     ctx = MerchantContext(whatsapp_number="")
     assert ctx.whatsapp_link == ""
