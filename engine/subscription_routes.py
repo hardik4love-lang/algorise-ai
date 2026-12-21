@@ -36,11 +36,15 @@ from engine.security import enforce_meta_webhook_signature, verify_meta_hub_chal
 # Domain Services & Bounded Contexts
 from engine.client_billing import PLAN_PRICING, resolve_plan_tier, get_tier_pricing
 from engine.client_auth import hash_pin, verify_pin, verify_client_pin, verify_admin_key
+from engine.aria_conversation import AriaConversationEngine
+from engine.capi import dispatch_capi_event
 from engine.client_agent_ops import (
+    ensure_angel_infotech_client,
     ensure_demo_surat_pro_client,
     load_100_facebook_groups,
     evaluate_nlp_shield,
 )
+from engine.lead_forwarder import LeadForwarder
 from engine.idempotency import idempotency_manager
 
 logger = logging.getLogger("algorise.subscription")
@@ -48,6 +52,8 @@ router = APIRouter(tags=["Subscription & Facebook Agent"])
 settings = get_settings()
 telegram = AlgoriseTelegramService()
 fb_engine = FacebookAgentEngine(api_version=settings.fb_graph_api_version)
+aria_conversation = AriaConversationEngine()
+lead_forwarder = LeadForwarder()
 
 
 def _is_production_env() -> bool:
@@ -101,6 +107,9 @@ async def _resolve_client_for_page(session, page_id: str) -> Optional[Client]:
     all_res = await session.execute(select(Client).where(Client.is_active.is_(True)))
     for candidate in all_res.scalars().all():
         cfg = candidate.settings if isinstance(candidate.settings, dict) else {}
+        rules = cfg.get("agent_rules") if isinstance(cfg.get("agent_rules"), dict) else {}
+        if str(cfg.get("ig_business_id") or rules.get("ig_business_id") or "").strip() == page_id:
+            return candidate
         for slot in cfg.get("connected_meta_pages") or []:
             if isinstance(slot, dict) and str(slot.get("page_id", "")).strip() == page_id:
                 return candidate
@@ -459,11 +468,80 @@ async def facebook_oauth_redirect(client_id: str):
 
 @router.get("/auth/facebook/callback")
 async def facebook_oauth_callback(code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None):
-    """Handles Meta OAuth callback without fabricating fake tokens."""
+    """Exchange Meta OAuth code -> long-lived user token -> encrypted Page Access Token."""
+    import urllib.parse
+    import httpx
+    from engine.facebook_token import find_page
+    from engine.security import encryption_manager, is_placeholder_meta_secret
+
     client_id = state or "client_demo_merchant"
     if error or not code:
         return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=fb_cancelled")
-    return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&connected=true")
+
+    cur_settings = get_settings()
+    app_id = os.getenv("FB_APP_ID") or cur_settings.fb_app_id
+    app_secret = os.getenv("FB_APP_SECRET") or cur_settings.fb_app_secret
+    redirect_uri = os.getenv("FB_REDIRECT_URI") or cur_settings.fb_redirect_uri
+    graph_ver = cur_settings.fb_graph_api_version
+
+    if not app_id or app_id == "123456789012345" or is_placeholder_meta_secret(app_secret):
+        return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=meta_app_not_configured")
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as http:
+            tok_resp = await http.get(
+                f"https://graph.facebook.com/{graph_ver}/oauth/access_token",
+                params={
+                    "client_id": app_id,
+                    "redirect_uri": redirect_uri,
+                    "client_secret": app_secret,
+                    "code": code,
+                },
+            )
+            tok_data = tok_resp.json() if tok_resp.text else {}
+            user_token = tok_data.get("access_token", "")
+            if not user_token:
+                return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=oauth_token_exchange_failed")
+
+            ll_resp = await http.get(
+                f"https://graph.facebook.com/{graph_ver}/oauth/access_token",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": app_id,
+                    "client_secret": app_secret,
+                    "fb_exchange_token": user_token,
+                },
+            )
+            ll_data = ll_resp.json() if ll_resp.text else {}
+            long_user_token = ll_data.get("access_token") or user_token
+            expires_in = int(ll_data.get("expires_in") or 5184000)
+
+        async with db_manager.session() as session:
+            client = (await session.execute(select(Client).where(Client.id == client_id))).scalar_one_or_none()
+            if client is None:
+                return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=client_not_found")
+
+            derived = await asyncio.to_thread(
+                find_page,
+                long_user_token,
+                page_id=client.fb_page_id or "",
+                name_hint=client.fb_page_name or client.name,
+            )
+            if derived is None:
+                return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=no_managed_page")
+
+            client.fb_page_id = derived.page_id
+            client.fb_page_name = derived.name
+            client.fb_access_token = encryption_manager.encrypt(derived.page_token)
+            cfg = dict(client.settings or {})
+            cfg["fb_token_status"] = "connected"
+            cfg["fb_token_expires_at"] = (datetime.now(timezone.utc) + timedelta(seconds=expires_in)).isoformat()
+            client.settings = cfg
+
+        return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&connected=true")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Facebook OAuth callback failed for %s: %s", client_id, exc)
+        return RedirectResponse(url=f"/dashboard.html?client_id={client_id}&error=oauth_exception")
 
 
 @router.post("/auth/facebook/manual-token")
@@ -783,7 +861,7 @@ async def verify_facebook_webhook(request: Request):
 
 @router.post("/facebook/webhook")
 async def receive_facebook_webhook(request: Request):
-    """Processes real-time Facebook Page & Group comments 24/7 and guides buyers to the merchant's WhatsApp."""
+    """Processes real-time Meta Page/IG comments, Messenger/IG DMs, and Lead Ads 24/7."""
     raw_body = await request.body()
     enforce_meta_webhook_signature(raw_body, request.headers.get("X-Hub-Signature-256"))
 
@@ -793,19 +871,43 @@ async def receive_facebook_webhook(request: Request):
         return PlainTextResponse("bad request", status_code=400)
 
     try:
+        object_type = str(body.get("object") or "page").lower()
         replied = []
         for entry in body.get("entry", []) or []:
             # The page id comes from the webhook payload. It is not
-            # assumed, because a comment on one page must not be
+            # assumed, because an event on one page must not be
             # attributed to another.
             page_id = str(entry.get("id", "") or "")
-            # The token and merchant context are resolved from the client
-            # record for that page, so every tenant uses its own identity.
             client, token = await _resolve_client_and_token(page_id)
             merchant = load_merchant_context(client) if client is not None else MerchantContext(sector="default")
+
             for change in entry.get("changes", []) or []:
+                field = change.get("field")
                 val = change.get("value", {}) or {}
-                if change.get("field") == "feed" and val.get("item") == "comment" and val.get("verb") == "add":
+                if object_type == "instagram" and field == "comments":
+                    ig_res = await _handle_instagram_comment_event(
+                        page_id=page_id,
+                        val=val,
+                        token=token,
+                        client=client,
+                        merchant=merchant,
+                    )
+                    if ig_res is not None:
+                        replied.append(ig_res)
+                    continue
+
+                if field == "leadgen":
+                    lead_res = await _handle_leadgen_event(
+                        page_id=page_id,
+                        val=val,
+                        token=token,
+                        client=client,
+                        merchant=merchant,
+                    )
+                    replied.append(lead_res)
+                    continue
+
+                if field == "feed" and val.get("item") == "comment" and val.get("verb") == "add":
                     comment_id = val.get("comment_id", "")
                     comment_text = val.get("message", "")
                     sender = val.get("from", {}) or {}
@@ -837,12 +939,333 @@ async def receive_facebook_webhook(request: Request):
                             result=res,
                             merchant=merchant,
                         )
+                        if res.get("status") == "hot" and merchant.owner_whatsapp:
+                            fwd = await lead_forwarder.forward_lead(
+                                merchant=merchant,
+                                lead_ref=f"fb_cmt_{comment_id}",
+                                source="Facebook Comment",
+                                lead_name=buyer_name,
+                                lead_phone=res.get("extracted_phone") or f"FB User {buyer_id}",
+                                message_text=comment_text,
+                                service_interest=res.get("intent", ""),
+                                score=float(res.get("score", 85.0)),
+                            )
+                            res["forwarded"] = fwd
+
+            for msg_event in entry.get("messaging", []) or []:
+                dm_res = await _handle_messaging_event(
+                    object_type=object_type,
+                    page_id=page_id,
+                    event=msg_event,
+                    token=token,
+                    client=client,
+                    merchant=merchant,
+                )
+                if dm_res is not None:
+                    replied.append(dm_res)
+
         return {"status": "processed", "events": len(replied), "results": replied}
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("facebook webhook processing error")
         return {"status": "error", "message": str(e)}
+
+
+def _extract_leadgen_fields(field_data: Any) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    if not isinstance(field_data, list):
+        return out
+    for item in field_data:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("name") or "").strip().lower()
+        vals = item.get("values") or []
+        val = str(vals[0]).strip() if vals else str(item.get("value") or "").strip()
+        if key and val:
+            out[key] = val
+    return out
+
+
+async def _handle_leadgen_event(
+    page_id: str,
+    val: Dict[str, Any],
+    token: str,
+    client: Optional[Client],
+    merchant: MerchantContext,
+) -> Dict[str, Any]:
+    """Ingest a Meta Instant Lead Ad submission, persist Lead, forward to WhatsApp, and fire CAPI."""
+    leadgen_id = str(val.get("leadgen_id") or val.get("id") or "")
+    form_id = str(val.get("form_id") or "")
+    ad_id = str(val.get("ad_id") or "")
+
+    raw_fields = _extract_leadgen_fields(val.get("field_data"))
+    if not raw_fields and leadgen_id and token and token.startswith("EAA"):
+        fetched, err = await asyncio.to_thread(fb_engine.fetch_leadgen_details, leadgen_id, token)
+        if not err and fetched:
+            raw_fields = _extract_leadgen_fields(fetched.get("field_data"))
+            form_id = form_id or str(fetched.get("form_id") or "")
+            ad_id = ad_id or str(fetched.get("ad_id") or "")
+
+    name = raw_fields.get("full_name") or raw_fields.get("name") or val.get("full_name") or "Meta Lead Ad"
+    phone = raw_fields.get("phone_number") or raw_fields.get("phone") or val.get("phone_number") or ""
+    email = raw_fields.get("email") or val.get("email") or ""
+    area = raw_fields.get("city") or raw_fields.get("area") or raw_fields.get("location") or ""
+    service = (
+        raw_fields.get("service")
+        or raw_fields.get("requirement")
+        or raw_fields.get("what_service_do_you_need?")
+        or f"{merchant.business_name} Lead Ad"
+    )
+    summary = " | ".join(f"{k}: {v}" for k, v in raw_fields.items()) or f"Lead Form {form_id}"
+
+    if client is not None and leadgen_id:
+        async with db_manager.session() as session:
+            existing = (
+                await session.execute(
+                    select(Lead).where(
+                        Lead.client_id == client.id,
+                        Lead.fb_comment_id == f"leadgen_{leadgen_id}",
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing is None:
+                session.add(
+                    Lead(
+                        client_id=client.id,
+                        name=name,
+                        phone=phone or "Lead Ad Form",
+                        email=email or None,
+                        fb_comment_id=f"leadgen_{leadgen_id}",
+                        source="meta_lead_ad",
+                        status="hot",
+                        qualification_score=95.0,
+                        intent_summary=f"Meta Lead Ad ({service})",
+                        original_message=summary[:2000],
+                        metadata_json={
+                            "leadgen_id": leadgen_id,
+                            "form_id": form_id,
+                            "ad_id": ad_id,
+                            "fields": raw_fields,
+                        },
+                        created_at=datetime.now(timezone.utc),
+                    )
+                )
+
+    fwd_res = {}
+    if client is not None and merchant.owner_whatsapp:
+        fwd_res = await lead_forwarder.forward_lead(
+            merchant=merchant,
+            lead_ref=f"leadgen_{leadgen_id or ad_id}",
+            source="Facebook Lead Ad",
+            lead_name=name,
+            lead_phone=phone,
+            message_text=summary,
+            service_interest=service,
+            area=area,
+            score=95.0,
+        )
+
+    capi_res = await dispatch_capi_event(
+        pixel_id=merchant.meta_pixel_id,
+        access_token=merchant.meta_capi_token,
+        event_name="Lead",
+        phone=phone or None,
+        email=email or None,
+        lead_id=leadgen_id or None,
+    )
+
+    return {
+        "type": "leadgen",
+        "leadgen_id": leadgen_id,
+        "page_id": page_id,
+        "name": name,
+        "phone": phone,
+        "forwarded": fwd_res,
+        "capi": capi_res,
+    }
+
+
+async def _handle_messaging_event(
+    object_type: str,
+    page_id: str,
+    event: Dict[str, Any],
+    token: str,
+    client: Optional[Client],
+    merchant: MerchantContext,
+) -> Optional[Dict[str, Any]]:
+    """Handle incoming Messenger / Instagram DM via 24/7 Aria rep + WhatsApp forward."""
+    msg = event.get("message") or {}
+    if msg.get("is_echo"):
+        return None
+    text = str(msg.get("text") or "").strip()
+    if not text:
+        postback = event.get("postback") or {}
+        text = str(postback.get("title") or postback.get("payload") or "").strip()
+    if not text:
+        return None
+
+    sender_id = str((event.get("sender") or {}).get("id") or "")
+    if not sender_id or sender_id == page_id:
+        return None
+
+    is_ig = object_type == "instagram"
+    channel = "instagram_dm" if is_ig else "messenger"
+    source = "instagram_dm" if is_ig else "facebook_messenger"
+    sender_name = str((event.get("sender") or {}).get("name") or ("Instagram User" if is_ig else "Messenger User"))
+
+    conv_res = await aria_conversation.handle_message(
+        merchant=merchant,
+        channel=channel,
+        external_user_id=sender_id,
+        user_name=sender_name,
+        message_text=text,
+    )
+
+    send_res: Dict[str, Any] = {"skipped": True, "reason": "no_live_token"}
+    if token and token.startswith("EAA"):
+        if is_ig:
+            send_res = await asyncio.to_thread(fb_engine.send_ig_dm, page_id, sender_id, conv_res.reply_text, token)
+        else:
+            send_res = await asyncio.to_thread(fb_engine.send_messenger_reply, page_id, sender_id, conv_res.reply_text, token)
+
+    if client is not None:
+        async with db_manager.session() as session:
+            existing = (
+                await session.execute(
+                    select(Lead).where(
+                        Lead.client_id == client.id,
+                        Lead.fb_user_id == sender_id,
+                        Lead.source == source,
+                    )
+                )
+            ).scalar_one_or_none()
+            phone_val = conv_res.extracted_phone or f"{'IG' if is_ig else 'FB'} DM {sender_id[-6:]}"
+            lead_status = "hot" if (conv_res.extracted_phone or conv_res.qualification_score >= 60.0) else "warm"
+            referral = event.get("referral") or (msg.get("referral") if isinstance(msg, dict) else {}) or {}
+            if existing is None:
+                session.add(
+                    Lead(
+                        client_id=client.id,
+                        name=sender_name,
+                        phone=phone_val,
+                        fb_user_id=sender_id,
+                        source=source,
+                        status=lead_status,
+                        qualification_score=conv_res.qualification_score,
+                        intent_summary=conv_res.matched_service or f"{channel} inquiry",
+                        original_message=text[:2000],
+                        metadata_json={
+                            "area": conv_res.area_mentioned,
+                            "ad_id": referral.get("ad_id"),
+                            "ctwa_clid": referral.get("ctwa_clid"),
+                        },
+                        created_at=datetime.now(timezone.utc),
+                    )
+                )
+            else:
+                if conv_res.extracted_phone:
+                    existing.phone = conv_res.extracted_phone
+                existing.qualification_score = max(float(existing.qualification_score or 0.0), conv_res.qualification_score)
+                existing.status = lead_status
+                if conv_res.matched_service:
+                    existing.intent_summary = conv_res.matched_service
+                existing.original_message = text[:2000]
+
+    fwd_res = {}
+    if client is not None and conv_res.should_forward and merchant.owner_whatsapp:
+        ref_suffix = conv_res.extracted_phone or f"score{int(conv_res.qualification_score)}"
+        fwd_res = await lead_forwarder.forward_lead(
+            merchant=merchant,
+            lead_ref=f"{channel}_{sender_id}_{ref_suffix}",
+            source="Instagram DM" if is_ig else "Facebook Messenger DM",
+            lead_name=sender_name,
+            lead_phone=conv_res.extracted_phone or f"User ID {sender_id}",
+            message_text=text,
+            service_interest=conv_res.matched_service,
+            area=conv_res.area_mentioned,
+            score=conv_res.qualification_score,
+        )
+
+    return {
+        "type": channel,
+        "sender_id": sender_id,
+        "reply_text": conv_res.reply_text,
+        "provider": conv_res.provider,
+        "qualification_score": conv_res.qualification_score,
+        "extracted_phone": conv_res.extracted_phone,
+        "send_result": send_res,
+        "forwarded": fwd_res,
+    }
+
+
+async def _handle_instagram_comment_event(
+    page_id: str,
+    val: Dict[str, Any],
+    token: str,
+    client: Optional[Client],
+    merchant: MerchantContext,
+) -> Optional[Dict[str, Any]]:
+    """Reply to an Instagram comment and forward hot inquiries to owner WhatsApp."""
+    comment_id = str(val.get("id") or val.get("comment_id") or "")
+    text = str(val.get("text") or val.get("message") or "").strip()
+    sender = val.get("from") or {}
+    buyer_name = str(sender.get("username") or sender.get("name") or "IG Shopper")
+    buyer_id = str(sender.get("id") or "")
+    if not comment_id or not text or (buyer_id and buyer_id == page_id):
+        return None
+    if fb_engine._is_comment_processed(comment_id):
+        return {"skipped": True, "reason": "already_replied"}
+
+    score, status, intent = fb_engine.classify_lead_intent(text)
+    extracted_phone = fb_engine.extract_phone_digits(text)
+    reply_text = fb_engine.select_auto_reply(text, merchant.sector, buyer_name=buyer_name, merchant=merchant)
+
+    reply_res: Dict[str, Any] = {"skipped": True, "reason": "no_live_token"}
+    if token and token.startswith("EAA"):
+        reply_res = await asyncio.to_thread(fb_engine.reply_to_ig_comment, comment_id, reply_text, token)
+        if reply_res.get("id"):
+            fb_engine._mark_comment_processed(
+                comment_id,
+                page_id=page_id,
+                client_id=merchant.client_id,
+                reply_id=reply_res.get("id"),
+            )
+
+    if client is not None and status in ("hot", "warm"):
+        await _persist_webhook_lead(
+            client_id=client.id,
+            comment_id=comment_id,
+            buyer_name=buyer_name,
+            buyer_id=buyer_id,
+            comment_text=text,
+            result={"extracted_phone": extracted_phone, "status": status, "score": score, "intent": intent},
+            merchant=merchant,
+            source="instagram_comment",
+        )
+
+    fwd_res = {}
+    if client is not None and status == "hot" and merchant.owner_whatsapp:
+        fwd_res = await lead_forwarder.forward_lead(
+            merchant=merchant,
+            lead_ref=f"ig_cmt_{comment_id}",
+            source="Instagram Comment",
+            lead_name=buyer_name,
+            lead_phone=extracted_phone or f"IG @{buyer_name}",
+            message_text=text,
+            service_interest=intent,
+            score=float(score),
+        )
+
+    return {
+        "type": "instagram_comment",
+        "comment_id": comment_id,
+        "status": status,
+        "score": score,
+        "public_reply": reply_text,
+        "reply_result": reply_res,
+        "forwarded": fwd_res,
+    }
 
 
 async def _persist_webhook_lead(
@@ -853,6 +1276,7 @@ async def _persist_webhook_lead(
     comment_text: str,
     result: Dict[str, Any],
     merchant: MerchantContext,
+    source: str = "facebook_comment",
 ) -> None:
     """Persist a webhook-captured comment lead idempotently per client."""
     try:
@@ -878,7 +1302,7 @@ async def _persist_webhook_lead(
                     phone=phone_val,
                     fb_user_id=buyer_id or None,
                     fb_comment_id=comment_id or None,
-                    source="facebook_comment",
+                    source=source,
                     status=result.get("status", "warm"),
                     qualification_score=float(result.get("score", 50.0)),
                     intent_summary=result.get("intent", ""),
@@ -946,6 +1370,83 @@ async def seed_demo_pro_endpoint():
         "client_id": client_id,
         "seeded": True,
     }
+
+
+@router.post("/seed/angel-infotech")
+async def seed_angel_infotech_endpoint(
+    admin_key: Optional[str] = None,
+    x_admin_key: Optional[str] = Header(None),
+):
+    """Provision or sync Angel Infotech (Page 61597561600538, WhatsApp +91 63552 85433)."""
+    if _is_production_env():
+        verify_admin_key(admin_key or x_admin_key, get_settings().admin_secret)
+    res = await ensure_angel_infotech_client()
+    return {"seeded": True, **res}
+
+
+@router.get("/client/{client_id}/conversations")
+async def list_client_conversations(
+    client_id: str,
+    pin: Optional[str] = None,
+    x_client_pin: Optional[str] = Header(None, alias="X-Client-Pin"),
+    limit: int = 40,
+):
+    """Return recent 24/7 Aria conversation turns & WhatsApp lead-forward logs for a client."""
+    from engine.models_sqlalchemy import ConversationTurn, LeadForwardLog
+
+    await _ensure_seeded_client(client_id)
+    async with db_manager.session() as session:
+        await _authorized_client(session, client_id, pin or x_client_pin)
+
+    from engine.database import sync_session
+
+    sync_sess = sync_session()
+    try:
+        aria_conversation._ensure_table(sync_sess)
+        lead_forwarder._ensure_table(sync_sess)
+        turns = (
+            sync_sess.query(ConversationTurn)
+            .filter(ConversationTurn.client_id == client_id)
+            .order_by(ConversationTurn.id.desc())
+            .limit(min(limit, 200))
+            .all()
+        )
+        forwards = (
+            sync_sess.query(LeadForwardLog)
+            .filter(LeadForwardLog.client_id == client_id)
+            .order_by(LeadForwardLog.id.desc())
+            .limit(min(limit, 100))
+            .all()
+        )
+        return {
+            "client_id": client_id,
+            "turns": [
+                {
+                    "id": t.id,
+                    "channel": t.channel,
+                    "external_user_id": t.external_user_id,
+                    "role": t.role,
+                    "content": t.content,
+                    "created_at": t.created_at.isoformat() if t.created_at else None,
+                }
+                for t in turns
+            ],
+            "forwarded_leads": [
+                {
+                    "id": f.id,
+                    "lead_ref": f.lead_ref,
+                    "channel": f.channel,
+                    "recipient_phone": f.recipient_phone,
+                    "delivery_status": f.delivery_status,
+                    "provider": f.provider,
+                    "payload": f.payload_json,
+                    "created_at": f.created_at.isoformat() if f.created_at else None,
+                }
+                for f in forwards
+            ],
+        }
+    finally:
+        sync_sess.close()
 
 
 @router.get("/client/{client_id}/meta-pages")

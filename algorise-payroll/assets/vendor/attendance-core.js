@@ -86,7 +86,7 @@ const AlgoriseAttendance = (function() {
     admin: { level: 1, label: 'Client Admin', homePage: 'index.html' },
     manager: { level: 2, label: 'Plant Manager', homePage: 'index.html' },
     incharge: { level: 3, label: 'Floor In-Charge', homePage: 'attendance.html' },
-    supervisor: { level: 4, label: 'Shift Supervisor', homePage: 'supervisor.html' },
+    supervisor: { level: 4, label: 'Shift Supervisor', homePage: 'attendance.html' },
     employee: { level: 5, label: 'Employee Self-Service', homePage: 'attendance-logs.html' },
     canteen: { level: 6, label: 'Canteen Operator', homePage: 'canteen.html' }
   };
@@ -290,6 +290,14 @@ const AlgoriseAttendance = (function() {
     safeWrite(STORAGE_KEY_CREDITS, creditsStore);
   }
 
+  function computeMonthlyBasic(salaryBasis, salaryRate) {
+    const rate = Math.max(0, Number(salaryRate || 0));
+    if (!rate) return 13500;
+    if (salaryBasis === 'Per Day') return Math.round(rate * 26);
+    if (salaryBasis === 'Per Hour') return Math.round(rate * 8 * 26);
+    return Math.round(rate);
+  }
+
   function upsertEmployeeWithAadhaar(payload) {
     const parsed = parseAadhaarInput(payload.aadhaarNumber || payload.aadhaarDigits);
     if (!parsed.valid) {
@@ -320,6 +328,9 @@ const AlgoriseAttendance = (function() {
 
     const deptVal = String(payload.dept || prev.dept || 'FOLDING').trim().toUpperCase();
     const inferredWork = inferWorkAssignment({ dept: deptVal });
+    const salaryBasis = payload.salaryBasis || prev.salaryBasis || 'Per Month';
+    const salaryRate = Number(payload.salaryRate || payload.basic || prev.salaryRate || prev.basic || 13500);
+    const monthlyBasic = computeMonthlyBasic(salaryBasis, salaryRate);
     const record = {
       code: newCode,
       employee: String(combinedName).trim().toUpperCase(),
@@ -332,7 +343,9 @@ const AlgoriseAttendance = (function() {
       workType: payload.workType || prev.workType || inferredWork.workType,
       machineOrWork: payload.machineOrWork || prev.machineOrWork || inferredWork.machineOrWork,
       shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',
-      basic: Number(payload.basic || prev.basic || 13500),
+      salaryBasis,
+      salaryRate,
+      basic: monthlyBasic,
       age: Number(payload.age || prev.age || 30),
       dob: payload.dob || prev.dob || '',
       gender: payload.gender || prev.gender || '',
@@ -1164,6 +1177,7 @@ const AlgoriseAttendance = (function() {
     getRoster,
     saveRoster,
     parseAadhaarInput,
+    computeMonthlyBasic,
     upsertEmployeeWithAadhaar,
     updateEmployeeAssignment,
     inferWorkAssignment,

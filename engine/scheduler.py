@@ -186,6 +186,24 @@ async def run_facebook_agent_sweep():
                         )
                         client_session.add(job)
 
+                    if hot_leads_to_forward:
+                        from engine.lead_forwarder import LeadForwarder
+
+                        forwarder = LeadForwarder()
+                        m_ctx = c_cfg.get("merchant")
+                        if m_ctx is not None:
+                            for hl in hot_leads_to_forward:
+                                await forwarder.forward_lead(
+                                    merchant=m_ctx,
+                                    lead_ref=f"sweep_{hl.get('fb_comment_id') or hl.get('name')}",
+                                    source="FB Comment Sweep",
+                                    lead_name=hl.get("name", "Customer"),
+                                    lead_phone=hl.get("phone", ""),
+                                    message_text=hl.get("comment", ""),
+                                    service_interest=hl.get("intent", ""),
+                                    score=float(hl.get("score", 85.0)),
+                                )
+
                 except Exception as client_err:
                     logger.error("Error processing client sweep", client_id=client_id, error=str(client_err))
 

@@ -301,6 +301,9 @@ def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
                 )
             )
             stored += 1
+            msg["_resolved_client_id"] = client_id
+            msg["_resolved_lead_id"] = lead_id
+            msg["_tracked_comment_id"] = tracked_comment
 
         session.commit()
     except Exception as exc:  # noqa: BLE001
@@ -310,6 +313,128 @@ def _process_messages_sync(messages: list[dict[str, Any]]) -> tuple[int, int]:
         session.close()
 
     return stored, duplicates
+
+
+def _normalize_digits(phone: str) -> str:
+    clean = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return f"91{clean}" if len(clean) == 10 else clean
+
+
+async def _dispatch_whatsapp_aria_and_forward(
+    messages: list[dict[str, Any]],
+) -> tuple[int, int]:
+    """Run 24/7 Aria replies + owner takeover checks + WhatsApp lead forwarding."""
+    from engine.aria_conversation import AriaConversationEngine
+    from engine.database import sync_session
+    from engine.lead_forwarder import LeadForwarder
+    from engine.merchant_context import MerchantContext, load_merchant_context
+    from engine.models_sqlalchemy import Client, Lead
+    from engine.whatsapp_cloud_api import WhatsAppCloudAPIService
+
+    aria = AriaConversationEngine()
+    forwarder = LeadForwarder()
+    wa_svc = WhatsAppCloudAPIService()
+    ai_replies = 0
+    leads_forwarded = 0
+
+    for msg in messages:
+        body = (msg.get("body") or "").strip()
+        from_phone = msg.get("from_phone") or ""
+        if not body or not from_phone:
+            continue
+
+        client_id = str(msg.get("_resolved_client_id") or _default_client_id())
+        client_row = None
+        session = sync_session()
+        try:
+            if client_id and client_id != "unassigned":
+                client_row = session.query(Client).filter(Client.id == client_id).first()
+        finally:
+            session.close()
+
+        merchant = (
+            load_merchant_context(client_row)
+            if client_row is not None
+            else MerchantContext(client_id=client_id)
+        )
+        owner_digits = _normalize_digits(merchant.owner_whatsapp or merchant.whatsapp_number)
+        sender_digits = _normalize_digits(from_phone)
+        is_owner = bool(owner_digits and sender_digits == owner_digits)
+        lower = body.lower()
+
+        if is_owner and lower.startswith(("!takeover", "/takeover")):
+            parts = body.split(maxsplit=1)
+            target_phone = parts[1].strip() if len(parts) > 1 else from_phone
+            wa_svc.activate_human_takeover(target_phone, client_id=client_id)
+            continue
+
+        if is_owner and lower.startswith(("!ai", "/ai")):
+            parts = body.split(maxsplit=1)
+            target_phone = parts[1].strip() if len(parts) > 1 else from_phone
+            wa_svc.resume_ai_mode(target_phone, client_id=client_id)
+            continue
+
+        if is_owner:
+            continue
+
+        if lower in ("!takeover", "/takeover"):
+            wa_svc.activate_human_takeover(from_phone, client_id=client_id)
+            continue
+
+        if lower in ("!ai", "/ai"):
+            wa_svc.resume_ai_mode(from_phone, client_id=client_id)
+
+        if wa_svc.is_human_takeover_active(from_phone, client_id=client_id):
+            continue
+
+        conv_res = await aria.handle_message(
+            merchant=merchant,
+            channel="whatsapp",
+            external_user_id=from_phone,
+            user_name=msg.get("profile_name") or "Customer",
+            message_text=body,
+            prior_phone=from_phone,
+        )
+
+        # Update stored Lead qualification score/intent
+        lead_id = msg.get("_resolved_lead_id")
+        if lead_id:
+            session = sync_session()
+            try:
+                lead_obj = session.query(Lead).filter(Lead.id == lead_id).first()
+                if lead_obj is not None:
+                    lead_obj.qualification_score = conv_res.qualification_score
+                    lead_obj.status = "hot" if conv_res.should_forward else "warm"
+                    if conv_res.matched_service:
+                        lead_obj.intent_summary = conv_res.matched_service
+                    session.commit()
+            finally:
+                session.close()
+
+        client_wa = WhatsAppCloudAPIService(
+            phone_number_id=merchant.whatsapp_phone_number_id or msg.get("phone_number_id") or None,
+            access_token=merchant.whatsapp_cloud_token or None,
+        )
+        if client_wa.access_token and not client_wa.access_token.startswith("dev_"):
+            client_wa.send_text_message(from_phone, conv_res.reply_text)
+            ai_replies += 1
+
+        if (conv_res.should_forward or msg.get("_tracked_comment_id")) and merchant.owner_whatsapp:
+            fwd = await forwarder.forward_lead(
+                merchant=merchant,
+                lead_ref=f"wa_{msg['wa_message_id']}",
+                source="WhatsApp Inbound",
+                lead_name=msg.get("profile_name") or f"WhatsApp {from_phone[-4:]}",
+                lead_phone=from_phone,
+                message_text=body,
+                service_interest=conv_res.matched_service,
+                area=conv_res.area_mentioned,
+                score=conv_res.qualification_score,
+            )
+            if fwd.get("delivery_status") not in ("skipped_duplicate", "skipped_self_owner_message", "no_owner_whatsapp"):
+                leads_forwarded += 1
+
+    return ai_replies, leads_forwarded
 
 
 @router.post("/webhook")
@@ -334,15 +459,19 @@ async def receive_webhook(request: Request) -> Any:
 
     import asyncio
     stored, duplicates = await asyncio.to_thread(_process_messages_sync, messages)
+    new_msgs = [m for m in messages if m.get("_resolved_client_id") is not None]
+    ai_replies, leads_forwarded = await _dispatch_whatsapp_aria_and_forward(new_msgs)
 
     logger.info(
-        "whatsapp webhook: %d received, %d stored, %d duplicate",
-        len(messages), stored, duplicates,
+        "whatsapp webhook: %d received, %d stored, %d duplicate, %d ai_replies, %d forwarded",
+        len(messages), stored, duplicates, ai_replies, leads_forwarded,
     )
     return JSONResponse({
         "received": len(messages),
         "stored": stored,
         "duplicates": duplicates,
+        "ai_replies": ai_replies,
+        "leads_forwarded": leads_forwarded,
     })
 
 

@@ -350,7 +350,25 @@ const AlgorisePages = (function() {
       </div>`).join('')}</div>`;
   }
 
+  function isSupervisorSession() {
+    const sess = (typeof window !== 'undefined' && window.AlgoriseRBAC && typeof window.AlgoriseRBAC.getSession === 'function')
+      ? window.AlgoriseRBAC.getSession()
+      : null;
+    return !!(sess && sess.user && sess.user.roleKey === 'supervisor');
+  }
+
+  function empPhotoAvatarHtml(emp, size) {
+    const px = Number(size || 40);
+    const name = (emp && emp.employee) || 'OP';
+    const initials = name.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('') || 'OP';
+    const inner = (emp && emp.photoDataUrl)
+      ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Photo">`
+      : `<span style="font-weight:800;font-size:${Math.max(10, Math.round(px * 0.34))}px;color:#475569;">${esc(initials)}</span>`;
+    return `<div style="width:${px}px;height:${px}px;min-width:${px}px;border-radius:10px;background:#e2e8f0;border:1px solid #cbd5e1;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;" title="${emp && emp.photoDataUrl ? 'Employee Photo' : 'No Photo Uploaded Yet'}">${inner}</div>`;
+  }
+
   function breadcrumbHtml(title) {
+    const isSup = isSupervisorSession();
     return `<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
       <div>
         <h4 class="fw-bold mb-0">${esc(title)}</h4>
@@ -358,7 +376,9 @@ const AlgorisePages = (function() {
       </div>
       <div class="d-flex flex-wrap gap-2">
         <a href="attendance.html" class="btn btn-sm btn-outline-primary">Daily Muster</a>
-        <a href="payroll.html" class="btn btn-sm btn-outline-success">Payroll Console</a>
+        ${isSup
+          ? '<a href="supervisor.html" class="btn btn-sm btn-outline-success">Supervisor Phone Onboard</a>'
+          : '<a href="payroll.html" class="btn btn-sm btn-outline-success">Payroll Console</a>'}
       </div>
     </div>`;
   }
@@ -384,6 +404,8 @@ const AlgorisePages = (function() {
     }
 
     function render() {
+      const rosterMap = {};
+      (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMap[e.code] = e; });
       const rows = AlgoriseAttendance.getDailyMuster(selectedDate);
       const filtered = rows.filter(r =>
         (deptFilter === 'ALL' || r.dept === deptFilter) &&
@@ -433,7 +455,7 @@ const AlgorisePages = (function() {
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
                 <tr>
-                  <th>Employee Code</th><th>Employee Name</th><th>Department</th><th>Machine Working On / Clerical Work</th>
+                  <th>Employee Code</th><th>Photo &amp; Employee Name</th><th>Department</th><th>Machine Working On / Clerical Work</th>
                   <th>Hours of Duty</th><th>Check-In</th><th>Check-Out</th><th>Duty / OT</th>
                   <th>Status</th><th>Source</th><th>Action</th>
                 </tr>
@@ -442,10 +464,19 @@ const AlgorisePages = (function() {
                 ${filtered.map(r => {
                   const assignedWork = r.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(r).machineOrWork : 'Folding Line 1');
                   const dHrs = Number(r.dutyHours !== undefined ? r.dutyHours : (r.workedHours || 0));
+                  const rEmp = rosterMap[r.code] || r;
                   return `
                   <tr data-code="${esc(r.code)}">
                     <td><span class="algorise-emp-code-pill" data-emp-code="${esc(r.code)}">${esc(r.code)}</span></td>
-                    <td><div class="fw-semibold">${esc(r.employee)}</div><div class="text-muted small">${esc(r.designation)}</div></td>
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <a href="javascript:void(0)" data-emp-code="${esc(r.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 40)}</a>
+                        <div>
+                          <div class="fw-semibold">${esc(r.employee)}</div>
+                          <div class="text-muted small">${esc(r.designation)}</div>
+                        </div>
+                      </div>
+                    </td>
                     <td><div class="small fw-semibold">${esc(r.dept)}</div></td>
                     <td>
                       <select class="form-select form-select-sm att-work" style="min-width:195px;">
@@ -670,7 +701,7 @@ const AlgorisePages = (function() {
           backFileName: attAddState.backFileName,
           backFileType: attAddState.backFileType,
           backFileDataUrl: attAddState.backFileDataUrl,
-          photoDataUrl: attAddState.photoDataUrl || attAddState.extractedPhotoDataUrl || '',
+          photoDataUrl: attAddState.photoDataUrl || '',
           firstName,
           middleName,
           lastName,
@@ -780,6 +811,8 @@ const AlgorisePages = (function() {
     };
 
     function render() {
+      const rosterMapLogs = {};
+      (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMapLogs[e.code] = e; });
       const punches = AlgoriseAttendance.getPunches();
       const filtered = punches.filter(p =>
         (methodFilter === 'ALL' || (p.method || '').toLowerCase().includes(methodFilter.toLowerCase())) &&
@@ -886,17 +919,26 @@ const AlgorisePages = (function() {
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Punch ID</th><th>Employee</th><th>Department</th><th>Machine / Clerical Work</th><th>Duty Hours</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
+                <tr><th>Punch ID</th><th>Photo &amp; Employee</th><th>Department</th><th>Machine / Clerical Work</th><th>Duty Hours</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
               </thead>
               <tbody>
                 ${filtered.map(p => {
                   const wt = p.workType || 'Machine';
                   const mName = p.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(p).machineOrWork : '-');
                   const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 8);
+                  const rEmp = rosterMapLogs[p.code] || p;
                   return `
                   <tr>
                     <td class="small fw-bold text-primary">${esc(p.id)}</td>
-                    <td><div class="fw-semibold">${esc(p.employee)}</div><span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span></td>
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <a href="javascript:void(0)" data-emp-code="${esc(p.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 38)}</a>
+                        <div>
+                          <div class="fw-semibold">${esc(p.employee)}</div>
+                          <span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span>
+                        </div>
+                      </div>
+                    </td>
                     <td class="small">${esc(p.dept)}</td>
                     <td class="small">
                       <span class="badge ${wt === 'Clerical Work' ? 'bg-info text-dark' : 'bg-dark'} me-1">${esc(wt)}</span>
@@ -2320,28 +2362,7 @@ const AlgorisePages = (function() {
             <div class="small"><strong class="text-success d-block">Back Card</strong>${esc(state.backFileName)}</div>
           </div>`);
       }
-      if (state.extractedPhotoDataUrl) {
-        cards.push(`
-          <div class="d-flex align-items-center gap-2 p-2 rounded border bg-light">
-            <img src="${state.extractedPhotoDataUrl}" style="height:52px;width:44px;object-fit:cover;border-radius:4px;border:1px solid #0f766e;">
-            <div class="small">
-              <strong class="text-primary d-block">Extracted Photo</strong>
-              <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1 use-aadhaar-photo-btn" style="font-size:10px;">Use as Profile Photo</button>
-            </div>
-          </div>`);
-      }
       previewEl.innerHTML = cards.length ? `<div class="d-flex gap-2 flex-wrap">${cards.join('')}</div>` : '';
-      const useBtn = previewEl.querySelector('.use-aadhaar-photo-btn');
-      if (useBtn && state.extractedPhotoDataUrl) {
-        useBtn.onclick = () => {
-          state.photoDataUrl = state.extractedPhotoDataUrl;
-          state.manualCameraPhoto = false;
-          if (photoPreviewEl) {
-            photoPreviewEl.innerHTML = `<img src="${state.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
-          }
-          toast('Applied portrait photo extracted from Aadhaar card.', 'success');
-        };
-      }
     }
 
     async function runOcrIfReady() {
@@ -2389,19 +2410,9 @@ const AlgorisePages = (function() {
 
         if (res.frontPreview) state.fileDataUrl = res.frontPreview;
         if (res.backPreview) state.backFileDataUrl = res.backPreview;
-        if (res.extractedPhotoDataUrl) {
-          state.extractedPhotoDataUrl = res.extractedPhotoDataUrl;
-          if (!state.manualCameraPhoto) {
-            state.photoDataUrl = res.extractedPhotoDataUrl;
-            if (photoPreviewEl) {
-              photoPreviewEl.innerHTML = `<img src="${state.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
-            }
-          }
-        }
         renderThumbnails();
 
         const filled = [];
-        if (res.extractedPhotoDataUrl) filled.push('Photo');
         if (res.aadhaarNumber) {
           numEl.value = res.aadhaarNumber;
           syncIdFromNumber();
@@ -2504,17 +2515,29 @@ const AlgorisePages = (function() {
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Emp ID (Full Aadhaar)</th><th>Employee Name</th><th>Department &amp; Shift</th><th>Monthly Basic</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
+                <tr><th>Emp ID (Full Aadhaar)</th><th>Photo &amp; Employee Name</th><th>Dept &bull; Machine &bull; Designation</th><th>Salary Per (Master)</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
               </thead>
               <tbody>
-                ${filtered.map(e => `
+                ${filtered.map(e => {
+                  const sBasis = e.salaryBasis || 'Per Month';
+                  const sRate = Number(e.salaryRate || e.basic || 13500);
+                  const wName = e.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(e).machineOrWork : 'Folding Line 1');
+                  return `
                   <tr>
                     <td>
                       <span class="algorise-emp-code-pill font-monospace" data-emp-code="${esc(e.code)}">${esc(e.code)}</span>
                     </td>
-                    <td><div class="fw-semibold">${esc(e.employee)}</div><div class="text-muted small">${esc(e.designation)} &bull; UAN: ${esc(e.uan)}</div></td>
-                    <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(e.shift)}</div></td>
-                    <td class="fw-semibold">${fmtInr(e.basic)}</td>
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <a href="javascript:void(0)" data-emp-code="${esc(e.code)}" class="text-decoration-none">${empPhotoAvatarHtml(e, 42)}</a>
+                        <div>
+                          <div class="fw-semibold">${esc(e.employee)}</div>
+                          <div class="text-muted small">UAN: ${esc(e.uan)}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(wName)} &bull; ${esc(e.designation)}</div></td>
+                    <td><div class="fw-bold text-success">${fmtInr(sRate)} <span class="badge bg-success bg-opacity-10 text-success">${esc(sBasis)}</span></div><div class="text-muted" style="font-size:11px;">Monthly Eq: ${fmtInr(e.basic)}</div></td>
                     <td class="font-monospace small">${e.aadhaarMasked ? `<span class="text-success fw-bold">${esc(e.aadhaarMasked)}</span>` : '<span class="text-warning fw-semibold">Not Linked</span>'}</td>
                     <td>
                       ${e.aadhaarVerified
@@ -2523,10 +2546,11 @@ const AlgorisePages = (function() {
                     </td>
                     <td>
                       <button type="button" class="btn btn-xs btn-sm ${e.aadhaarVerified ? 'btn-outline-primary' : 'btn-primary'} upload-aadhaar-btn" data-code="${esc(e.code)}">
-                        ${e.aadhaarVerified ? 'Update Aadhaar' : 'Upload Aadhaar & Assign ID'}
+                        ${e.aadhaarVerified ? 'Update Aadhaar / Photo' : 'Upload Aadhaar & Assign ID'}
                       </button>
                     </td>
-                  </tr>`).join('')}
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -2574,8 +2598,9 @@ const AlgorisePages = (function() {
                 </div>
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-md-8"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="13500"></div>
+                <div class="col-md-6"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Salary Per (Basis)</label><select id="aoSalaryBasis" class="form-select form-select-sm"><option value="Per Month">Per Month</option><option value="Per Day">Per Day</option><option value="Per Hour">Per Hour</option></select></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Salary Rate (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="13500"></div>
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="aoDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
@@ -2617,7 +2642,9 @@ const AlgorisePages = (function() {
           : 'Onboard Employee via Aadhaar Card (Front & Back OCR + Full 12-Digit ID)';
         root.querySelector('#aoName').value = existingEmp ? existingEmp.employee : '';
         root.querySelector('#aoDept').value = existingEmp ? existingEmp.dept : 'FOLDING';
-        root.querySelector('#aoBasic').value = existingEmp ? existingEmp.basic : 13500;
+        const aoBasisEl = root.querySelector('#aoSalaryBasis');
+        if (aoBasisEl) aoBasisEl.value = existingEmp && existingEmp.salaryBasis ? existingEmp.salaryBasis : 'Per Month';
+        root.querySelector('#aoBasic').value = existingEmp ? (existingEmp.salaryRate || existingEmp.basic) : 13500;
         root.querySelector('#aoDob').value = existingEmp ? (existingEmp.dob || '') : '';
         root.querySelector('#aoAge').value = existingEmp ? (existingEmp.age || 30) : 30;
         root.querySelector('#aoGender').value = existingEmp ? (existingEmp.gender || '') : '';
@@ -2701,7 +2728,7 @@ const AlgorisePages = (function() {
           backFileName: uploadState.backFileName,
           backFileType: uploadState.backFileType,
           backFileDataUrl: uploadState.backFileDataUrl,
-          photoDataUrl: uploadState.photoDataUrl || uploadState.extractedPhotoDataUrl || '',
+          photoDataUrl: uploadState.photoDataUrl || '',
           firstName: aoParts.firstName,
           middleName: aoParts.middleName,
           lastName: aoParts.lastName,
@@ -2710,6 +2737,8 @@ const AlgorisePages = (function() {
           designation: root.querySelector('#aoDesig').value,
           workType: aoWorkType,
           machineOrWork: aoWorkEl ? aoWorkEl.value : 'Folding Line 1',
+          salaryBasis: root.querySelector('#aoSalaryBasis') ? root.querySelector('#aoSalaryBasis').value : 'Per Month',
+          salaryRate: Number(root.querySelector('#aoBasic').value || 13500),
           basic: Number(root.querySelector('#aoBasic').value || 13500),
           dob: root.querySelector('#aoDob').value || uploadState.dob || '',
           age: Number(root.querySelector('#aoAge').value || uploadState.age || 30),
@@ -2763,8 +2792,9 @@ const AlgorisePages = (function() {
             </div>
             <div class="col-md-6"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767"></div>
             <div class="col-md-6"><label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar"></div>
-            <div class="col-md-8"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="13500"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Salary Per (Master)</label><select id="ecSalaryBasis" class="form-select form-select-sm"><option value="Per Month">Per Month</option><option value="Per Day">Per Day</option><option value="Per Hour">Per Hour</option></select></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Salary Rate (₹)</label><input type="number" id="ecBasic" required min="50" class="form-control form-control-sm" value="13500"></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="ecDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Machine Working On / Clerical Work</label><select id="ecWorkItem" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="ecDesig" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
@@ -2809,7 +2839,7 @@ const AlgorisePages = (function() {
         backFileName: state.backFileName,
         backFileType: state.backFileType,
         backFileDataUrl: state.backFileDataUrl,
-        photoDataUrl: state.photoDataUrl || state.extractedPhotoDataUrl || '',
+        photoDataUrl: state.photoDataUrl || '',
         firstName: ecParts.firstName,
         middleName: ecParts.middleName,
         lastName: ecParts.lastName,
@@ -2818,6 +2848,8 @@ const AlgorisePages = (function() {
         designation: root.querySelector('#ecDesig').value,
         workType: ecWorkType,
         machineOrWork: ecWorkEl ? ecWorkEl.value : 'Folding Line 1',
+        salaryBasis: root.querySelector('#ecSalaryBasis') ? root.querySelector('#ecSalaryBasis').value : 'Per Month',
+        salaryRate: Number(root.querySelector('#ecBasic').value || 13500),
         basic: Number(root.querySelector('#ecBasic').value || 13500),
         age: Number(root.querySelector('#ecAge').value || 30),
         dob: root.querySelector('#ecDob').value || state.dob || '',
@@ -2985,7 +3017,6 @@ const AlgorisePages = (function() {
                 <a href="qr.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">QR Gate</a>
                 <a href="nfc.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">NFC Tap</a>
                 <a href="monthly-report.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Monthly Grid</a>
-                <a href="employees.html" class="btn btn-xs btn-sm btn-light fw-semibold" style="font-size:11px;">Employee IDs</a>
               </div>
             </div>
           </div>

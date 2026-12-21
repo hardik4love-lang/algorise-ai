@@ -370,7 +370,6 @@ const AlgoriseAadhaarOCR = (function() {
 
     let qrParsed = null;
     if (fDec && fDec.img) {
-      out.extractedPhotoDataUrl = extractPhotoFromFront(fDec.img);
       const fQr = makeContrastCanvas(fDec.img, { x: 0.68, y: 0.28, w: 0.30, h: 0.56 }, 600, 'contrast');
       const qrRaw = await tryDecodeQrFromCanvas(fQr);
       qrParsed = parseUidaiXmlQr(qrRaw);

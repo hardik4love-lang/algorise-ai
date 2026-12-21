@@ -71,12 +71,11 @@
       ]
     },
     supervisor: {
-      level: 4, label: 'Shift Supervisor', badgeBg: '#d97706', home: 'supervisor.html',
+      level: 4, label: 'Shift Supervisor', badgeBg: '#d97706', home: 'attendance.html',
       allowed: [
-        'supervisor.html', 'employees.html', 'employee-create.html', 'employee-master.html',
-        'employee-management.html', 'attendance.html', 'attendance-logs.html',
-        'attendance-report.html', 'monthly-report.html', 'qr.html', 'nfc.html',
-        'location-logs.html', 'daily-credit.html', 'office-times.html', 'face-kiosk.html'
+        'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
+        'qr.html', 'nfc.html', 'location-logs.html', 'daily-credit.html', 'office-times.html',
+        'face-kiosk.html', 'supervisor.html'
       ]
     },
     employee: {
@@ -189,8 +188,39 @@
       if (sw) sw.onchange = e => switchDeveloperPreviewRole(e.target.value);
     }
 
-    // 3. Filter sidebar items softly for lower client tiers
+    // 3. Filter sidebar items strictly for lower client tiers
     if (!tier.allowAll && sideNav) {
+      if (roleKey === 'supervisor') {
+        sideNav.querySelectorAll('li.nav-category').forEach(cat => { cat.style.display = 'none'; });
+        sideNav.querySelectorAll(':scope > li.nav-item').forEach(item => {
+          const attCollapse = item.querySelector('#attendance_section, a[href="#attendance_section"]');
+          if (!attCollapse) {
+            item.style.setProperty('display', 'none', 'important');
+          } else {
+            const sub = item.querySelector('#attendance_section');
+            if (sub) {
+              sub.classList.add('show');
+              const subUl = sub.querySelector('ul.sub-menu');
+              if (subUl && !subUl.querySelector('a[href="supervisor.html"]')) {
+                const sLi = document.createElement('li');
+                sLi.className = 'nav-item';
+                sLi.innerHTML = `<a href="supervisor.html" data-href="supervisor.html" class="nav-link">Supervisor Photo &amp; ID Onboard</a>`;
+                subUl.appendChild(sLi);
+              }
+            }
+            const tog = item.querySelector('a[href="#attendance_section"]');
+            if (tog) tog.setAttribute('aria-expanded', 'true');
+            const catPrev = item.previousElementSibling;
+            if (catPrev && catPrev.classList.contains('nav-category')) catPrev.style.display = '';
+          }
+        });
+        document.querySelectorAll('.navbar a[href$=".html"]').forEach(a => {
+          const href = (a.getAttribute('href') || '').split('/').pop().toLowerCase();
+          if (href && !isPageAllowed(roleKey, href)) {
+            a.style.setProperty('display', 'none', 'important');
+          }
+        });
+      }
       sideNav.querySelectorAll('a.nav-link[href$=".html"]').forEach(a => {
         const href = (a.getAttribute('href') || '').split('/').pop().toLowerCase();
         if (href && !isPageAllowed(roleKey, href)) {
@@ -202,6 +232,10 @@
 
     // 4. Enforce page-level access boundary cleanly
     if (!isPageAllowed(roleKey, currentPage)) {
+      if (roleKey === 'supervisor' && currentPage !== 'login.html') {
+        window.location.replace('attendance.html');
+        return;
+      }
       const pc = document.querySelector('.page-content') || document.querySelector('main');
       if (pc) {
         pc.dataset.algRbacBlocked = '1';
@@ -317,11 +351,23 @@
     const advTot = advList.filter(a => a.status === 'Approved').reduce((s, a) => s + Number(a.amount || 0), 0);
     const initials = (emp.employee || 'OP').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('');
 
+    const sess = getSession();
+    const isSupViewer = !!(sess && sess.user && sess.user.roleKey === 'supervisor');
+    const salBasis = emp.salaryBasis || 'Per Month';
+    const salRate = Number(emp.salaryRate || emp.basic || 13500);
+    const salLabel = salBasis === 'Per Day' ? `${fmtInr(salRate)} / Day` : salBasis === 'Per Hour' ? `${fmtInr(salRate)} / Hr` : `${fmtInr(salRate)} / Mo`;
+
     shell.innerHTML = `
       <div style="background:linear-gradient(135deg,#0f766e 0%,#134e4a 100%);color:#fff;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
         <div style="display:flex;gap:14px;align-items:center;">
-          <div style="width:52px;height:52px;min-width:52px;flex-shrink:0;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;border:1px solid rgba(255,255,255,0.3);overflow:hidden;">
-            ${emp.photoDataUrl ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Portrait">` : esc(initials)}
+          <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;">
+            <div style="width:72px;height:72px;min-width:72px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;border:2px solid rgba(255,255,255,0.4);overflow:hidden;">
+              ${emp.photoDataUrl ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Portrait">` : esc(initials)}
+            </div>
+            <label style="font-size:10px;font-weight:700;color:#fef08a;cursor:pointer;text-decoration:underline;margin:0;">
+              Upload Pic
+              <input type="file" id="algCardPhotoInput" accept="image/*" capture="user" style="display:none;">
+            </label>
           </div>
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -332,7 +378,7 @@
                 : `<span style="background:rgba(255,255,255,0.16);color:#fed7aa;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;">Aadhaar Upload Pending</span>`}
             </div>
             <div style="font-size:12px;color:#ccfbf1;margin-top:4px;">
-              ${esc(emp.dept)} &bull; ${esc(emp.designation || 'Operator')} &bull; ${esc(emp.shift || 'Day Shift')}
+              ${esc(emp.dept)} &bull; ${esc(emp.designation || 'Operator')} &bull; ${esc(emp.machineOrWork || 'Folding Line 1')}
             </div>
             <div style="font-size:11px;color:#99f6e4;margin-top:2px;font-family:monospace;">
               UAN: ${esc(emp.uan || 'Verified')} &bull; ESIC: ${esc(emp.esicNo || 'N/A')}
@@ -344,22 +390,23 @@
         <button type="button" id="algCloseCardBtn" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">Close &times;</button>
       </div>
 
-      <div class="alg-kpi-grid">
+      <div class="alg-kpi-grid" style="${isSupViewer ? 'grid-template-columns:repeat(2,1fr);' : ''}">
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
           <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Attendance / OT</div>
           <div style="font-size:16px;font-weight:800;color:#0f172a;">${payRec ? payRec.presentDays + '/' + payRec.workingDays + 'd' : (todayMuster ? todayMuster.status : 'Present')}</div>
           <div style="font-size:11px;color:#0f766e;">${payRec ? payRec.otHours + 'h 2x OT' : (todayMuster ? todayMuster.workedHours + 'h today' : 'Synced')}</div>
         </div>
+        ${isSupViewer ? '' : `
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
-          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Net Take-Home</div>
-          <div style="font-size:16px;font-weight:800;color:#15803d;">${payRec ? fmtInr(payRec.net) : fmtInr(emp.basic || 13500)}</div>
-          <div style="font-size:11px;color:#64748b;">Gross: ${payRec ? fmtInr(payRec.gross) : fmtInr(emp.basic)}</div>
+          <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Salary Per (${esc(salBasis)})</div>
+          <div style="font-size:16px;font-weight:800;color:#15803d;">${esc(salLabel)}</div>
+          <div style="font-size:11px;color:#64748b;">Net Take-Home: ${payRec ? fmtInr(payRec.net) : fmtInr(emp.basic)}</div>
         </div>
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
           <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Kharchi &amp; Loans</div>
           <div style="font-size:16px;font-weight:800;color:#b91c1c;">${fmtInr(advTot)}</div>
           <div style="font-size:11px;color:#64748b;">Active Loans: ${loanList.filter(l => l.status === 'Active').length}</div>
-        </div>
+        </div>`}
         <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
           <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Canteen Account</div>
           <div style="font-size:16px;font-weight:800;color:#d97706;">${fmtInr(canteenTot)}</div>
@@ -369,9 +416,9 @@
 
       <div style="display:flex;gap:4px;padding:0 16px;border-bottom:1px solid #e2e8f0;background:#fff;flex-wrap:wrap;">
         <button type="button" class="alg-tab-btn active" data-alg-tab="att">1. Attendance &amp; Punches (${punches.length})</button>
-        <button type="button" class="alg-tab-btn" data-alg-tab="pay">2. Payroll &amp; Statutory</button>
-        <button type="button" class="alg-tab-btn" data-alg-tab="adv">3. Advances &amp; Loans (${advList.length + loanList.length})</button>
-        <button type="button" class="alg-tab-btn" data-alg-tab="cnt">4. Canteen History (${canteenList.length})</button>
+        ${isSupViewer ? '' : `<button type="button" class="alg-tab-btn" data-alg-tab="pay">2. Payroll &amp; Statutory</button>
+        <button type="button" class="alg-tab-btn" data-alg-tab="adv">3. Advances &amp; Loans (${advList.length + loanList.length})</button>`}
+        <button type="button" class="alg-tab-btn" data-alg-tab="cnt">Canteen History (${canteenList.length})</button>
       </div>
 
       <div style="padding:18px 24px;max-height:420px;overflow-y:auto;">
@@ -430,6 +477,31 @@
 
     modal.style.display = 'block';
     shell.querySelector('#algCloseCardBtn').onclick = closeEmployeeHistoryCard;
+    const cardPhotoIn = shell.querySelector('#algCardPhotoInput');
+    if (cardPhotoIn) {
+      cardPhotoIn.onchange = function() {
+        const f = this.files && this.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = ev => {
+          const im = new Image();
+          im.onload = () => {
+            const sc = Math.min(1, 400 / Math.max(im.width || 1, 1));
+            const cn = document.createElement('canvas');
+            cn.width = Math.round((im.width || 300) * sc);
+            cn.height = Math.round((im.height || 300) * sc);
+            cn.getContext('2d').drawImage(im, 0, 0, cn.width, cn.height);
+            const url = cn.toDataURL('image/jpeg', 0.82);
+            if (window.AlgoriseAttendance && AlgoriseAttendance.updateEmployeeAssignment) {
+              AlgoriseAttendance.updateEmployeeAssignment(emp.code, { photoDataUrl: url });
+            }
+            openEmployeeHistoryCard(emp.code);
+          };
+          im.src = ev.target.result;
+        };
+        r.readAsDataURL(f);
+      };
+    }
     shell.querySelectorAll('.alg-tab-btn').forEach(b => {
       b.onclick = function() {
         shell.querySelectorAll('.alg-tab-btn').forEach(x => x.classList.remove('active'));
