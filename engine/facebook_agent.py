@@ -53,7 +53,13 @@ HOT_INTENT_KEYWORDS = [
     "ketla", "malse", "su che", "bhejo", "moklo", "kitne", "chahiye", "parcel", "cod", "saree",
     "bridal", "festive", "s to 6xl", "m to 6xl",
     "3xl", "4xl", "5xl", "6xl", "suit", "kurti", "tejal", "galaxy", "kavya", "anupama",
-    "shree", "glory", "gulzaar", "2876", "1002", "1042", "5620", "5795", "5601"
+    "shree", "glory", "gulzaar", "2876", "1002", "1042", "5620", "5795", "5601",
+    # IT, Hardware, CCTV, Data Backup & Local Service Intent
+    "cctv", "camera", "hikvision", "dahua", "cp plus", "cpplus", "unv", "essl", "dvr", "nvr",
+    "laptop", "desktop", "computer", "pc", "ssd", "ram", "windows", "license", "genuine",
+    "backup", "nas", "cloud", "tally", "printer", "wifi", "wi-fi", "network", "networking",
+    "amc", "repair", "format", "virus", "upgrade", "exchange", "emi", "site visit", "quotation",
+    "kadodara", "કેમેરા", "સીસીટીવી", "લેપટોપ", "કોમ્પ્યુટર", "बैकअप", "कैमरा", "रिपेयर"
 ]
 
 POACH_RISK_PATTERNS = (
@@ -352,6 +358,26 @@ class FacebookAgentEngine:
         ctx = merchant or MerchantContext(sector=sector or "default")
 
         if ctx.sector and ctx.sector.lower() in AUTO_REPLY_TEMPLATES:
+            if ctx.catalog_items and ctx.sector.lower() not in ("textile", "diamond", "realty"):
+                matched = self.match_catalog_product(text, merchant=ctx)
+                has_gujarati = bool(re.search(r"[\u0a80-\u0aff]", text or ""))
+                has_hindi = bool(re.search(r"[\u0900-\u097f]", text or ""))
+                if has_gujarati:
+                    return (
+                        f"નમસ્તે {buyer_name} જી! 🙏 {ctx.business_name} માં આપનું સ્વાગત છે. "
+                        f"✨ {matched['name']} ({matched['price']}) ની સંપૂર્ણ વિગત આપના Messenger DM માં મોકલી છે. "
+                        f"{ctx.contact_line()}"
+                    )
+                if has_hindi:
+                    return (
+                        f"नमस्ते {buyer_name} जी! 🙏 {ctx.business_name} में आपका स्वागत है। "
+                        f"✨ {matched['name']} ({matched['price']}) की पूरी जानकारी आपके Messenger DM में भेज दी है। "
+                        f"{ctx.contact_line()}"
+                    )
+                return (
+                    f"Hello {buyer_name}! 🛠️ {ctx.business_name} received your inquiry for "
+                    f"{matched['name']} ({matched['price']}). Details sent via private DM! {ctx.contact_line()}"
+                )
             template = AUTO_REPLY_TEMPLATES[ctx.sector.lower()]
             return template.format(
                 business_name=ctx.business_name,
@@ -555,6 +581,85 @@ class FacebookAgentEngine:
                 return json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             return {"error": str(e)}
+
+    @staticmethod
+    def is_token_auth_error(error_text: Optional[str]) -> bool:
+        """Return True if a Meta Graph API error indicates an expired/revoked token."""
+        msg = (error_text or "").lower()
+        return any(
+            sig in msg
+            for sig in (
+                '"code":190', '"code": 190', 'http 401', 'oauth',
+                'session has expired', 'error validating access token',
+                '"code":10', '"code": 10', '"code":200', '"code": 200',
+            )
+        )
+
+    def _graph_post_json(self, path: str, payload: Dict[str, Any], access_token: str) -> Dict[str, Any]:
+        import httpx
+
+        url = f"{self.base_url}/{path.lstrip('/')}?access_token={urllib.parse.quote(access_token)}"
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(url, json=payload)
+            return resp.json() if resp.text else {"http_status": resp.status_code}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": str(exc)}
+
+    def send_messenger_reply(self, page_id: str, recipient_psid: str, message: str, access_token: str) -> Dict[str, Any]:
+        """Send a 24/7 Messenger DM reply to a PSID within the 24-hour customer service window."""
+        if not access_token or not access_token.startswith("EAA"):
+            return {"skipped": True, "reason": "no_live_token"}
+        return self._graph_post_json(
+            f"{page_id}/messages",
+            {
+                "recipient": {"id": recipient_psid},
+                "message": {"text": message},
+                "messaging_type": "RESPONSE",
+            },
+            access_token,
+        )
+
+    def reply_to_ig_comment(self, ig_comment_id: str, message: str, access_token: str) -> Dict[str, Any]:
+        """Reply publicly to an Instagram comment via Meta Graph API."""
+        if not access_token or not access_token.startswith("EAA"):
+            return {"skipped": True, "reason": "no_live_token"}
+        return self._graph_post_json(f"{ig_comment_id}/replies", {"message": message}, access_token)
+
+    def send_ig_dm(self, page_id: str, recipient_igsid: str, message: str, access_token: str) -> Dict[str, Any]:
+        """Send an Instagram DM reply via Meta Graph Messaging API."""
+        if not access_token or not access_token.startswith("EAA"):
+            return {"skipped": True, "reason": "no_live_token"}
+        return self._graph_post_json(
+            f"{page_id}/messages",
+            {
+                "recipient": {"id": recipient_igsid},
+                "message": {"text": message},
+                "messaging_type": "RESPONSE",
+            },
+            access_token,
+        )
+
+    def fetch_leadgen_details(self, leadgen_id: str, access_token: str) -> Tuple[Dict[str, Any], Optional[str]]:
+        """Fetch Meta Instant Lead Ad form submission fields via Graph API."""
+        if not access_token or not access_token.startswith("EAA"):
+            return {}, f"Live Meta Page Access Token required to fetch leadgen {leadgen_id}."
+        import httpx
+
+        url = (
+            f"{self.base_url}/{leadgen_id}"
+            f"?fields=id,created_time,ad_id,form_id,field_data"
+            f"&access_token={urllib.parse.quote(access_token)}"
+        )
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.get(url)
+            data = resp.json() if resp.text else {}
+            if resp.status_code != 200 or data.get("error"):
+                return {}, f"Meta Graph API HTTP {resp.status_code}: {data}"
+            return data, None
+        except Exception as exc:  # noqa: BLE001
+            return {}, f"Meta Leadgen API Error: {exc}"
 
     def process_single_comment_event(
         self,

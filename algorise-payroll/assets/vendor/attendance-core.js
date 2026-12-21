@@ -42,6 +42,34 @@ const AlgoriseAttendance = (function() {
     'Clerical Work — Floor Supervision'
   ];
 
+  const DESIGNATION_LIST = [
+    'Machine Operator',
+    'Senior Master',
+    'Jet Operator',
+    'Jet Dyeing Master',
+    'RBC Dyeing Operator',
+    'Drum Operator',
+    'Folding Master',
+    'Senior Folder',
+    'Folding Dress Helper',
+    'Dyeing Helper',
+    'Color Mixer',
+    'Dock Loader',
+    'Beam Loader Lead',
+    'Wash Range Operator',
+    'Boiler Attendant',
+    'Maintenance Lead',
+    'Section Incharge',
+    'Department Head',
+    'Managing Director',
+    'Shift Supervisor',
+    'Quality Checker',
+    'Timekeeper / HR Clerk',
+    'Accounts / Office Clerk',
+    'Material Handler',
+    'Helper'
+  ];
+
   const DEFAULT_USER_ACCOUNTS = [
     { id: 'USR-00', roleKey: 'developer', roleLevel: 0, roleLabel: 'Developer (Platform Root)', name: 'Hardik Patel (Lead Developer)', email: 'developer@algorise-ai.com', pass: 'Dev@2026', empCode: 'EMP-001', dept: 'PLATFORM', active: true },
     { id: 'USR-01', roleKey: 'admin', roleLevel: 1, roleLabel: 'Client Admin', name: 'Anil Thakker', email: 'Anilraymanga@gmail.com', pass: 'Anil@1234', empCode: 'EMP-001', dept: 'ADMINISTRATION', active: true },
@@ -220,11 +248,14 @@ const AlgoriseAttendance = (function() {
           r.dept = empObj.dept;
           r.designation = empObj.designation;
           r.shift = empObj.shift;
+          if (empObj.workType) r.workType = empObj.workType;
+          if (empObj.machineOrWork) r.machineOrWork = empObj.machineOrWork;
           r.id = 'MUST-' + d + '-' + newCode;
           found = true;
         }
       });
       if (!found && d === today) {
+        const w = inferWorkAssignment(empObj);
         list.unshift({
           id: 'MUST-' + d + '-' + newCode,
           date: d,
@@ -233,10 +264,13 @@ const AlgoriseAttendance = (function() {
           dept: empObj.dept,
           designation: empObj.designation,
           shift: empObj.shift,
+          workType: empObj.workType || w.workType,
+          machineOrWork: empObj.machineOrWork || w.machineOrWork,
+          dutyHours: 12,
           inTime: '08:30',
-          outTime: '19:00',
-          workedHours: 10.5,
-          otHours: 2.5,
+          outTime: '20:30',
+          workedHours: 12,
+          otHours: 4.0,
           status: 'Present',
           source: 'Aadhaar Onboarding'
         });
@@ -284,6 +318,8 @@ const AlgoriseAttendance = (function() {
     const lastName = String(payload.lastName || prev.lastName || '').trim().toUpperCase();
     const combinedName = payload.employee || [firstName, middleName, lastName].filter(Boolean).join(' ') || prev.employee || 'NEW OPERATOR';
 
+    const deptVal = String(payload.dept || prev.dept || 'FOLDING').trim().toUpperCase();
+    const inferredWork = inferWorkAssignment({ dept: deptVal });
     const record = {
       code: newCode,
       employee: String(combinedName).trim().toUpperCase(),
@@ -291,8 +327,10 @@ const AlgoriseAttendance = (function() {
       middleName,
       lastName,
       photoDataUrl: payload.photoDataUrl || prev.photoDataUrl || '',
-      dept: String(payload.dept || prev.dept || 'FOLDING').trim().toUpperCase(),
-      designation: String(payload.designation || prev.designation || 'Operator').trim(),
+      dept: deptVal,
+      designation: String(payload.designation || prev.designation || 'Machine Operator').trim(),
+      workType: payload.workType || prev.workType || inferredWork.workType,
+      machineOrWork: payload.machineOrWork || prev.machineOrWork || inferredWork.machineOrWork,
       shift: payload.shift || prev.shift || 'Day Shift A (08:30-19:00)',
       basic: Number(payload.basic || prev.basic || 13500),
       age: Number(payload.age || prev.age || 30),
@@ -334,7 +372,26 @@ const AlgoriseAttendance = (function() {
   }
 
   function getWorkOptions() {
-    return { machines: MACHINE_LIST.slice(), clerical: CLERICAL_LIST.slice() };
+    return { machines: MACHINE_LIST.slice(), clerical: CLERICAL_LIST.slice(), designations: DESIGNATION_LIST.slice() };
+  }
+
+  function updateEmployeeAssignment(empCode, patch) {
+    if (!empCode || !patch) return null;
+    const roster = getRoster();
+    const idx = roster.findIndex(e => e.code === empCode);
+    if (idx === -1) return null;
+    const emp = Object.assign({}, roster[idx]);
+    if (patch.dept) emp.dept = String(patch.dept).trim().toUpperCase();
+    if (patch.designation) emp.designation = String(patch.designation).trim();
+    if (patch.workType) emp.workType = patch.workType;
+    if (patch.machineOrWork) emp.machineOrWork = patch.machineOrWork;
+    if (patch.photoDataUrl) emp.photoDataUrl = patch.photoDataUrl;
+    roster[idx] = emp;
+    saveRoster(roster);
+    if (typeof window !== 'undefined' && window.AlgorisePayroll && typeof window.AlgorisePayroll.syncEmployeeFromRoster === 'function') {
+      window.AlgorisePayroll.syncEmployeeFromRoster(emp, emp.code);
+    }
+    return emp;
   }
 
   function inferWorkAssignment(emp) {
@@ -539,6 +596,8 @@ const AlgoriseAttendance = (function() {
     const existing = muster.find(r => r.code === code);
     if (!existing) return;
     const patch = { status: 'Present', source: method };
+    if (extra && extra.dept) patch.dept = extra.dept;
+    if (extra && extra.designation) patch.designation = extra.designation;
     if (extra && extra.workType) patch.workType = extra.workType;
     if (extra && extra.machineOrWork) patch.machineOrWork = extra.machineOrWork;
     if (extra && extra.dutyHours !== undefined && Number(extra.dutyHours) > 0) {
@@ -630,14 +689,28 @@ const AlgoriseAttendance = (function() {
     const digestSource = (punchData.photo || '') + '|' + code + '|' + now.toISOString();
 
     const work = inferWorkAssignment(rosterEmp);
-    const dutyHours = punchData.dutyHours !== undefined ? Math.max(0, Number(punchData.dutyHours)) : 8;
+    const dutyHours = punchData.dutyHours !== undefined ? Math.max(0, Number(punchData.dutyHours)) : 12;
+    const effDept = punchData.dept || (rosterEmp ? rosterEmp.dept : 'OPERATIONS');
+    const effDesig = punchData.designation || (rosterEmp ? rosterEmp.designation : 'Machine Operator');
+    const effWorkType = punchData.workType || (rosterEmp && rosterEmp.workType) || work.workType;
+    const effMachine = punchData.machineOrWork || (rosterEmp && rosterEmp.machineOrWork) || work.machineOrWork;
+    if (rosterEmp && (punchData.dept || punchData.designation || punchData.machineOrWork || punchData.photoDataUrl)) {
+      updateEmployeeAssignment(code, {
+        dept: punchData.dept,
+        designation: punchData.designation,
+        workType: punchData.workType,
+        machineOrWork: punchData.machineOrWork,
+        photoDataUrl: punchData.photoDataUrl
+      });
+    }
     const newRecord = {
       id: 'PUNCH-' + Math.floor(10000 + Math.random() * 90000),
       employee: punchData.employee || (rosterEmp ? rosterEmp.employee : 'ANIL THAKKER'),
       code,
-      dept: punchData.dept || (rosterEmp ? rosterEmp.dept : 'OPERATIONS'),
-      workType: punchData.workType || work.workType,
-      machineOrWork: punchData.machineOrWork || work.machineOrWork,
+      dept: effDept,
+      designation: effDesig,
+      workType: effWorkType,
+      machineOrWork: effMachine,
       dutyHours,
       time: punchData.time || ('Today ' + timeStr),
       timestamp: Date.now(),
@@ -1092,6 +1165,8 @@ const AlgoriseAttendance = (function() {
     saveRoster,
     parseAadhaarInput,
     upsertEmployeeWithAadhaar,
+    updateEmployeeAssignment,
+    inferWorkAssignment,
     getWorkOptions,
     getRoleAccounts,
     canManageRole,

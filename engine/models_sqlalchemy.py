@@ -350,3 +350,44 @@ class WhatsAppTakeoverState(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class ConversationTurn(Base):
+    """Persistent multi-turn conversation history across Messenger, IG DM & WhatsApp."""
+
+    __tablename__ = 'conversation_turns'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    external_user_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class LeadForwardLog(Base):
+    """Idempotent audit log of leads forwarded to a client's owner WhatsApp/Telegram."""
+
+    __tablename__ = 'lead_forward_logs'
+    __table_args__ = (
+        UniqueConstraint('client_id', 'lead_ref', name='uq_lead_forward_client_ref'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    lead_ref: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    recipient_phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    delivery_status: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

@@ -162,7 +162,34 @@ def record_outcome(req: OutcomeRequest, _: Any = Depends(require_api_key)):
             row.notes = req.notes or row.notes
         session.add(row)
         session.commit()
-        return {"recorded": True, "outcome": row.to_json()}
+
+        capi_result: Dict[str, Any] = {"sent": False, "status": "not_converted"}
+        if req.outcome == "converted":
+            import asyncio
+            from engine.capi import dispatch_capi_event
+            from engine.merchant_context import load_merchant_context
+            from engine.models_sqlalchemy import Client, Lead
+
+            cli = session.query(Client).filter(Client.id == resolved_client_id).first()
+            lead_row = session.query(Lead).filter(Lead.fb_comment_id == req.comment_id).first()
+            merchant = load_merchant_context(cli) if cli is not None else None
+            meta = (lead_row.metadata_json or {}) if (lead_row and isinstance(lead_row.metadata_json, dict)) else {}
+            capi_result = asyncio.run(
+                dispatch_capi_event(
+                    pixel_id=merchant.meta_pixel_id if merchant else None,
+                    access_token=merchant.meta_capi_token if merchant else None,
+                    event_name="Purchase",
+                    phone=lead_row.phone if lead_row else None,
+                    email=lead_row.email if lead_row else None,
+                    lead_id=str(meta.get("leadgen_id") or "") or None,
+                    ctwa_clid=meta.get("ctwa_clid"),
+                    fbclid=meta.get("fbclid"),
+                    value_inr=req.outcome_value_inr,
+                    event_id=f"outcome_{req.comment_id}",
+                )
+            )
+
+        return {"recorded": True, "outcome": row.to_json(), "capi": capi_result}
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, f"could not record outcome: {exc}") from exc
     finally:

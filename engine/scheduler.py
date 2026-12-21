@@ -107,9 +107,33 @@ async def run_facebook_agent_sweep():
                         }
 
                     if run_res.get("status") == "token_required" and not is_demo:
+                        err_text = str(run_res.get("error") or "")
+                        if fb_engine.is_token_auth_error(err_text):
+                            async with db_manager.session() as err_session:
+                                cli_row = (
+                                    await err_session.execute(select(Client).where(Client.id == client_id))
+                                ).scalar_one_or_none()
+                                if cli_row is not None:
+                                    cfg_s = dict(cli_row.settings or {})
+                                    cfg_s["fb_token_status"] = "expired"
+                                    cfg_s["fb_token_last_error"] = err_text[:500]
+                                    cli_row.settings = cfg_s
+                                err_session.add(
+                                    FacebookAgentJob(
+                                        client_id=client_id,
+                                        job_type="scheduled_cron_sweep",
+                                        status="token_expired",
+                                        comments_scanned=0,
+                                        replies_sent=0,
+                                        leads_detected=0,
+                                        log_summary=f"Meta token auth/permission error on Page {page_id}: {err_text[:300]}",
+                                        run_at=datetime.now(timezone.utc),
+                                    )
+                                )
                         return
 
                     # Dedicated isolated database transaction per client
+                    hot_leads_to_forward = []
                     async with db_manager.session() as client_session:
                         for lead_info in run_res.get("leads", []):
                             lead = Lead(
@@ -126,6 +150,8 @@ async def run_facebook_agent_sweep():
                                 created_at=datetime.now(timezone.utc)
                             )
                             client_session.add(lead)
+                            if lead_info.get("status") == "hot":
+                                hot_leads_to_forward.append(lead_info)
 
                         _scanned = run_res.get("comments_scanned", 0)
                         _replied = run_res.get("replies_sent", 0)

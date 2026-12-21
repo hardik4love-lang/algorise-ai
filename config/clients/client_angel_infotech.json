@@ -1,0 +1,105 @@
+{
+  "client_id": "client_angel_infotech",
+  "name": "Angel Infotech (Trusted Tech Care)",
+  "tier": "Tier 3: Omnichannel Pro",
+  "phone": "+91 63552 85433",
+  "email": "angelinfotech1980@gmail.com",
+  "city": "Kadodara, Surat, Gujarat",
+  "fb_page_id": "61597561600538",
+  "fb_page_name": "Angel Infotech",
+  "ig_account": "@angelinfotech1980",
+  "settings": {
+    "area": "Kadodara, Palsana, Chalthan & Surat District",
+    "address": "114, Swagat Complex, Near Nagarpalika Bhavan, Kadodara, Surat - 394327",
+    "hours": "10:00 AM - 7:00 PM (Monday to Sunday)",
+    "email": "angelinfotech1980@gmail.com",
+    "ig_account": "@angelinfotech1980",
+    "domain": "https://www.facebook.com/profile.php?id=61597561600538",
+    "fb_page_url": "https://www.facebook.com/profile.php?id=61597561600538",
+    "fb_page_2_url": "https://www.facebook.com/profile.php?id=61597727943424",
+    "owner_whatsapp": "+91 63552 85433",
+    "sales_phone": "+91 87808 32979",
+    "service_phone": "+91 91579 00389",
+    "connected_pages_limit": 3,
+    "languages": ["Surati Gujarati", "Hindi", "Hinglish", "English"],
+    "omnichannel_channels": [
+      "facebook_feed",
+      "facebook_messenger",
+      "facebook_lead_ads",
+      "instagram_comments",
+      "instagram_dm",
+      "whatsapp_cloud_api"
+    ],
+    "agent_rules": {
+      "sensitivity_score": 95.0,
+      "broker_shield_enabled": true,
+      "private_messenger_dm_enabled": true,
+      "whatsapp_auto_dispatch": true,
+      "lead_forwarding_enabled": true,
+      "instagram_auto_reply_enabled": true,
+      "telegram_alerts_enabled": true,
+      "sector": "it_support_hardware_services",
+      "owner_whatsapp": "+91 63552 85433",
+      "sales_phone": "+91 87808 32979",
+      "service_phone": "+91 91579 00389",
+      "address": "114, Swagat Complex, Near Nagarpalika Bhavan, Kadodara, Surat - 394327",
+      "hours": "10:00 AM - 7:00 PM",
+      "email": "angelinfotech1980@gmail.com",
+      "ig_account": "@angelinfotech1980",
+      "catalogue_range": "Free Site Visit & Custom Quotation",
+      "custom_greeting": "નમસ્તે જી! 🙏 Angel Infotech — Trusted Tech Care (25+ Years Experience, Kadodara, Surat) માં આપનું સ્વાગત છે! Call / WhatsApp: +91 63552 85433 | Sales: 87808 32979 | Service: 91579 00389 | Open: 10 AM – 7 PM.",
+      "catalog_items": [
+        {
+          "item": "Complete Smart CCTV Security Solution (Hikvision, Dahua, CP Plus, UNV, eSSL)",
+          "keys": ["cctv", "camera", "hikvision", "dahua", "cp plus", "cpplus", "unv", "essl", "dvr", "nvr", "surveillance", "સીસીટીવી", "કેમેરા", "कैमरा"],
+          "moq": "Shop, Factory, Office, School, Hospital & Home (2MP/4MP/5MP + Mobile Live View + AMC)",
+          "ex_factory_rate": "Free Site Visit & Quotation"
+        },
+        {
+          "item": "Business Data Backup Solution (NAS, External HDD, Local & Cloud)",
+          "keys": ["backup", "nas", "data", "tally", "accounting", "ransomware", "recovery", "hdd", "બૈકઅપ", "बैकअप"],
+          "moq": "Auto backup for billing, Tally, CCTV footage & business records",
+          "ex_factory_rate": "Free Consultation & Custom Plan"
+        },
+        {
+          "item": "Unlimited Cloud Backup Plan (Limited Offer: Free Lenovo Wireless Mouse)",
+          "keys": ["cloud", "unlimited backup", "mouse", "lenovo"],
+          "moq": "Automatic cloud backup with fast recovery & ransomware protection",
+          "ex_factory_rate": "Quote on WhatsApp (+91 63552 85433)"
+        },
+        {
+          "item": "Genuine Windows 11 Pro / Home License & Setup",
+          "keys": ["windows", "license", "genuine", "win11", "os", "software", "activation", "लाइसेंस"],
+          "moq": "100% legal Microsoft updates, security & stability",
+          "ex_factory_rate": "Quote on WhatsApp"
+        },
+        {
+          "item": "Slow Computer / Laptop RAM + SSD Speed Upgrade & Preventive Maintenance",
+          "keys": ["ssd", "ram", "slow", "hang", "speed", "upgrade", "repair", "format", "virus", "maintenance", "laptop", "pc", "desktop", "લેપટોપ", "રિપેર", "रिपेयर"],
+          "moq": "5x-10x faster boot, formatting, driver update, virus removal & health checkup",
+          "ex_factory_rate": "Upgrade Cost Check Before Buying New"
+        },
+        {
+          "item": "New & Refurbished Computer / Laptop Sales (Credit Card EMI & Old PC Exchange)",
+          "keys": ["buy laptop", "new laptop", "new pc", "exchange", "emi", "credit card", "computer sales"],
+          "moq": "Wide range of PCs & Laptops with after-sales support",
+          "ex_factory_rate": "Best Deal at 114, Swagat Complex"
+        },
+        {
+          "item": "Office Wi-Fi, LAN Networking & Printer Sales / Service",
+          "keys": ["wifi", "wi-fi", "network", "networking", "lan", "router", "cable", "printer"],
+          "moq": "Cable laying, termination, Wi-Fi extension, printer setup & AMC",
+          "ex_factory_rate": "Kadodara & Surat Onsite Support"
+        }
+      ]
+    }
+  },
+  "subscription": {
+    "plan_tier": "omnichannel_pro",
+    "plan_name": "TIER 3: OMNICHANNEL LEADSHIELD PRO",
+    "monthly_price": 30000.0,
+    "setup_fee": 0.0,
+    "advance_amount": 0.0
+  },
+  "notes": "Angel Infotech (Kadodara, Surat) 24/7 AI Rep & WhatsApp Lead Forwarding (+91 63552 85433) across Facebook Page ID 61597561600538 and Instagram @angelinfotech1980."
+}

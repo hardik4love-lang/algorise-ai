@@ -76,6 +76,71 @@ const AlgorisePages = (function() {
       depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
   }
 
+  function designationOptionsHtml(selectedVal) {
+    const baseList = (window.AlgoriseAttendance && AlgoriseAttendance.getWorkOptions && AlgoriseAttendance.getWorkOptions().designations) || [
+      'Machine Operator', 'Senior Master', 'Jet Operator', 'Jet Dyeing Master', 'RBC Dyeing Operator',
+      'Drum Operator', 'Folding Master', 'Senior Folder', 'Folding Dress Helper', 'Dyeing Helper',
+      'Color Mixer', 'Dock Loader', 'Beam Loader Lead', 'Wash Range Operator', 'Boiler Attendant',
+      'Maintenance Lead', 'Section Incharge', 'Department Head', 'Managing Director',
+      'Shift Supervisor', 'Quality Checker', 'Timekeeper / HR Clerk', 'Accounts / Office Clerk',
+      'Material Handler', 'Helper'
+    ];
+    const list = baseList.slice();
+    if (selectedVal && !list.includes(selectedVal)) list.unshift(selectedVal);
+    return list.map(d => `<option value="${esc(d)}" ${selectedVal === d ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  }
+
+  function workSelectOptionsHtml(selectedVal) {
+    const workOpts = (window.AlgoriseAttendance && AlgoriseAttendance.getWorkOptions)
+      ? AlgoriseAttendance.getWorkOptions()
+      : {
+        machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
+        clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
+      };
+    const mOpts = workOpts.machines.map(m => `<option value="${esc(m)}" data-wt="Machine" ${selectedVal === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
+    const cOpts = workOpts.clerical.map(c => `<option value="${esc(c)}" data-wt="Clerical Work" ${selectedVal === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const allKnown = workOpts.machines.concat(workOpts.clerical);
+    const customOpt = selectedVal && !allKnown.includes(selectedVal)
+      ? `<option value="${esc(selectedVal)}" data-wt="${selectedVal.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine'}" selected>${esc(selectedVal)}</option>`
+      : '';
+    return `${customOpt}<optgroup label="Machines">${mOpts}</optgroup><optgroup label="Clerical Work">${cOpts}</optgroup>`;
+  }
+
+  function compressImageToDataUrl(file, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 480;
+        const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
+        const c = document.createElement('canvas');
+        c.width = Math.round((img.width || 320) * scale);
+        c.height = Math.round((img.height || 320) * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        cb(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function bindPhotoUploadInput(fileEl, previewEl, stateObj) {
+    if (!fileEl) return;
+    fileEl.onchange = function() {
+      const f = this.files && this.files[0];
+      if (!f) return;
+      compressImageToDataUrl(f, url => {
+        stateObj.photoDataUrl = url;
+        stateObj.manualCameraPhoto = true;
+        if (previewEl) {
+          previewEl.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+        }
+        toast('Employee photo captured!', 'success');
+      });
+    };
+  }
+
   function filterRosterByQuery(roster, rawQ) {
     const q = String(rawQ || '').trim().toLowerCase();
     if (!q) return roster;
@@ -106,16 +171,105 @@ const AlgorisePages = (function() {
     }).join('');
   }
 
-  function empPickerHtml(selectId, placeholder) {
+  function empPickerHtml(selectId, placeholder, withPhotoCard, syncTargets) {
     const ph = placeholder || 'Last 4 digits of Emp ID (e.g. 0767) or Name...';
+    const tgtAttrs = syncTargets
+      ? `data-dept-target="${esc(syncTargets.dept || '')}" data-desig-target="${esc(syncTargets.desig || '')}" data-wt-target="${esc(syncTargets.wt || '')}" data-machine-target="${esc(syncTargets.machine || '')}"`
+      : '';
+    const roster = window.AlgoriseAttendance ? window.AlgoriseAttendance.getRoster() : [];
+    const firstEmp = roster[0] || null;
+    const firstWork = firstEmp && window.AlgoriseAttendance && AlgoriseAttendance.inferWorkAssignment
+      ? (firstEmp.machineOrWork || AlgoriseAttendance.inferWorkAssignment(firstEmp).machineOrWork)
+      : 'Folding Line 1';
+    const firstAvatar = firstEmp && firstEmp.photoDataUrl
+      ? `<img src="${firstEmp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Photo">`
+      : `<span class="fw-bold text-primary" style="font-size:15px;">${esc(((firstEmp && firstEmp.employee) || 'OP').slice(0, 2))}</span>`;
+    const cardHtml = withPhotoCard ? `
+      <div class="d-flex align-items-center gap-2 p-2 mt-1 rounded border bg-light" data-emp-card-for="${esc(selectId)}">
+        <div data-emp-photo-box="${esc(selectId)}" style="width:52px;height:52px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;flex-shrink:0;">
+          ${firstAvatar}
+        </div>
+        <div class="flex-grow-1 min-w-0" style="font-size:11px;line-height:1.35;">
+          <div class="fw-bold text-dark text-truncate" data-emp-card-name="${esc(selectId)}">${firstEmp ? esc(firstEmp.employee) : 'No Employee'}</div>
+          <div class="text-muted text-truncate" data-emp-card-meta="${esc(selectId)}">${firstEmp ? esc(`${firstEmp.code} • ${firstEmp.dept} • ${firstEmp.designation || 'Operator'} • ${firstWork}`) : ''}</div>
+          <label class="text-primary fw-semibold mt-1 d-inline-block" style="cursor:pointer;font-size:11px;">
+            + Change / Add Photo
+            <input type="file" accept="image/*" capture="user" class="d-none" data-emp-card-photo-input="${esc(selectId)}">
+          </label>
+        </div>
+      </div>` : '';
     return `
       <div class="input-group input-group-sm mb-1">
         <span class="input-group-text bg-light text-muted">Search</span>
         <input type="text" class="form-control form-control-sm" id="${esc(selectId)}Search" data-emp-search-for="${esc(selectId)}" placeholder="${esc(ph)}" autocomplete="off">
         <button type="button" class="btn btn-outline-secondary" data-emp-clear-for="${esc(selectId)}" title="Reset list">&times;</button>
       </div>
-      <select id="${esc(selectId)}" class="form-select form-select-sm">${empOptionsHtml()}</select>
-      <div class="text-muted mt-1" style="font-size:11px;" data-emp-match-info="${esc(selectId)}"></div>`;
+      <select id="${esc(selectId)}" class="form-select form-select-sm" ${tgtAttrs}>${empOptionsHtml()}</select>
+      <div class="text-muted mt-1" style="font-size:11px;" data-emp-match-info="${esc(selectId)}"></div>
+      ${cardHtml}`;
+  }
+
+  function syncEmployeePickerSelection(sel) {
+    if (!sel || !window.AlgoriseAttendance) return;
+    const targetId = sel.id;
+    const roster = window.AlgoriseAttendance.getRoster();
+    const emp = roster.find(x => x.code === sel.value) || null;
+    const card = document.querySelector(`[data-emp-card-for="${targetId}"]`);
+    if (card && emp) {
+      const box = card.querySelector(`[data-emp-photo-box="${targetId}"]`);
+      const nm = card.querySelector(`[data-emp-card-name="${targetId}"]`);
+      const mt = card.querySelector(`[data-emp-card-meta="${targetId}"]`);
+      const w = emp.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(emp).machineOrWork : 'Folding Line 1');
+      if (box) {
+        box.innerHTML = emp.photoDataUrl
+          ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Photo">`
+          : `<span class="fw-bold text-primary" style="font-size:15px;">${esc((emp.employee || 'OP').slice(0, 2))}</span>`;
+      }
+      if (nm) nm.textContent = emp.employee;
+      if (mt) mt.textContent = `${emp.code} • ${emp.dept} • ${emp.designation || 'Operator'} • ${w}`;
+    }
+    if (!emp) return;
+    const deptTgt = sel.getAttribute('data-dept-target');
+    const desigTgt = sel.getAttribute('data-desig-target');
+    const wtTgt = sel.getAttribute('data-wt-target');
+    const machTgt = sel.getAttribute('data-machine-target');
+    if (deptTgt) {
+      const dEl = document.getElementById(deptTgt);
+      if (dEl && emp.dept) dEl.value = emp.dept;
+    }
+    if (desigTgt) {
+      const dgEl = document.getElementById(desigTgt);
+      if (dgEl && emp.designation) {
+        if (![...dgEl.options].some(o => o.value === emp.designation)) {
+          const opt = document.createElement('option');
+          opt.value = emp.designation;
+          opt.textContent = emp.designation;
+          dgEl.insertBefore(opt, dgEl.firstChild);
+        }
+        dgEl.value = emp.designation;
+      }
+    }
+    const assigned = emp.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(emp).machineOrWork : '');
+    const assignedWt = emp.workType || (assigned.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+    if (wtTgt) {
+      const wtEl = document.getElementById(wtTgt);
+      if (wtEl) {
+        wtEl.value = assignedWt;
+        if (typeof wtEl.onchange === 'function') wtEl.onchange();
+      }
+    }
+    if (machTgt && assigned) {
+      const mEl = document.getElementById(machTgt);
+      if (mEl) {
+        if (![...mEl.options].some(o => o.value === assigned)) {
+          const opt = document.createElement('option');
+          opt.value = assigned;
+          opt.textContent = assigned;
+          mEl.insertBefore(opt, mEl.firstChild);
+        }
+        mEl.value = assigned;
+      }
+    }
   }
 
   function bindGlobalEmployeePickerEvents() {
@@ -130,6 +284,7 @@ const AlgorisePages = (function() {
       const matches = filterRosterByQuery(roster, q);
       sel.innerHTML = empOptionsHtml(matches);
       if (matches.length) sel.value = matches[0].code;
+      syncEmployeePickerSelection(sel);
       const info = document.querySelector(`[data-emp-match-info="${targetId}"]`);
       if (info) {
         if (!q.trim()) {
@@ -149,6 +304,24 @@ const AlgorisePages = (function() {
     document.addEventListener('input', e => {
       if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-emp-search-for')) {
         applyFilter(e.target);
+      }
+    });
+    document.addEventListener('change', e => {
+      if (e.target && e.target.tagName === 'SELECT' && document.querySelector(`[data-emp-card-for="${e.target.id}"]`)) {
+        syncEmployeePickerSelection(e.target);
+      }
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-emp-card-photo-input')) {
+        const targetId = e.target.getAttribute('data-emp-card-photo-input');
+        const sel = document.getElementById(targetId);
+        const f = e.target.files && e.target.files[0];
+        if (!sel || !sel.value || !f || !window.AlgoriseAttendance) return;
+        compressImageToDataUrl(f, url => {
+          if (AlgoriseAttendance.updateEmployeeAssignment) {
+            AlgoriseAttendance.updateEmployeeAssignment(sel.value, { photoDataUrl: url });
+          }
+          syncEmployeePickerSelection(sel);
+          toast('Updated employee photo cleanly!', 'success');
+        });
       }
     });
     document.addEventListener('click', e => {
@@ -301,43 +474,51 @@ const AlgorisePages = (function() {
             </table>
           </div>
         </div>
-        <div class="modal fade" id="attManualPunchModal" tabindex="-1">
-          <div class="modal-dialog"><div class="modal-content">
+        <div class="modal fade" id="attManualPunchModal" tabindex="-1" style="z-index:1060;">
+          <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header">
-              <h5 class="modal-title fw-bold">Manual Punching (Machine / Clerical Work &amp; Duty Hours)</h5>
+              <h5 class="modal-title fw-bold">Manual Punching (Photo, Dept, Machine, Designation &amp; 12h Default)</h5>
               <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attManualPunchModal')"></button>
             </div>
             <div class="modal-body">
               <div class="mb-2">
                 <label class="form-label small fw-semibold">Employee (Search by Last 4 Digits of ID or Name)</label>
-                ${empPickerHtml('attManEmpSel')}
+                ${empPickerHtml('attManEmpSel', null, true, { dept: 'attManDeptSel', desig: 'attManDesigSel', wt: 'attManWorkTypeSel', machine: 'attManWorkItemSel' })}
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-6">
-                  <label class="form-label small fw-semibold">Punch Type</label>
-                  <select id="attManTypeSel" class="form-select form-select-sm">
-                    <option value="CHECK_IN">CHECK_IN</option>
-                    <option value="CHECK_OUT">CHECK_OUT</option>
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Department (Changeable)</label>
+                  <select id="attManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Machine / Clerical Work (Changeable)</label>
+                  <select id="attManWorkItemSel" class="form-select form-select-sm">
+                    ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                   </select>
                 </div>
-                <div class="col-6">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Designation (Changeable)</label>
+                  <select id="attManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-3">
                   <label class="form-label small fw-semibold">Work Type</label>
                   <select id="attManWorkTypeSel" class="form-select form-select-sm">
                     <option value="Machine">Machine</option>
                     <option value="Clerical Work">Clerical Work</option>
                   </select>
                 </div>
-              </div>
-              <div class="mb-2">
-                <label class="form-label small fw-semibold">Machine Employee Is Working On / Clerical Work</label>
-                <select id="attManWorkItemSel" class="form-select form-select-sm">
-                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="row g-2 mb-2">
-                <div class="col-6">
-                  <label class="form-label small fw-semibold">Hours of Duty to Punch</label>
-                  <input id="attManDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold">Punch Type</label>
+                  <select id="attManTypeSel" class="form-select form-select-sm">
+                    <option value="CHECK_IN">CHECK_IN</option>
+                    <option value="CHECK_OUT">CHECK_OUT</option>
+                  </select>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold">Hours of Duty (Default 12h)</label>
+                  <input id="attManDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="12">
                   <div class="d-flex gap-1 mt-1">
                     <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="4">4h</button>
                     <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="8">8h</button>
@@ -345,7 +526,7 @@ const AlgorisePages = (function() {
                     <button type="button" class="btn btn-outline-secondary btn-xs att-hrs-preset" data-hrs="12">12h</button>
                   </div>
                 </div>
-                <div class="col-6">
+                <div class="col-md-3">
                   <label class="form-label small fw-semibold">Location / Floor</label>
                   <input id="attManLocIn" class="form-control form-control-sm" value="Supervisor Desk (JMFU2)">
                 </div>
@@ -363,15 +544,19 @@ const AlgorisePages = (function() {
         <div class="modal fade" id="attAddEmpModal" tabindex="-1" style="z-index:1060;">
           <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header">
-              <h5 class="modal-title fw-bold">Add / Onboard Employee via Aadhaar (Auto-Extract Photo &amp; Details)</h5>
+              <h5 class="modal-title fw-bold">Add / Onboard Employee (Photo + Aadhaar Auto-Extract)</h5>
               <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attAddEmpModal')"></button>
             </div>
             <div class="modal-body">
               <div class="row g-2 mb-2 p-2 rounded border bg-light align-items-center">
-                <div class="col-auto">
+                <div class="col-auto text-center">
                   <div id="attAddPhotoPreviewBox" style="width:68px;height:68px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
                     <span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>
                   </div>
+                  <label class="btn btn-xs btn-outline-primary mt-1 mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
+                    Upload Photo
+                    <input type="file" id="attAddPhotoFile" accept="image/*" capture="user" class="d-none">
+                  </label>
                 </div>
                 <div class="col">
                   <div class="row g-2">
@@ -404,24 +589,19 @@ const AlgorisePages = (function() {
                 <div class="col-md-4"><label class="form-label small fw-semibold">Last Name</label><input id="attAddLast" class="form-control form-control-sm" placeholder="Surname"></div>
               </div>
               <div class="row g-2 mb-2">
+                <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="attAddDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Machine Working On / Clerical Work</label><select id="attAddWorkItem" class="form-select form-select-sm">${workSelectHtml('Folding Line 1')}</select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="attAddDesig" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
+              </div>
+              <div class="row g-2 mb-2">
                 <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="attAddDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
                 <div class="col-md-2"><label class="form-label small fw-semibold">Age</label><input type="number" id="attAddAge" class="form-control form-control-sm" value="30"></div>
                 <div class="col-md-3"><label class="form-label small fw-semibold">Gender</label><select id="attAddGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select></div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="attAddDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
-              </div>
-              <div class="row g-2 mb-2">
-                <div class="col-md-5"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="attAddFather" class="form-control form-control-sm" placeholder="S/O Name"></div>
-                <div class="col-md-7"><label class="form-label small fw-semibold">Address</label><input id="attAddAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Initial Duty Hours (Today)</label><input id="attAddDutyHours" type="number" step="0.5" min="0" max="24" class="form-control form-control-sm" value="12"></div>
               </div>
               <div class="row g-2">
-                <div class="col-md-7">
-                  <label class="form-label small fw-semibold">Machine Working On / Clerical Work</label>
-                  <select id="attAddWorkItem" class="form-select form-select-sm">${workSelectHtml('Folding Line 1')}</select>
-                </div>
-                <div class="col-md-5">
-                  <label class="form-label small fw-semibold">Initial Duty Hours (Today)</label>
-                  <input id="attAddDutyHours" type="number" step="0.5" min="0" max="24" class="form-control form-control-sm" value="8">
-                </div>
+                <div class="col-md-5"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="attAddFather" class="form-control form-control-sm" placeholder="S/O Name"></div>
+                <div class="col-md-7"><label class="form-label small fw-semibold">Address</label><input id="attAddAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN"></div>
               </div>
             </div>
             <div class="modal-footer justify-content-between">
@@ -447,9 +627,11 @@ const AlgorisePages = (function() {
         });
         root.querySelector('#attAddAge').value = 30;
         root.querySelector('#attAddGender').value = '';
+        root.querySelector('#attAddDutyHours').value = 12;
         root.querySelector('#attAddOcrStatus').innerHTML = '';
         root.querySelector('#attAddFilePreview').innerHTML = '';
         root.querySelector('#attAddPhotoPreviewBox').innerHTML = '<span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>';
+        bindPhotoUploadInput(root.querySelector('#attAddPhotoFile'), root.querySelector('#attAddPhotoPreviewBox'), attAddState);
         bindAadhaarUploader({
           root,
           fileId: 'attAddAadhaarFront',
@@ -477,6 +659,9 @@ const AlgorisePages = (function() {
         const lastName = root.querySelector('#attAddLast').value.trim();
         const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ').toUpperCase();
         if (!fullName) { toast('Please enter or OCR-scan Employee Name.', 'warning'); return; }
+        const workEl = root.querySelector('#attAddWorkItem');
+        const selOpt = workEl.options[workEl.selectedIndex];
+        const workType = (selOpt && selOpt.dataset.wt) || (workEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
         const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
           aadhaarNumber: root.querySelector('#attAddAadhaarNum').value,
           fileName: attAddState.fileName,
@@ -496,14 +681,15 @@ const AlgorisePages = (function() {
           fatherName: root.querySelector('#attAddFather').value || attAddState.fatherName || '',
           address: root.querySelector('#attAddAddress').value || attAddState.address || '',
           dept: root.querySelector('#attAddDept').value,
+          designation: root.querySelector('#attAddDesig').value,
+          workType,
+          machineOrWork: workEl.value,
           basic: 13500
         });
         if (res.error) { toast(res.message, 'danger'); return; }
-        const workEl = root.querySelector('#attAddWorkItem');
-        const selOpt = workEl.options[workEl.selectedIndex];
-        const workType = (selOpt && selOpt.dataset.wt) || (workEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
-        const dutyHours = Number(root.querySelector('#attAddDutyHours').value || 8);
+        const dutyHours = Number(root.querySelector('#attAddDutyHours').value || 12);
         AlgoriseAttendance.markMuster(res.code, {
+          dept: res.dept, designation: res.designation,
           workType, machineOrWork: workEl.value, dutyHours, status: 'Present', source: 'Aadhaar Onboarding'
         }, selectedDate);
         closeModal('attAddEmpModal');
@@ -517,6 +703,8 @@ const AlgorisePages = (function() {
           sIn.value = '';
           sIn.dispatchEvent(new Event('input', { bubbles: true }));
         }
+        syncEmployeePickerSelection(root.querySelector('#attManEmpSel'));
+        root.querySelector('#attManDutyHoursIn').value = 12;
         openModal('attManualPunchModal');
         setTimeout(() => { if (sIn) sIn.focus(); }, 180);
       };
@@ -535,17 +723,19 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSaveAttManualPunch').onclick = () => {
         const code = root.querySelector('#attManEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const dept = root.querySelector('#attManDeptSel').value;
+        const designation = root.querySelector('#attManDesigSel').value;
         const type = root.querySelector('#attManTypeSel').value;
         const workType = root.querySelector('#attManWorkTypeSel').value;
         const machineOrWork = root.querySelector('#attManWorkItemSel').value;
-        const dutyHours = Number(root.querySelector('#attManDutyHoursIn').value || 8);
+        const dutyHours = Number(root.querySelector('#attManDutyHoursIn').value || 12);
         const location = root.querySelector('#attManLocIn').value;
         AlgoriseAttendance.recordPunch({
-          code, type, workType, machineOrWork, dutyHours,
+          code, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Punch', location, bypassCooldown: true
         });
         closeModal('attManualPunchModal');
-        toast(`Manual punch recorded for ${code}: ${machineOrWork} (${dutyHours}h duty)`, 'success');
+        toast(`Manual punch recorded for ${code}: ${dept} • ${machineOrWork} (${dutyHours}h duty)`, 'success');
         render();
       };
 
@@ -611,44 +801,56 @@ const AlgorisePages = (function() {
               <span class="badge bg-primary bg-opacity-10 text-primary">Syncs to Daily Muster &amp; Payroll</span>
             </div>
             <div class="row g-3 align-items-start">
-              <div class="col-md-5">
-                <label class="form-label small fw-semibold mb-1">Employee (Search Last 4 ID or Name)</label>
-                ${empPickerHtml('inlineManEmpSel')}
+              <div class="col-md-6">
+                <label class="form-label small fw-semibold mb-1">Employee (Search Last 4 ID or Name &bull; Live Photo)</label>
+                ${empPickerHtml('inlineManEmpSel', null, true, { dept: 'inlineManDeptSel', desig: 'inlineManDesigSel', wt: 'inlineManWorkType', machine: 'inlineManWorkItem' })}
               </div>
-              <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Work Type</label>
-                <select id="inlineManWorkType" class="form-select form-select-sm">
-                  <option value="Machine">Machine</option>
-                  <option value="Clerical Work">Clerical Work</option>
-                </select>
-              </div>
-              <div class="col-md-4">
-                <label class="form-label small fw-semibold mb-1">Machine Working On / Clerical Work</label>
-                <select id="inlineManWorkItem" class="form-select form-select-sm">
-                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="col-md-5">
-                <label class="form-label small fw-semibold mb-1">Hours of Duty</label>
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                  <div class="input-group input-group-sm" style="width:130px;">
-                    <input id="inlineManDutyHours" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
-                    <span class="input-group-text">hrs</span>
+              <div class="col-md-6">
+                <div class="row g-2">
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Department</label>
+                    <select id="inlineManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                   </div>
-                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="8">8h Duty</button>
-                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="10">10h Duty</button>
-                  <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="12">12h Duty</button>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Machine / Clerical</label>
+                    <select id="inlineManWorkItem" class="form-select form-select-sm">
+                      ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Designation</label>
+                    <select id="inlineManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Work Type</label>
+                    <select id="inlineManWorkType" class="form-select form-select-sm">
+                      <option value="Machine">Machine</option>
+                      <option value="Clerical Work">Clerical Work</option>
+                    </select>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Hours of Duty (Default 12h)</label>
+                    <div class="input-group input-group-sm">
+                      <input id="inlineManDutyHours" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="12">
+                      <span class="input-group-text">hrs</span>
+                    </div>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Punch Type</label>
+                    <select id="inlineManType" class="form-select form-select-sm">
+                      <option value="CHECK_IN">CHECK_IN</option>
+                      <option value="CHECK_OUT">CHECK_OUT</option>
+                    </select>
+                  </div>
+                  <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2 pt-1">
+                    <div class="d-flex gap-1">
+                      <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="8">8h Duty</button>
+                      <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="10">10h Duty</button>
+                      <button type="button" class="btn btn-xs btn-outline-secondary inline-hrs-preset" data-hrs="12">12h Duty</button>
+                    </div>
+                    <button type="button" id="btnSubmitInlineManualPunch" class="btn btn-sm btn-primary fw-semibold px-4">Submit Manual Punch</button>
+                  </div>
                 </div>
-              </div>
-              <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Punch Type</label>
-                <select id="inlineManType" class="form-select form-select-sm">
-                  <option value="CHECK_IN">CHECK_IN</option>
-                  <option value="CHECK_OUT">CHECK_OUT</option>
-                </select>
-              </div>
-              <div class="col-md-4 d-flex align-items-end justify-content-md-end pt-md-3">
-                <button type="button" id="btnSubmitInlineManualPunch" class="btn btn-sm btn-primary fw-semibold w-100 w-md-auto px-4">Submit Manual Punch</button>
               </div>
             </div>
           </div>
@@ -712,34 +914,36 @@ const AlgorisePages = (function() {
             </table>
           </div>
         </div>
-        <div class="modal fade" id="manualLogModal" tabindex="-1">
-          <div class="modal-dialog"><div class="modal-content">
+        <div class="modal fade" id="manualLogModal" tabindex="-1" style="z-index:1060;">
+          <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header"><h5 class="modal-title">Record Manual Attendance Punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('manualLogModal')"></button></div>
             <div class="modal-body">
-              <div class="mb-2"><label class="form-label small fw-semibold">Employee (Last 4 ID / Name)</label>${empPickerHtml('manEmpSel')}</div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee (Last 4 ID / Name &bull; Photo)</label>${empPickerHtml('manEmpSel', null, true, { dept: 'manDeptSel', desig: 'manDesigSel', wt: 'manWorkTypeSel', machine: 'manWorkItemSel' })}</div>
               <div class="row g-2 mb-2">
-                <div class="col-6">
+                <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="manDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Machine Working On / Clerical Work</label>
+                  <select id="manWorkItemSel" class="form-select form-select-sm">
+                    ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="manDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-4">
                   <label class="form-label small fw-semibold">Work Type</label>
                   <select id="manWorkTypeSel" class="form-select form-select-sm">
                     <option value="Machine">Machine</option>
                     <option value="Clerical Work">Clerical Work</option>
                   </select>
                 </div>
-                <div class="col-6">
-                  <label class="form-label small fw-semibold">Hours of Duty</label>
-                  <input id="manDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="8">
+                <div class="col-4">
+                  <label class="form-label small fw-semibold">Hours of Duty (Default 12h)</label>
+                  <input id="manDutyHoursIn" type="number" step="0.5" min="0.5" max="24" class="form-control form-control-sm" value="12">
                 </div>
+                <div class="col-4"><label class="form-label small fw-semibold">Punch Type</label><select id="manTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
               </div>
-              <div class="mb-2">
-                <label class="form-label small fw-semibold">Machine Working On / Clerical Work</label>
-                <select id="manWorkItemSel" class="form-select form-select-sm">
-                  ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="row g-2 mb-2">
-                <div class="col-6"><label class="form-label small fw-semibold">Punch Type</label><select id="manTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
-                <div class="col-6"><label class="form-label small fw-semibold">Gate / Location</label><input id="manLocIn" class="form-control form-control-sm" value="HR Admin Office (JMFU2)"></div>
-              </div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Gate / Location</label><input id="manLocIn" class="form-control form-control-sm" value="HR Admin Office (JMFU2)"></div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('manualLogModal')">Cancel</button>
@@ -751,7 +955,10 @@ const AlgorisePages = (function() {
       root.querySelector('#logMethodSel').value = methodFilter;
       root.querySelector('#logMethodSel').onchange = e => { methodFilter = e.target.value; render(); };
       root.querySelector('#logSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
-      root.querySelector('#btnAddManualLog').onclick = () => openModal('manualLogModal');
+      root.querySelector('#btnAddManualLog').onclick = () => {
+        syncEmployeePickerSelection(root.querySelector('#manEmpSel'));
+        openModal('manualLogModal');
+      };
 
       const inWt = root.querySelector('#inlineManWorkType');
       const inWi = root.querySelector('#inlineManWorkItem');
@@ -761,21 +968,24 @@ const AlgorisePages = (function() {
           inWi.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
         };
       }
+      syncEmployeePickerSelection(root.querySelector('#inlineManEmpSel'));
       root.querySelectorAll('.inline-hrs-preset').forEach(b => {
         b.onclick = () => { root.querySelector('#inlineManDutyHours').value = b.dataset.hrs; };
       });
       root.querySelector('#btnSubmitInlineManualPunch').onclick = () => {
         const code = root.querySelector('#inlineManEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const dept = root.querySelector('#inlineManDeptSel').value;
+        const designation = root.querySelector('#inlineManDesigSel').value;
         const workType = root.querySelector('#inlineManWorkType').value;
         const machineOrWork = root.querySelector('#inlineManWorkItem').value;
-        const dutyHours = Number(root.querySelector('#inlineManDutyHours').value || 8);
+        const dutyHours = Number(root.querySelector('#inlineManDutyHours').value || 12);
         const type = root.querySelector('#inlineManType').value;
         AlgoriseAttendance.recordPunch({
-          code, type, workType, machineOrWork, dutyHours,
+          code, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Floor Punch', location: 'Manual Punch Console (JMFU2)', bypassCooldown: true
         });
-        toast(`Manual punch saved: ${code} — ${machineOrWork} (${dutyHours} hrs duty)`, 'success');
+        toast(`Manual punch saved: ${code} — ${dept} • ${machineOrWork} (${dutyHours} hrs duty)`, 'success');
         render();
       };
 
@@ -797,13 +1007,15 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSaveManualPunch').onclick = () => {
         const code = root.querySelector('#manEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const dept = root.querySelector('#manDeptSel').value;
+        const designation = root.querySelector('#manDesigSel').value;
         const type = root.querySelector('#manTypeSel').value;
         const workType = root.querySelector('#manWorkTypeSel').value;
         const machineOrWork = root.querySelector('#manWorkItemSel').value;
-        const dutyHours = Number(root.querySelector('#manDutyHoursIn').value || 8);
+        const dutyHours = Number(root.querySelector('#manDutyHoursIn').value || 12);
         const location = root.querySelector('#manLocIn').value;
         AlgoriseAttendance.recordPunch({
-          code, type, workType, machineOrWork, dutyHours,
+          code, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Supervisor Override', location, bypassCooldown: true
         });
         closeModal('manualLogModal');
@@ -2326,14 +2538,27 @@ const AlgorisePages = (function() {
               <div class="alert alert-info py-2 small mb-3">
                 <strong>Policy Rule (5,000+ Staff Scale):</strong> Upload both Front &amp; Back of the Aadhaar Card — our built-in OCR automatically reads the <strong>full 12-digit Aadhaar (Employee ID)</strong>, Name, DOB, Father's Name, and Address.
               </div>
-              <div class="row g-2 mb-2 p-2 rounded border bg-light">
-                <div class="col-md-6">
-                  <label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label>
-                  <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
+              <div class="row g-2 mb-2 p-2 rounded border bg-light align-items-center">
+                <div class="col-auto text-center">
+                  <div id="aoPhotoPreviewBox" style="width:68px;height:68px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
+                    <span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>
+                  </div>
+                  <label class="btn btn-xs btn-outline-primary mt-1 mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
+                    Upload Photo
+                    <input type="file" id="aoPhotoFile" accept="image/*" capture="user" class="d-none">
+                  </label>
                 </div>
-                <div class="col-md-6">
-                  <label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label>
-                  <input type="file" id="aoAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                <div class="col">
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label>
+                      <input type="file" id="aoAadhaarFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label>
+                      <input type="file" id="aoAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm">
+                    </div>
+                  </div>
                 </div>
                 <div class="col-12 mt-2" id="aoOcrStatus"></div>
                 <div class="col-12 mt-1" id="aoFilePreview"></div>
@@ -2349,9 +2574,13 @@ const AlgorisePages = (function() {
                 </div>
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-md-5"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+                <div class="col-md-8"><label class="form-label small fw-semibold">Full Name *</label><input id="aoName" class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="13500"></div>
+              </div>
+              <div class="row g-2 mb-2">
                 <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="aoDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
-                <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="aoBasic" class="form-control form-control-sm" value="13500"></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Machine Working On / Clerical Work</label><select id="aoWorkItem" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="aoDesig" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="aoDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
@@ -2360,15 +2589,7 @@ const AlgorisePages = (function() {
                 <div class="col-md-4"><label class="form-label small fw-semibold">S/O / Father Name</label><input id="aoFather" class="form-control form-control-sm" placeholder="S/O: Sukdev Chaudhari"></div>
               </div>
               <div class="row g-2 mb-2">
-                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><input id="aoDesig" class="form-control form-control-sm" value="Machine Operator"></div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Shift</label>
-                  <select id="aoShift" class="form-select form-select-sm">
-                    <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
-                    <option value="Night Shift B (19:30-06:00)">Night Shift B (19:30-06:00)</option>
-                    <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
-                  </select>
-                </div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Aadhaar Address</label><input id="aoAddress" class="form-control form-control-sm" placeholder="Village, Post, District, PIN"></div>
+                <div class="col-12"><label class="form-label small fw-semibold">Aadhaar Address</label><input id="aoAddress" class="form-control form-control-sm" placeholder="Village, Post, District, PIN"></div>
               </div>
             </div>
             <div class="modal-footer">
@@ -2403,7 +2624,19 @@ const AlgorisePages = (function() {
         root.querySelector('#aoFather').value = existingEmp ? (existingEmp.fatherName || '') : '';
         root.querySelector('#aoAddress').value = existingEmp ? (existingEmp.address || '') : '';
         root.querySelector('#aoDesig').value = existingEmp ? existingEmp.designation : 'Machine Operator';
-        root.querySelector('#aoShift').value = existingEmp ? existingEmp.shift : 'Day Shift A (08:30-19:00)';
+        const aoWorkEl = root.querySelector('#aoWorkItem');
+        if (aoWorkEl) {
+          aoWorkEl.value = existingEmp && existingEmp.machineOrWork ? existingEmp.machineOrWork : 'Folding Line 1';
+        }
+        const aoPhotoBox = root.querySelector('#aoPhotoPreviewBox');
+        if (aoPhotoBox) {
+          aoPhotoBox.innerHTML = existingEmp && existingEmp.photoDataUrl
+            ? `<img src="${existingEmp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Photo">`
+            : '<span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>';
+        }
+        uploadState.photoDataUrl = existingEmp ? (existingEmp.photoDataUrl || '') : '';
+        uploadState.manualCameraPhoto = false;
+        bindPhotoUploadInput(root.querySelector('#aoPhotoFile'), aoPhotoBox, uploadState);
         root.querySelector('#aoAadhaarNum').value = '';
         root.querySelector('#aoEmpCode').value = '';
         root.querySelector('#aoOcrStatus').innerHTML = '';
@@ -2413,6 +2646,7 @@ const AlgorisePages = (function() {
           numId: 'aoAadhaarNum', codeId: 'aoEmpCode', nameId: 'aoName',
           dobId: 'aoDob', ageId: 'aoAge', genderId: 'aoGender',
           fatherId: 'aoFather', addressId: 'aoAddress',
+          photoPreviewId: 'aoPhotoPreviewBox',
           previewId: 'aoFilePreview', statusId: 'aoOcrStatus', state: uploadState
         });
         openModal('aadhaarOnboardModal');
@@ -2455,6 +2689,9 @@ const AlgorisePages = (function() {
         const aoParts = (typeof AlgoriseAadhaarOCR !== 'undefined')
           ? AlgoriseAadhaarOCR.splitIndianName(aoFullName, aoFatherVal)
           : { firstName: aoFullName, middleName: '', lastName: '' };
+        const aoWorkEl = root.querySelector('#aoWorkItem');
+        const aoSelOpt = aoWorkEl ? aoWorkEl.options[aoWorkEl.selectedIndex] : null;
+        const aoWorkType = (aoSelOpt && aoSelOpt.dataset.wt) || (aoWorkEl && aoWorkEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
         const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
           existingCode: uploadState.existingCode,
           aadhaarNumber: root.querySelector('#aoAadhaarNum').value,
@@ -2471,7 +2708,8 @@ const AlgorisePages = (function() {
           employee: aoFullName,
           dept: root.querySelector('#aoDept').value,
           designation: root.querySelector('#aoDesig').value,
-          shift: root.querySelector('#aoShift').value,
+          workType: aoWorkType,
+          machineOrWork: aoWorkEl ? aoWorkEl.value : 'Folding Line 1',
           basic: Number(root.querySelector('#aoBasic').value || 13500),
           dob: root.querySelector('#aoDob').value || uploadState.dob || '',
           age: Number(root.querySelector('#aoAge').value || uploadState.age || 30),
@@ -2502,28 +2740,39 @@ const AlgorisePages = (function() {
             <strong>UIDAI Auto-OCR Onboarding (5,000+ Scale):</strong> Upload Front &amp; Back of the Aadhaar Card to automatically extract Name, DOB, Age, Address &amp; <strong>Full 12-Digit Aadhaar Employee ID</strong>.
           </div>
           <form id="empCreateForm" class="row g-3">
-            <div class="col-md-6"><label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
-            <div class="col-md-6"><label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label><input type="file" id="ecAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm"></div>
-            <div class="col-12" id="ecOcrStatus"></div>
-            <div class="col-12" id="ecFilePreview"></div>
+            <div class="col-12">
+              <div class="p-3 rounded border bg-light row g-3 align-items-center">
+                <div class="col-auto text-center">
+                  <div id="ecPhotoPreviewBox" style="width:74px;height:74px;border-radius:12px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
+                    <span class="small text-muted fw-bold">Photo</span>
+                  </div>
+                  <label class="btn btn-xs btn-primary mt-1 mb-0 py-1 px-2" style="cursor:pointer;font-size:11px;">
+                    Upload Photo
+                    <input type="file" id="ecPhotoFile" accept="image/*" capture="user" class="d-none">
+                  </label>
+                </div>
+                <div class="col">
+                  <div class="row g-2">
+                    <div class="col-md-6"><label class="form-label small fw-semibold">1. Upload Aadhaar FRONT (Photo, Name, DOB) *</label><input type="file" id="ecAadhaarFile" accept="image/*,.pdf" required class="form-control form-control-sm"></div>
+                    <div class="col-md-6"><label class="form-label small fw-semibold">2. Upload Aadhaar BACK (Address, S/O)</label><input type="file" id="ecAadhaarBackFile" accept="image/*,.pdf" class="form-control form-control-sm"></div>
+                    <div class="col-12" id="ecOcrStatus"></div>
+                    <div class="col-12" id="ecFilePreview"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div class="col-md-6"><label class="form-label small fw-semibold">12-Digit Aadhaar Number *</label><input id="ecAadhaarNum" maxlength="14" required class="form-control form-control-sm font-monospace" placeholder="8573 7919 0767"></div>
             <div class="col-md-6"><label class="form-label small fw-semibold">Employee ID (Full 12-Digit Aadhaar)</label><input id="ecEmpCode" readonly required class="form-control form-control-sm font-monospace bg-light" placeholder="Auto 12-Digit Aadhaar"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+            <div class="col-md-8"><label class="form-label small fw-semibold">Full Name *</label><input id="ecName" required class="form-control form-control-sm" placeholder="Auto-filled via OCR or type"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="13500"></div>
             <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="ecDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><input id="ecDesig" required class="form-control form-control-sm" value="Machine Operator"></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Machine Working On / Clerical Work</label><select id="ecWorkItem" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select></div>
+            <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="ecDesig" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
             <div class="col-md-3"><label class="form-label small fw-semibold">DOB</label><input id="ecDob" class="form-control form-control-sm" placeholder="01/01/1994"></div>
             <div class="col-md-3"><label class="form-label small fw-semibold">Age (Years)</label><input type="number" id="ecAge" required min="18" max="75" class="form-control form-control-sm" value="30"></div>
             <div class="col-md-3"><label class="form-label small fw-semibold">Gender</label><select id="ecGender" class="form-select form-select-sm"><option value="">Auto</option><option>Male</option><option>Female</option><option>Other</option></select></div>
-            <div class="col-md-3"><label class="form-label small fw-semibold">Monthly Basic (₹)</label><input type="number" id="ecBasic" required min="3000" class="form-control form-control-sm" value="13500"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Shift Schedule</label>
-              <select id="ecShift" class="form-select form-select-sm">
-                <option value="Day Shift A (08:30-19:00)">Day Shift A (08:30-19:00)</option>
-                <option value="Night Shift B (19:30-06:00)">Night Shift B (19:30-06:00)</option>
-                <option value="General Admin (09:30-18:30)">General Admin (09:30-18:30)</option>
-              </select>
-            </div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="ecFather" class="form-control form-control-sm" placeholder="S/O: Sukdev Chaudhari"></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold">Address</label><input id="ecAddress" class="form-control form-control-sm" placeholder="Nagwan, Gaya, Bihar - 824210"></div>
+            <div class="col-md-3"><label class="form-label small fw-semibold">Father / Guardian (S/O)</label><input id="ecFather" class="form-control form-control-sm" placeholder="S/O: Sukdev Chaudhari"></div>
+            <div class="col-12"><label class="form-label small fw-semibold">Address</label><input id="ecAddress" class="form-control form-control-sm" placeholder="Nagwan, Gaya, Bihar - 824210"></div>
             <div class="col-12 d-flex gap-2 pt-2">
               <button type="submit" class="btn btn-primary btn-sm px-4">Verify Aadhaar &amp; Onboard Employee</button>
               <a href="employees.html" class="btn btn-outline-secondary btn-sm">View Employee Directory</a>
@@ -2532,11 +2781,13 @@ const AlgorisePages = (function() {
         </div>
       </div>`;
 
+    bindPhotoUploadInput(root.querySelector('#ecPhotoFile'), root.querySelector('#ecPhotoPreviewBox'), state);
     bindAadhaarUploader({
       root, fileId: 'ecAadhaarFile', backFileId: 'ecAadhaarBackFile',
       numId: 'ecAadhaarNum', codeId: 'ecEmpCode', nameId: 'ecName',
       dobId: 'ecDob', ageId: 'ecAge', genderId: 'ecGender',
       fatherId: 'ecFather', addressId: 'ecAddress',
+      photoPreviewId: 'ecPhotoPreviewBox',
       previewId: 'ecFilePreview', statusId: 'ecOcrStatus', state
     });
 
@@ -2547,6 +2798,9 @@ const AlgorisePages = (function() {
       const ecParts = (typeof AlgoriseAadhaarOCR !== 'undefined')
         ? AlgoriseAadhaarOCR.splitIndianName(ecFullName, ecFatherVal)
         : { firstName: ecFullName, middleName: '', lastName: '' };
+      const ecWorkEl = root.querySelector('#ecWorkItem');
+      const ecSelOpt = ecWorkEl ? ecWorkEl.options[ecWorkEl.selectedIndex] : null;
+      const ecWorkType = (ecSelOpt && ecSelOpt.dataset.wt) || (ecWorkEl && ecWorkEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
       const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
         aadhaarNumber: root.querySelector('#ecAadhaarNum').value,
         fileName: state.fileName,
@@ -2562,7 +2816,8 @@ const AlgorisePages = (function() {
         employee: ecFullName,
         dept: root.querySelector('#ecDept').value,
         designation: root.querySelector('#ecDesig').value,
-        shift: root.querySelector('#ecShift').value,
+        workType: ecWorkType,
+        machineOrWork: ecWorkEl ? ecWorkEl.value : 'Folding Line 1',
         basic: Number(root.querySelector('#ecBasic').value || 13500),
         age: Number(root.querySelector('#ecAge').value || 30),
         dob: root.querySelector('#ecDob').value || state.dob || '',
@@ -2848,21 +3103,21 @@ const AlgorisePages = (function() {
                       <label class="form-label small fw-bold mb-1">Father / Guardian (S/O)</label>
                       <input id="supFather" class="form-control form-control-sm" placeholder="S/O Name">
                     </div>
-                    <div class="col-12 col-sm-6">
+                    <div class="col-12 col-sm-4">
                       <label class="form-label small fw-bold mb-1">Department</label>
                       <select id="supDept" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                     </div>
-                    <div class="col-12 col-sm-7">
+                    <div class="col-12 col-sm-4">
+                      <label class="form-label small fw-bold mb-1">Machine / Clerical Work</label>
+                      <select id="supWorkItem" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select>
+                    </div>
+                    <div class="col-12 col-sm-4">
+                      <label class="form-label small fw-bold mb-1">Designation</label>
+                      <select id="supDesig" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
+                    </div>
+                    <div class="col-12">
                       <label class="form-label small fw-bold mb-1">Address (From Aadhaar Back)</label>
                       <input id="supAddress" class="form-control form-control-sm" placeholder="Village, Post, City, PIN">
-                    </div>
-                    <div class="col-12 col-sm-5">
-                      <label class="form-label small fw-bold mb-1">Shift</label>
-                      <select id="supShift" class="form-select form-select-sm">
-                        <option value="Day Shift A (08:30-19:00)">Day Shift A</option>
-                        <option value="Night Shift B (19:30-06:00)">Night Shift B</option>
-                        <option value="General Admin (09:30-18:30)">General</option>
-                      </select>
                     </div>
                   </div>
 
@@ -3022,6 +3277,10 @@ const AlgorisePages = (function() {
         root.querySelector('#supFather').value = emp.fatherName || '';
         root.querySelector('#supAddress').value = emp.address || '';
         root.querySelector('#supDept').value = emp.dept || 'FOLDING';
+        const swEl = root.querySelector('#supWorkItem');
+        if (swEl && emp.machineOrWork) swEl.value = emp.machineOrWork;
+        const sdEl = root.querySelector('#supDesig');
+        if (sdEl && emp.designation) sdEl.value = emp.designation;
         if (/^\d{12}$/.test(emp.code || '')) {
           root.querySelector('#supAadhaarNum').value = emp.code.replace(/(\d{4})(?=\d)/g, '$1 ');
           root.querySelector('#supEmpCode').value = emp.code;
@@ -3057,6 +3316,9 @@ const AlgorisePages = (function() {
         const middleName = root.querySelector('#supMiddleName').value.trim();
         const lastName = root.querySelector('#supLastName').value.trim();
         const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ').toUpperCase();
+        const supWorkEl = root.querySelector('#supWorkItem');
+        const supSelOpt = supWorkEl ? supWorkEl.options[supWorkEl.selectedIndex] : null;
+        const supWorkType = (supSelOpt && supSelOpt.dataset.wt) || (supWorkEl && supWorkEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
         const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
           existingCode: formState.existingCode,
           aadhaarNumber: root.querySelector('#supAadhaarNum').value,
@@ -3077,7 +3339,9 @@ const AlgorisePages = (function() {
           fatherName: root.querySelector('#supFather').value,
           address: root.querySelector('#supAddress').value,
           dept: root.querySelector('#supDept').value,
-          shift: root.querySelector('#supShift').value,
+          designation: root.querySelector('#supDesig').value,
+          workType: supWorkType,
+          machineOrWork: supWorkEl ? supWorkEl.value : 'Folding Line 1',
           basic: 13500
         });
         if (res.error) {
@@ -3089,6 +3353,10 @@ const AlgorisePages = (function() {
             code: res.code,
             employee: res.employee,
             dept: res.dept,
+            designation: res.designation,
+            workType: res.workType,
+            machineOrWork: res.machineOrWork,
+            dutyHours: 12,
             method: 'Supervisor Phone Onboarding',
             type: 'CHECK_IN',
             location: 'JMFU2 Supervisor Phone',

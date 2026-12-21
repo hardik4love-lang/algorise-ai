@@ -30,10 +30,17 @@ class MerchantContext:
     custom_greeting: str = ""
     catalog_items: List[Dict[str, Any]] = field(default_factory=list)
     owner_whatsapp: str = ""
+    sales_phone: str = ""
+    service_phone: str = ""
     address: str = ""
     hours: str = ""
     email: str = ""
     ig_account: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_cloud_token: str = ""
+    lead_alert_template: str = ""
+    meta_pixel_id: str = ""
+    meta_capi_token: str = ""
 
     @property
     def whatsapp_display(self) -> str:
@@ -85,6 +92,38 @@ class MerchantContext:
         self.hours = str(rules.get("hours") or settings.get("hours") or self.hours or "")
         self.email = str(rules.get("email") or settings.get("email") or self.email or "")
         self.ig_account = str(rules.get("ig_account") or settings.get("ig_account") or self.ig_account or "")
+        self.sales_phone = str(rules.get("sales_phone") or settings.get("sales_phone") or self.sales_phone or "")
+        self.service_phone = str(rules.get("service_phone") or settings.get("service_phone") or self.service_phone or "")
+        self.whatsapp_phone_number_id = str(
+            rules.get("whatsapp_phone_number_id")
+            or settings.get("whatsapp_phone_number_id")
+            or self.whatsapp_phone_number_id
+            or ""
+        )
+        self.whatsapp_cloud_token = str(
+            rules.get("whatsapp_cloud_token")
+            or settings.get("whatsapp_cloud_token")
+            or self.whatsapp_cloud_token
+            or ""
+        )
+        self.lead_alert_template = str(
+            rules.get("lead_alert_template")
+            or settings.get("lead_alert_template")
+            or self.lead_alert_template
+            or ""
+        )
+        self.meta_pixel_id = str(
+            rules.get("meta_pixel_id")
+            or settings.get("meta_pixel_id")
+            or self.meta_pixel_id
+            or ""
+        )
+        self.meta_capi_token = str(
+            rules.get("meta_capi_token")
+            or settings.get("meta_capi_token")
+            or self.meta_capi_token
+            or ""
+        )
 
         # The WhatsApp number may live in settings, in agent rules, or on
         # the client record itself.

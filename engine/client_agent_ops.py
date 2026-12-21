@@ -379,3 +379,76 @@ async def ensure_algorise_support_client() -> Dict[str, Any]:
         "phone": "+91 92270 95624",
         "upi": "9227095624@upi"
     }
+
+
+async def ensure_angel_infotech_client() -> Dict[str, Any]:
+    """Idempotently provisions Angel Infotech from config/clients/client_angel_infotech.json."""
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import select
+    from engine.client_auth import hash_pin
+    from engine.database import db_manager
+    from engine.models_sqlalchemy import Client, Subscription
+
+    client_id = "client_angel_infotech"
+    client_config = load_client_config(client_id)
+    client_settings = client_config.get("settings", {})
+    sub_config = client_config.get("subscription", {})
+    pin_plain = os.getenv("ANGEL_INFOTECH_PIN", "4321")
+
+    async with db_manager.session() as session:
+        existing = (await session.execute(select(Client).where(Client.id == client_id))).scalar_one_or_none()
+        if existing:
+            existing.name = client_config.get("name", existing.name)
+            existing.phone = client_config.get("phone", existing.phone)
+            existing.email = client_config.get("email", existing.email)
+            existing.city = client_config.get("city", existing.city)
+            existing.fb_page_id = client_config.get("fb_page_id", existing.fb_page_id)
+            existing.fb_page_name = client_config.get("fb_page_name", existing.fb_page_name)
+            if not existing.pin_hash:
+                existing.pin_hash = hash_pin(pin_plain)
+            merged_settings = dict(existing.settings or {})
+            merged_settings.update(client_settings)
+            existing.settings = merged_settings
+        else:
+            api_key_hash = hashlib.sha256(f"{client_id}_api_key".encode("utf-8")).hexdigest()
+            angel_client = Client(
+                id=client_id,
+                name=client_config["name"],
+                tier=client_config.get("tier", "Tier 3: Omnichannel Pro"),
+                api_key_hash=api_key_hash,
+                phone=client_config.get("phone"),
+                email=client_config.get("email"),
+                city=client_config.get("city"),
+                pin_hash=hash_pin(pin_plain),
+                fb_page_id=client_config.get("fb_page_id"),
+                fb_page_name=client_config.get("fb_page_name"),
+                fb_access_token=None,
+                is_active=True,
+                settings=client_settings,
+            )
+            session.add(angel_client)
+            await session.flush()
+
+            now = datetime.now(timezone.utc)
+            session.add(
+                Subscription(
+                    client_id=client_id,
+                    plan_tier=sub_config.get("plan_tier", "omnichannel_pro"),
+                    plan_name=sub_config.get("plan_name", "TIER 3: OMNICHANNEL LEADSHIELD PRO"),
+                    monthly_price=sub_config.get("monthly_price", 30000.0),
+                    setup_fee=sub_config.get("setup_fee", 0.0),
+                    advance_amount=sub_config.get("advance_amount", 0.0),
+                    status="active",
+                    started_at=now,
+                    next_billing_at=now + timedelta(days=365),
+                    notes=client_config.get("notes"),
+                )
+            )
+
+    return {
+        "client_id": client_id,
+        "name": client_config.get("name"),
+        "fb_page_id": client_config.get("fb_page_id"),
+        "owner_whatsapp": client_config.get("phone"),
+        "tier": client_config.get("tier"),
+    }

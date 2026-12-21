@@ -23,7 +23,7 @@ class Provider:
 
 FREE_PROVIDERS: List[Provider] = [
     Provider("groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY", 0),
-    Provider("google", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash", "GOOGLE_API_KEY", 1),
+    Provider("google", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GOOGLE_API_KEY", 1),
     Provider("huggingface", "https://api-inference.huggingface.co/v1", "meta-llama/Llama-3.3-70B-Instruct", "HF_TOKEN", 2),
     Provider("openrouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_API_KEY", 3),
     Provider("cloudflare", "https://api.cloudflare.com/client/v4/accounts", "", "CF_API_TOKEN", 4),
@@ -37,25 +37,48 @@ class FreeModelRouter:
         self.tokens_used = 0
 
     def available(self) -> List[Provider]:
-        return [p for p in self.providers if os.environ.get(p.api_key_env)]
+        out: List[Provider] = []
+        for p in self.providers:
+            if not os.environ.get(p.api_key_env):
+                continue
+            if p.name == "cloudflare":
+                cf_acc = os.environ.get("CF_ACCOUNT_ID", "").strip()
+                cf_model = os.environ.get("CF_MODEL", "").strip() or p.model
+                if not cf_acc or not cf_model:
+                    continue
+                out.append(
+                    Provider(
+                        name=p.name,
+                        base_url=f"https://api.cloudflare.com/client/v4/accounts/{cf_acc}/ai/v1",
+                        model=cf_model,
+                        api_key_env=p.api_key_env,
+                        priority=p.priority,
+                    )
+                )
+            elif p.model:
+                out.append(p)
+        return out
 
-    async def generate(self, prompt: str, system: str = "", max_tokens: int = 1024) -> Dict[str, Any]:
+    async def generate_chat(
+        self,
+        messages: List[Dict[str, str]],
+        max_tokens: int = 512,
+        temperature: float = 0.25,
+    ) -> Dict[str, Any]:
+        """Execute a multi-turn OpenAI-compatible chat request across available free providers."""
         if self.tokens_used + max_tokens > self.token_budget:
             return {"error": "token budget exceeded", "text": ""}
         for p in self.available():
             try:
-                async with httpx.AsyncClient(timeout=60) as client:
+                async with httpx.AsyncClient(timeout=30) as client:
                     resp = await client.post(
                         f"{p.base_url}/chat/completions",
                         headers={"Authorization": f"Bearer {os.environ.get(p.api_key_env)}"},
                         json={
                             "model": p.model,
-                            "messages": [
-                                {"role": "system", "content": system},
-                                {"role": "user", "content": prompt},
-                            ],
+                            "messages": messages,
                             "max_tokens": max_tokens,
-                            "temperature": 0.2,
+                            "temperature": temperature,
                         },
                     )
                 if resp.status_code == 200:
@@ -66,3 +89,13 @@ class FreeModelRouter:
             except Exception:
                 continue
         return {"error": "all providers failed", "text": ""}
+
+    async def generate(self, prompt: str, system: str = "", max_tokens: int = 1024) -> Dict[str, Any]:
+        return await self.generate_chat(
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=max_tokens,
+            temperature=0.2,
+        )
