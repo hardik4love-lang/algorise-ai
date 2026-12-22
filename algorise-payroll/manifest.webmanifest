@@ -1,0 +1,25 @@
+{
+  "name": "Algorise PeopleOS — Attendance & HRMS",
+  "short_name": "PeopleOS",
+  "description": "Process House Workforce Attendance, Photo + Aadhaar Onboarding & Payroll",
+  "start_url": "login.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "mobile/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "mobile/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

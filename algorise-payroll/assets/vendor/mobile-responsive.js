@@ -364,10 +364,13 @@
             <div style="width:72px;height:72px;min-width:72px;border-radius:12px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;border:2px solid rgba(255,255,255,0.4);overflow:hidden;">
               ${emp.photoDataUrl ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Portrait">` : esc(initials)}
             </div>
-            <label style="font-size:10px;font-weight:700;color:#fef08a;cursor:pointer;text-decoration:underline;margin:0;">
-              Upload Pic
-              <input type="file" id="algCardPhotoInput" accept="image/*" capture="user" style="display:none;">
-            </label>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:center;">
+              <label style="font-size:10px;font-weight:700;color:#fef08a;cursor:pointer;text-decoration:underline;margin:0;">
+                ${emp.photoDataUrl ? 'Change Pic' : 'Upload Pic'}
+                <input type="file" id="algCardPhotoInput" accept="image/*" style="display:none;">
+              </label>
+              ${emp.photoDataUrl ? `<button type="button" id="algCardRemovePhotoBtn" style="background:rgba(239,68,68,0.2);border:1px solid rgba(254,202,202,0.7);color:#fecaca;border-radius:4px;padding:1px 5px;font-size:10px;font-weight:700;cursor:pointer;">Remove Pic</button>` : ''}
+            </div>
           </div>
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -502,6 +505,15 @@
         r.readAsDataURL(f);
       };
     }
+    const cardRemoveBtn = shell.querySelector('#algCardRemovePhotoBtn');
+    if (cardRemoveBtn) {
+      cardRemoveBtn.onclick = function() {
+        if (window.AlgoriseAttendance && AlgoriseAttendance.updateEmployeeAssignment) {
+          AlgoriseAttendance.updateEmployeeAssignment(emp.code, { photoDataUrl: '' });
+        }
+        openEmployeeHistoryCard(emp.code);
+      };
+    }
     shell.querySelectorAll('.alg-tab-btn').forEach(b => {
       b.onclick = function() {
         shell.querySelectorAll('.alg-tab-btn').forEach(x => x.classList.remove('active'));
@@ -568,7 +580,51 @@
     }
   });
 
+  function setupMobilePwaAndResponsive() {
+    try {
+      if (document.head && !document.querySelector('link[rel="manifest"]')) {
+        const m = document.createElement('link');
+        m.rel = 'manifest';
+        m.href = 'manifest.webmanifest';
+        document.head.appendChild(m);
+      }
+      if (document.head && !document.getElementById('algGlobalMobileCss')) {
+        const st = document.createElement('style');
+        st.id = 'algGlobalMobileCss';
+        st.textContent = `
+          @media (max-width: 767px) {
+            .page-wrapper { margin-left: 0 !important; width: 100% !important; }
+            .page-content { padding: 72px 10px 80px 10px !important; }
+            .modal-dialog { margin: 8px auto !important; max-width: calc(100vw - 16px) !important; }
+          }`;
+        document.head.appendChild(st);
+      }
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('sw.js').catch(function() {});
+      }
+      let deferredInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function(ev) {
+        ev.preventDefault();
+        deferredInstallPrompt = ev;
+        const navList = document.querySelector('.navbar .navbar-nav');
+        if (navList && !document.getElementById('algInstallAppBtn')) {
+          const btnLi = document.createElement('li');
+          btnLi.className = 'nav-item d-flex align-items-center me-2';
+          btnLi.innerHTML = `<button type="button" id="algInstallAppBtn" class="btn btn-xs btn-sm btn-success fw-bold" style="font-size:11px;white-space:nowrap;">Install App</button>`;
+          navList.insertBefore(btnLi, navList.firstChild);
+          btnLi.querySelector('#algInstallAppBtn').onclick = async function() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            try { await deferredInstallPrompt.userChoice; } catch(e) {}
+            deferredInstallPrompt = null;
+          };
+        }
+      });
+    } catch(e) {}
+  }
+
   function bootPortalEnhancements() {
+    setupMobilePwaAndResponsive();
     disableSelect2Globally();
     applyRbacAndNavbar();
     ensureCardModalDom();

@@ -337,7 +337,7 @@ const AlgoriseAttendance = (function() {
       firstName,
       middleName,
       lastName,
-      photoDataUrl: payload.photoDataUrl || prev.photoDataUrl || '',
+      photoDataUrl: payload.removePhoto ? '' : (payload.photoDataUrl ? payload.photoDataUrl : (prev.photoDataUrl || '')),
       dept: deptVal,
       designation: String(payload.designation || prev.designation || 'Machine Operator').trim(),
       workType: payload.workType || prev.workType || inferredWork.workType,
@@ -398,9 +398,12 @@ const AlgoriseAttendance = (function() {
     if (patch.designation) emp.designation = String(patch.designation).trim();
     if (patch.workType) emp.workType = patch.workType;
     if (patch.machineOrWork) emp.machineOrWork = patch.machineOrWork;
-    if (patch.photoDataUrl) emp.photoDataUrl = patch.photoDataUrl;
+    if (patch.photoDataUrl !== undefined) emp.photoDataUrl = patch.photoDataUrl;
     roster[idx] = emp;
     saveRoster(roster);
+    try {
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('algorise:roster', { detail: emp }));
+    } catch(e) {}
     if (typeof window !== 'undefined' && window.AlgorisePayroll && typeof window.AlgorisePayroll.syncEmployeeFromRoster === 'function') {
       window.AlgorisePayroll.syncEmployeeFromRoster(emp, emp.code);
     }

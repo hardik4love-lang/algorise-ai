@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Login - Algorise PeopleOS | Process House HRMS</title>
     <link rel="shortcut icon" href="assets/logo.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1033,7 +1037,24 @@
             });
         }
 
-        function openMobileApp() {
+        let deferredPwaPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPwaPrompt = e;
+            const card = document.getElementById('pwaPromptCard');
+            if (card) card.style.display = 'flex';
+        });
+        if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+            navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+
+        async function openMobileApp() {
+            if (deferredPwaPrompt) {
+                deferredPwaPrompt.prompt();
+                try { await deferredPwaPrompt.userChoice; } catch(e) {}
+                deferredPwaPrompt = null;
+                return;
+            }
             window.location.href = 'mobile.html';
         }
 

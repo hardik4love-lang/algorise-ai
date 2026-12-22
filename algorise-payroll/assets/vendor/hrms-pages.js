@@ -125,20 +125,38 @@ const AlgorisePages = (function() {
     reader.readAsDataURL(file);
   }
 
-  function bindPhotoUploadInput(fileEl, previewEl, stateObj) {
-    if (!fileEl) return;
-    fileEl.onchange = function() {
-      const f = this.files && this.files[0];
-      if (!f) return;
-      compressImageToDataUrl(f, url => {
-        stateObj.photoDataUrl = url;
-        stateObj.manualCameraPhoto = true;
-        if (previewEl) {
-          previewEl.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
-        }
-        toast('Employee photo captured!', 'success');
-      });
-    };
+  function bindPhotoUploadInput(fileEl, previewEl, stateObj, removeBtnEl) {
+    function renderBox() {
+      if (previewEl) {
+        previewEl.innerHTML = stateObj.photoDataUrl
+          ? `<img src="${stateObj.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`
+          : '<span class="small text-muted fw-bold" style="font-size:10px;">No Photo</span>';
+      }
+      if (removeBtnEl) removeBtnEl.style.display = stateObj.photoDataUrl ? 'inline-block' : 'none';
+    }
+    renderBox();
+    if (fileEl) {
+      fileEl.onchange = function() {
+        const f = this.files && this.files[0];
+        if (!f) return;
+        compressImageToDataUrl(f, url => {
+          stateObj.photoDataUrl = url;
+          stateObj.manualCameraPhoto = true;
+          renderBox();
+          toast('Employee photo captured!', 'success');
+        });
+      };
+    }
+    if (removeBtnEl) {
+      removeBtnEl.onclick = function() {
+        stateObj.photoDataUrl = '';
+        stateObj.manualCameraPhoto = false;
+        if (fileEl) fileEl.value = '';
+        renderBox();
+        toast('Photo removed.', 'info');
+      };
+    }
+    return renderBox;
   }
 
   function filterRosterByQuery(roster, rawQ) {
@@ -192,10 +210,15 @@ const AlgorisePages = (function() {
         <div class="flex-grow-1 min-w-0" style="font-size:11px;line-height:1.35;">
           <div class="fw-bold text-dark text-truncate" data-emp-card-name="${esc(selectId)}">${firstEmp ? esc(firstEmp.employee) : 'No Employee'}</div>
           <div class="text-muted text-truncate" data-emp-card-meta="${esc(selectId)}">${firstEmp ? esc(`${firstEmp.code} • ${firstEmp.dept} • ${firstEmp.designation || 'Operator'} • ${firstWork}`) : ''}</div>
-          <label class="text-primary fw-semibold mt-1 d-inline-block" style="cursor:pointer;font-size:11px;">
-            + Change / Add Photo
-            <input type="file" accept="image/*" capture="user" class="d-none" data-emp-card-photo-input="${esc(selectId)}">
-          </label>
+          <div class="d-flex gap-2 align-items-center mt-1 flex-wrap">
+            <label class="text-primary fw-semibold d-inline-block mb-0" style="cursor:pointer;font-size:11px;">
+              + Change / Add Photo
+              <input type="file" accept="image/*" class="d-none" data-emp-card-photo-input="${esc(selectId)}">
+            </label>
+            <button type="button" class="btn btn-link text-danger p-0 fw-semibold" data-emp-card-remove-photo="${esc(selectId)}" style="font-size:11px;display:${firstEmp && firstEmp.photoDataUrl ? 'inline-block' : 'none'};text-decoration:underline;">
+              Remove Photo
+            </button>
+          </div>
         </div>
       </div>` : '';
     return `
@@ -225,6 +248,8 @@ const AlgorisePages = (function() {
           ? `<img src="${emp.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Photo">`
           : `<span class="fw-bold text-primary" style="font-size:15px;">${esc((emp.employee || 'OP').slice(0, 2))}</span>`;
       }
+      const remBtn = card.querySelector(`[data-emp-card-remove-photo="${targetId}"]`);
+      if (remBtn) remBtn.style.display = emp.photoDataUrl ? 'inline-block' : 'none';
       if (nm) nm.textContent = emp.employee;
       if (mt) mt.textContent = `${emp.code} • ${emp.dept} • ${emp.designation || 'Operator'} • ${w}`;
     }
@@ -325,6 +350,17 @@ const AlgorisePages = (function() {
       }
     });
     document.addEventListener('click', e => {
+      const remPhotoBtn = e.target && e.target.closest ? e.target.closest('[data-emp-card-remove-photo]') : null;
+      if (remPhotoBtn) {
+        const targetId = remPhotoBtn.getAttribute('data-emp-card-remove-photo');
+        const sel = document.getElementById(targetId);
+        if (sel && sel.value && window.AlgoriseAttendance && AlgoriseAttendance.updateEmployeeAssignment) {
+          AlgoriseAttendance.updateEmployeeAssignment(sel.value, { photoDataUrl: '' });
+          syncEmployeePickerSelection(sel);
+          toast('Removed employee photo.', 'info');
+        }
+        return;
+      }
       const clearBtn = e.target && e.target.closest ? e.target.closest('[data-emp-clear-for]') : null;
       if (!clearBtn) return;
       const targetId = clearBtn.getAttribute('data-emp-clear-for');
@@ -584,10 +620,13 @@ const AlgorisePages = (function() {
                   <div id="attAddPhotoPreviewBox" style="width:68px;height:68px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
                     <span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>
                   </div>
-                  <label class="btn btn-xs btn-outline-primary mt-1 mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
-                    Upload Photo
-                    <input type="file" id="attAddPhotoFile" accept="image/*" capture="user" class="d-none">
-                  </label>
+                  <div class="d-flex flex-column gap-1 mt-1">
+                    <label class="btn btn-xs btn-outline-primary mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
+                      Upload Photo
+                      <input type="file" id="attAddPhotoFile" accept="image/*" class="d-none">
+                    </label>
+                    <button type="button" id="btnAttAddRemovePhoto" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:10px;display:none;">Remove</button>
+                  </div>
                 </div>
                 <div class="col">
                   <div class="row g-2">
@@ -662,7 +701,7 @@ const AlgorisePages = (function() {
         root.querySelector('#attAddOcrStatus').innerHTML = '';
         root.querySelector('#attAddFilePreview').innerHTML = '';
         root.querySelector('#attAddPhotoPreviewBox').innerHTML = '<span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>';
-        bindPhotoUploadInput(root.querySelector('#attAddPhotoFile'), root.querySelector('#attAddPhotoPreviewBox'), attAddState);
+        bindPhotoUploadInput(root.querySelector('#attAddPhotoFile'), root.querySelector('#attAddPhotoPreviewBox'), attAddState, root.querySelector('#btnAttAddRemovePhoto'));
         bindAadhaarUploader({
           root,
           fileId: 'attAddAadhaarFront',
@@ -2567,10 +2606,13 @@ const AlgorisePages = (function() {
                   <div id="aoPhotoPreviewBox" style="width:68px;height:68px;border-radius:10px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
                     <span class="small text-muted fw-bold" style="font-size:10px;">Photo</span>
                   </div>
-                  <label class="btn btn-xs btn-outline-primary mt-1 mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
-                    Upload Photo
-                    <input type="file" id="aoPhotoFile" accept="image/*" capture="user" class="d-none">
-                  </label>
+                  <div class="d-flex flex-column gap-1 mt-1">
+                    <label class="btn btn-xs btn-outline-primary mb-0 py-0 px-1" style="cursor:pointer;font-size:10px;">
+                      Upload Photo
+                      <input type="file" id="aoPhotoFile" accept="image/*" class="d-none">
+                    </label>
+                    <button type="button" id="btnAoRemovePhoto" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:10px;display:none;">Remove</button>
+                  </div>
                 </div>
                 <div class="col">
                   <div class="row g-2">
@@ -2663,7 +2705,7 @@ const AlgorisePages = (function() {
         }
         uploadState.photoDataUrl = existingEmp ? (existingEmp.photoDataUrl || '') : '';
         uploadState.manualCameraPhoto = false;
-        bindPhotoUploadInput(root.querySelector('#aoPhotoFile'), aoPhotoBox, uploadState);
+        bindPhotoUploadInput(root.querySelector('#aoPhotoFile'), aoPhotoBox, uploadState, root.querySelector('#btnAoRemovePhoto'));
         root.querySelector('#aoAadhaarNum').value = '';
         root.querySelector('#aoEmpCode').value = '';
         root.querySelector('#aoOcrStatus').innerHTML = '';
@@ -2775,10 +2817,13 @@ const AlgorisePages = (function() {
                   <div id="ecPhotoPreviewBox" style="width:74px;height:74px;border-radius:12px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #cbd5e1;">
                     <span class="small text-muted fw-bold">Photo</span>
                   </div>
-                  <label class="btn btn-xs btn-primary mt-1 mb-0 py-1 px-2" style="cursor:pointer;font-size:11px;">
-                    Upload Photo
-                    <input type="file" id="ecPhotoFile" accept="image/*" capture="user" class="d-none">
-                  </label>
+                  <div class="d-flex flex-column gap-1 mt-1">
+                    <label class="btn btn-xs btn-primary mb-0 py-1 px-2" style="cursor:pointer;font-size:11px;">
+                      Upload Photo
+                      <input type="file" id="ecPhotoFile" accept="image/*" class="d-none">
+                    </label>
+                    <button type="button" id="btnEcRemovePhoto" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:10px;display:none;">Remove</button>
+                  </div>
                 </div>
                 <div class="col">
                   <div class="row g-2">
@@ -2811,7 +2856,7 @@ const AlgorisePages = (function() {
         </div>
       </div>`;
 
-    bindPhotoUploadInput(root.querySelector('#ecPhotoFile'), root.querySelector('#ecPhotoPreviewBox'), state);
+    bindPhotoUploadInput(root.querySelector('#ecPhotoFile'), root.querySelector('#ecPhotoPreviewBox'), state, root.querySelector('#btnEcRemovePhoto'));
     bindAadhaarUploader({
       root, fileId: 'ecAadhaarFile', backFileId: 'ecAadhaarBackFile',
       numId: 'ecAadhaarNum', codeId: 'ecEmpCode', nameId: 'ecName',
@@ -3064,8 +3109,9 @@ const AlgorisePages = (function() {
                           <button type="button" id="btnSupOpenCam" class="btn btn-sm btn-outline-primary fw-bold">Open Camera</button>
                           <label class="btn btn-sm btn-primary fw-bold mb-0" style="cursor:pointer;">
                             Snap / Upload Photo
-                            <input type="file" id="supEmpPhotoIn" accept="image/*" capture="user" class="d-none">
+                            <input type="file" id="supEmpPhotoIn" accept="image/*" class="d-none">
                           </label>
+                          <button type="button" id="btnSupRemovePhoto" class="btn btn-sm btn-outline-danger fw-bold" style="display:none;">Remove</button>
                         </div>
                         <div class="text-muted" style="font-size:11px;">Captures worker selfie or gallery portrait for ID badge &amp; History Card.</div>
                       </div>
@@ -3219,26 +3265,15 @@ const AlgorisePages = (function() {
 
       // Camera photo capture
       const photoPreviewBox = root.querySelector('#supPhotoPreviewBox');
-      if (formState.photoDataUrl) {
-        photoPreviewBox.innerHTML = `<img src="${formState.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
-      }
-      root.querySelector('#supEmpPhotoIn').onchange = function() {
-        const f = this.files && this.files[0];
-        if (!f) return;
-        compressPhotoFile(f, url => {
-          formState.photoDataUrl = url;
-          formState.manualCameraPhoto = true;
-          photoPreviewBox.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
-          toast('Employee portrait captured cleanly!', 'success');
-        });
-      };
+      const supRemPhotoBtn = root.querySelector('#btnSupRemovePhoto');
+      const renderSupPhoto = bindPhotoUploadInput(root.querySelector('#supEmpPhotoIn'), photoPreviewBox, formState, supRemPhotoBtn);
       root.querySelector('#btnSupOpenCam').onclick = async () => {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           toast('Camera stream unavailable here; use Snap / Upload Photo.', 'warning');
           return;
         }
         try {
-          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
           const box = root.querySelector('#supCamBox');
           const vid = root.querySelector('#supCamVid');
           box.classList.remove('d-none');
@@ -3256,7 +3291,7 @@ const AlgorisePages = (function() {
         c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
         formState.photoDataUrl = c.toDataURL('image/jpeg', 0.8);
         formState.manualCameraPhoto = true;
-        photoPreviewBox.innerHTML = `<img src="${formState.photoDataUrl}" style="width:100%;height:100%;object-fit:cover;" alt="Employee">`;
+        renderSupPhoto();
         root.querySelector('#supCamBox').classList.add('d-none');
         stopCam();
         toast('Portrait snapped from camera!', 'success');
