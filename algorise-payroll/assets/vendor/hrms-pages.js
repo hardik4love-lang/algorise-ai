@@ -70,6 +70,21 @@ const AlgorisePages = (function() {
     }
   }
 
+  function shiftOptionsHtml(selectedVal, includeAll) {
+    const base = (window.AlgoriseAttendance && AlgoriseAttendance.getShifts)
+      ? AlgoriseAttendance.getShifts().map(s => s.name)
+      : [
+        'Day Shift A (General Production)',
+        'Night Shift B (RBC & Jet Dyeing)',
+        'General Admin Shift',
+        'Rotational Utility Shift (Boiler/RO)'
+      ];
+    const list = base.slice();
+    if (selectedVal && selectedVal !== 'ALL' && !list.includes(selectedVal)) list.unshift(selectedVal);
+    return (includeAll ? '<option value="ALL">All Shifts</option>' : '') +
+      list.map(s => `<option value="${esc(s)}" ${selectedVal === s ? 'selected' : ''}>${esc(s)}</option>`).join('');
+  }
+
   function deptOptionsHtml(includeAll) {
     const depts = ['RO PLANT', 'MAINTENANCE', 'SPOTTING', 'FOLDING', 'GREY LOADING', 'DYEING DEPT (RBC)', 'LABOUR', 'DRUM', 'JET', 'WASHING', 'BOILER & UTILITY', 'ADMINISTRATION'];
     return (includeAll ? '<option value="ALL">All Departments (10+ Units)</option>' : '') +
@@ -192,7 +207,7 @@ const AlgorisePages = (function() {
   function empPickerHtml(selectId, placeholder, withPhotoCard, syncTargets) {
     const ph = placeholder || 'Last 4 digits of Emp ID (e.g. 0767) or Name...';
     const tgtAttrs = syncTargets
-      ? `data-dept-target="${esc(syncTargets.dept || '')}" data-desig-target="${esc(syncTargets.desig || '')}" data-wt-target="${esc(syncTargets.wt || '')}" data-machine-target="${esc(syncTargets.machine || '')}"`
+      ? `data-dept-target="${esc(syncTargets.dept || '')}" data-desig-target="${esc(syncTargets.desig || '')}" data-wt-target="${esc(syncTargets.wt || '')}" data-machine-target="${esc(syncTargets.machine || '')}" data-shift-target="${esc(syncTargets.shift || '')}"`
       : '';
     const roster = window.AlgoriseAttendance ? window.AlgoriseAttendance.getRoster() : [];
     const firstEmp = roster[0] || null;
@@ -258,6 +273,14 @@ const AlgorisePages = (function() {
     const desigTgt = sel.getAttribute('data-desig-target');
     const wtTgt = sel.getAttribute('data-wt-target');
     const machTgt = sel.getAttribute('data-machine-target');
+    const shiftTgt = sel.getAttribute('data-shift-target');
+    if (shiftTgt && emp.shift) {
+      const shEl = document.getElementById(shiftTgt);
+      if (shEl) {
+        const matchOpt = [...shEl.options].find(o => o.value === emp.shift || o.value.toLowerCase().includes(String(emp.shift).split('(')[0].trim().toLowerCase()));
+        if (matchOpt) shEl.value = matchOpt.value;
+      }
+    }
     if (deptTgt) {
       const dEl = document.getElementById(deptTgt);
       if (dEl && emp.dept) dEl.value = emp.dept;
@@ -419,6 +442,179 @@ const AlgorisePages = (function() {
     </div>`;
   }
 
+  function punchedNameListCardHtml(punches, rosterMap, dateLabel, shiftLabel) {
+    const list = punches || [];
+    const subtitle = [dateLabel || 'All Dates', shiftLabel && shiftLabel !== 'ALL' ? shiftLabel : 'All Shifts'].join(' • ');
+    return `
+      <div class="card border-0 shadow-sm mt-3 mb-3" style="border-radius:12px;border-left:4px solid #0f766e !important;">
+        <div class="card-body p-3">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div>
+              <h6 class="fw-bold mb-0">Punched Employees — Name List View</h6>
+              <div class="text-muted small">${esc(subtitle)} &bull; Click Employee ID or History for full attendance trail</div>
+            </div>
+            <span class="badge bg-success">${list.length} Punched</span>
+          </div>
+          ${list.length ? `
+          <div class="row g-2">
+            ${list.map((p, idx) => {
+              const rEmp = (rosterMap && rosterMap[p.code]) || p;
+              const l4 = (rEmp && rEmp.aadhaarLast4) || String(p.code || '').slice(-4);
+              const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 12);
+              return `
+              <div class="col-12 col-md-6 col-xl-4">
+                <div class="p-2 rounded border bg-light d-flex align-items-center justify-content-between gap-2 h-100">
+                  <div class="d-flex align-items-center gap-2 min-w-0">
+                    <span class="badge bg-secondary">${idx + 1}</span>
+                    <a href="javascript:void(0)" data-emp-code="${esc(p.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 38)}</a>
+                    <div class="min-w-0" style="font-size:12px;line-height:1.3;">
+                      <div class="fw-bold text-dark text-truncate">${esc(p.employee)}</div>
+                      <div class="text-muted text-truncate" style="font-size:11px;">
+                        <a href="javascript:void(0)" data-emp-code="${esc(p.code)}" class="fw-bold text-primary text-decoration-none">${esc(p.code)} [${esc(l4)}]</a>
+                        &bull; ${esc(p.dept || '')}
+                      </div>
+                      <div class="text-muted text-truncate" style="font-size:10.5px;">
+                        ${esc(p.date || '')} &bull; ${esc(p.shift || 'Day Shift A')} &bull; ${esc(p.machineOrWork || '-')} &bull; <strong>${dHrs}h</strong>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="d-flex flex-column gap-1 flex-shrink-0">
+                    <button type="button" class="btn btn-xs btn-outline-info py-0 px-1" style="font-size:10px;" data-emp-code="${esc(p.code)}">History</button>
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-1 alg-edit-punch-btn" style="font-size:10px;" data-punch-id="${esc(p.id)}">Edit</button>
+                    <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1 alg-del-punch-btn" style="font-size:10px;" data-punch-id="${esc(p.id)}">Delete</button>
+                  </div>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>` : `<div class="text-muted small py-2">No punches recorded yet for this date / shift filter.</div>`}
+        </div>
+      </div>`;
+  }
+
+  function openEditPunchModal(punchId, onSaved) {
+    const punches = AlgoriseAttendance.getPunches();
+    const p = punches.find(x => x.id === punchId);
+    if (!p) { toast('Punch record not found.', 'warning'); return; }
+    let modal = document.getElementById('algGlobalEditPunchModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.className = 'modal fade';
+      modal.id = 'algGlobalEditPunchModal';
+      modal.tabIndex = -1;
+      modal.style.zIndex = '1075';
+      document.body.appendChild(modal);
+    }
+    const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
+      machines: ['Jet Dyeing #1', 'Folding Line 1'], clerical: ['Clerical Work — Office / Accounts']
+    };
+    const isClerical = p.workType === 'Clerical Work';
+    const workList = isClerical ? workOpts.clerical : workOpts.machines;
+    const allWork = workList.includes(p.machineOrWork) ? workList : [p.machineOrWork].concat(workList).filter(Boolean);
+    modal.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold">Edit Punch &bull; ${esc(p.id)} (${esc(p.employee)})</h5>
+          <button type="button" class="btn-close" onclick="AlgorisePages.closeModal('algGlobalEditPunchModal')"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-2 mb-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Date</label>
+              <input type="date" id="epDateIn" class="form-control form-control-sm" value="${esc(p.date || new Date().toISOString().slice(0, 10))}">
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold">Shift</label>
+              <select id="epShiftSel" class="form-select form-select-sm">${shiftOptionsHtml(p.shift, false)}</select>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Department</label>
+              <select id="epDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Machine / Clerical Work</label>
+              <select id="epWorkItemSel" class="form-select form-select-sm">
+                ${allWork.map(m => `<option value="${esc(m)}" ${m === p.machineOrWork ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Designation / Post</label>
+              <select id="epDesigSel" class="form-select form-select-sm">${designationOptionsHtml(p.designation || 'Machine Operator')}</select>
+            </div>
+          </div>
+          <div class="row g-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Work Type</label>
+              <select id="epWorkTypeSel" class="form-select form-select-sm">
+                <option value="Machine" ${!isClerical ? 'selected' : ''}>Machine</option>
+                <option value="Clerical Work" ${isClerical ? 'selected' : ''}>Clerical Work</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Hours of Duty</label>
+              <input type="number" step="0.5" min="0.5" max="24" id="epHoursIn" class="form-control form-control-sm" value="${Number(p.dutyHours !== undefined ? p.dutyHours : 12)}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Punch Type</label>
+              <select id="epTypeSel" class="form-select form-select-sm">
+                <option value="CHECK_IN" ${p.type !== 'CHECK_OUT' ? 'selected' : ''}>CHECK_IN</option>
+                <option value="CHECK_OUT" ${p.type === 'CHECK_OUT' ? 'selected' : ''}>CHECK_OUT</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('algGlobalEditPunchModal')">Cancel</button>
+          <button type="button" id="btnSaveEditedPunch" class="btn btn-sm btn-primary fw-bold">Save Punch Changes</button>
+        </div>
+      </div></div>`;
+    const epDept = modal.querySelector('#epDeptSel');
+    if (epDept && p.dept) epDept.value = p.dept;
+    const epWt = modal.querySelector('#epWorkTypeSel');
+    const epWi = modal.querySelector('#epWorkItemSel');
+    if (epWt && epWi) {
+      epWt.onchange = () => {
+        const list = epWt.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
+        epWi.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
+      };
+    }
+    modal.querySelector('#btnSaveEditedPunch').onclick = () => {
+      const updated = AlgoriseAttendance.updatePunch(punchId, {
+        date: modal.querySelector('#epDateIn').value,
+        shift: modal.querySelector('#epShiftSel').value,
+        dept: modal.querySelector('#epDeptSel').value,
+        designation: modal.querySelector('#epDesigSel').value,
+        workType: modal.querySelector('#epWorkTypeSel').value,
+        machineOrWork: modal.querySelector('#epWorkItemSel').value,
+        dutyHours: Number(modal.querySelector('#epHoursIn').value || 12),
+        type: modal.querySelector('#epTypeSel').value
+      });
+      closeModal('algGlobalEditPunchModal');
+      if (updated) toast(`Updated punch ${updated.id} for ${updated.employee} (${updated.date})`, 'success');
+      if (typeof onSaved === 'function') onSaved();
+    };
+    openModal('algGlobalEditPunchModal');
+  }
+
+  function bindPunchListActions(container, onChanged) {
+    container.querySelectorAll('.alg-edit-punch-btn').forEach(btn => {
+      btn.onclick = () => openEditPunchModal(btn.dataset.punchId, onChanged);
+    });
+    container.querySelectorAll('.alg-del-punch-btn').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.punchId;
+        if (!id) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Delete punch ${id}?`)) return;
+        const res = AlgoriseAttendance.deletePunch(id);
+        if (res && res.deleted) {
+          toast(`Deleted punch ${id} (${res.removed.employee})`, 'info');
+          if (typeof onChanged === 'function') onChanged();
+        }
+      };
+    });
+  }
+
   // 1. attendance.html - Daily Muster & Manual Punching (Machine / Clerical Work & Duty Hours)
   function mountAttendancePage(root) {
     let selectedDate = new Date().toISOString().slice(0, 10);
@@ -541,16 +737,32 @@ const AlgorisePages = (function() {
             </table>
           </div>
         </div>
+        ${punchedNameListCardHtml(
+          AlgoriseAttendance.getPunches().filter(p => (p.date || selectedDate) === selectedDate && (deptFilter === 'ALL' || p.dept === deptFilter)),
+          rosterMap,
+          selectedDate,
+          'ALL'
+        )}
         <div class="modal fade" id="attManualPunchModal" tabindex="-1" style="z-index:1060;">
           <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header">
-              <h5 class="modal-title fw-bold">Manual Punching (Photo, Dept, Machine, Designation &amp; 12h Default)</h5>
+              <h5 class="modal-title fw-bold">Manual Punching (Date, Shift, Photo, Dept, Machine, Designation &amp; Hours)</h5>
               <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('attManualPunchModal')"></button>
             </div>
             <div class="modal-body">
+              <div class="row g-2 mb-2">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold">Punch Date</label>
+                  <input type="date" id="attManDateIn" class="form-control form-control-sm" value="${esc(selectedDate)}">
+                </div>
+                <div class="col-md-8">
+                  <label class="form-label small fw-semibold">Shift</label>
+                  <select id="attManShiftSel" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select>
+                </div>
+              </div>
               <div class="mb-2">
-                <label class="form-label small fw-semibold">Employee (Search by Last 4 Digits of ID or Name)</label>
-                ${empPickerHtml('attManEmpSel', null, true, { dept: 'attManDeptSel', desig: 'attManDesigSel', wt: 'attManWorkTypeSel', machine: 'attManWorkItemSel' })}
+                <label class="form-label small fw-semibold">Employee (Search by Code / Last 4 Digits or Name)</label>
+                ${empPickerHtml('attManEmpSel', null, true, { dept: 'attManDeptSel', desig: 'attManDesigSel', wt: 'attManWorkTypeSel', machine: 'attManWorkItemSel', shift: 'attManShiftSel' })}
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-4">
@@ -793,6 +1005,8 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSaveAttManualPunch').onclick = () => {
         const code = root.querySelector('#attManEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const date = root.querySelector('#attManDateIn').value || selectedDate;
+        const shift = root.querySelector('#attManShiftSel').value;
         const dept = root.querySelector('#attManDeptSel').value;
         const designation = root.querySelector('#attManDesigSel').value;
         const type = root.querySelector('#attManTypeSel').value;
@@ -801,13 +1015,15 @@ const AlgorisePages = (function() {
         const dutyHours = Number(root.querySelector('#attManDutyHoursIn').value || 12);
         const location = root.querySelector('#attManLocIn').value;
         AlgoriseAttendance.recordPunch({
-          code, type, dept, designation, workType, machineOrWork, dutyHours,
+          code, date, shift, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Punch', location, bypassCooldown: true
         });
         closeModal('attManualPunchModal');
-        toast(`Manual punch recorded for ${code}: ${dept} • ${machineOrWork} (${dutyHours}h duty)`, 'success');
+        toast(`Manual punch recorded for ${code} on ${date} (${shift}): ${dept} • ${machineOrWork} (${dutyHours}h)`, 'success');
+        selectedDate = date;
         render();
       };
+      bindPunchListActions(root, render);
 
       root.querySelector('#btnBulkPresent').onclick = () => {
         const res = AlgoriseAttendance.bulkMarkPresent(deptFilter, selectedDate);
@@ -840,9 +1056,11 @@ const AlgorisePages = (function() {
     render();
   }
 
-  // 2. attendance-logs.html - Final Manual Punching Page & Punch Audit Trail (Machine / Clerical Work + Duty Hours)
+  // 2. attendance-logs.html - Final Manual Punching Page & Punch Audit Trail (Date, Shift, Edit, Delete, Name List & History)
   function mountAttendanceLogsPage(root) {
     let methodFilter = 'ALL';
+    let shiftFilter = 'ALL';
+    let dateFilter = new Date().toISOString().slice(0, 10);
     let searchQ = '';
     const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
       machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
@@ -854,43 +1072,53 @@ const AlgorisePages = (function() {
       (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMapLogs[e.code] = e; });
       const punches = AlgoriseAttendance.getPunches();
       const filtered = punches.filter(p =>
+        (!dateFilter || (p.date || '') === dateFilter) &&
+        (shiftFilter === 'ALL' || (p.shift || '') === shiftFilter) &&
         (methodFilter === 'ALL' || (p.method || '').toLowerCase().includes(methodFilter.toLowerCase())) &&
         (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ) || (p.machineOrWork || '').toLowerCase().includes(searchQ))
       );
 
       root.innerHTML = `
-        ${breadcrumbHtml('Final Manual Punching & Attendance Logs (Machine / Clerical Work & Duty Hours)')}
+        ${breadcrumbHtml('Final Manual Punching & Attendance Logs (Date, Shift, Edit, Delete & History)')}
         ${kpiRowHtml([
           { label: 'Total Verified Punches', value: punches.length, color: '#0f172a', sub: 'Immutable SHA-256 Trail' },
-          { label: 'Queued Offline', value: AlgoriseAttendance.getOfflineQueue().length, color: '#d97706', sub: 'Auto-syncs on reconnect' },
-          { label: 'Check-In Events', value: punches.filter(p => p.type === 'CHECK_IN').length, color: '#15803d', sub: 'Duty Start Gate Scans' },
-          { label: 'Total Duty Hours Logged', value: punches.reduce((s, p) => s + Number(p.dutyHours || 8), 0).toFixed(1) + 'h', color: '#2563eb', sub: 'Machine + Clerical Work' }
+          { label: 'Punched (Filtered)', value: filtered.length, color: '#0f766e', sub: `${dateFilter || 'All Dates'} • ${shiftFilter === 'ALL' ? 'All Shifts' : shiftFilter}` },
+          { label: 'Check-In Events', value: filtered.filter(p => p.type === 'CHECK_IN').length, color: '#15803d', sub: 'Duty Start Gate Scans' },
+          { label: 'Total Duty Hours Logged', value: filtered.reduce((s, p) => s + Number(p.dutyHours || 12), 0).toFixed(1) + 'h', color: '#2563eb', sub: 'Machine + Clerical Work' }
         ])}
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;border-left:4px solid #2563eb !important;">
           <div class="card-body">
             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-              <h6 class="fw-bold mb-0">Final Manual Punching Entry (Machine / Clerical Work &amp; Hours of Duty)</h6>
+              <h6 class="fw-bold mb-0">Final Manual Punching Entry (Date, Shift, Emp Code/Name, Dept, Machine, Designation &amp; Hours)</h6>
               <span class="badge bg-primary bg-opacity-10 text-primary">Syncs to Daily Muster &amp; Payroll</span>
             </div>
             <div class="row g-3 align-items-start">
-              <div class="col-md-6">
-                <label class="form-label small fw-semibold mb-1">Employee (Search Last 4 ID or Name &bull; Live Photo)</label>
-                ${empPickerHtml('inlineManEmpSel', null, true, { dept: 'inlineManDeptSel', desig: 'inlineManDesigSel', wt: 'inlineManWorkType', machine: 'inlineManWorkItem' })}
+              <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Employee (Search Code / Last 4 ID or Name &bull; Live Photo)</label>
+                ${empPickerHtml('inlineManEmpSel', null, true, { dept: 'inlineManDeptSel', desig: 'inlineManDesigSel', wt: 'inlineManWorkType', machine: 'inlineManWorkItem', shift: 'inlineManShift' })}
               </div>
-              <div class="col-md-6">
+              <div class="col-md-7">
                 <div class="row g-2">
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Date</label>
+                    <input type="date" id="inlineManDate" class="form-control form-control-sm" value="${esc(dateFilter || new Date().toISOString().slice(0, 10))}">
+                  </div>
+                  <div class="col-md-8">
+                    <label class="form-label small fw-semibold mb-1">Shift</label>
+                    <select id="inlineManShift" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select>
+                  </div>
                   <div class="col-md-4">
                     <label class="form-label small fw-semibold mb-1">Department</label>
                     <select id="inlineManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">Machine / Clerical</label>
+                    <label class="form-label small fw-semibold mb-1">Machine Name / Clerical</label>
                     <select id="inlineManWorkItem" class="form-select form-select-sm">
                       ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">Designation</label>
+                    <label class="form-label small fw-semibold mb-1">Designation / Post</label>
                     <select id="inlineManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
                   </div>
                   <div class="col-md-4">
@@ -927,11 +1155,23 @@ const AlgorisePages = (function() {
             </div>
           </div>
         </div>
+        ${punchedNameListCardHtml(filtered, rosterMapLogs, dateFilter || 'All Dates', shiftFilter)}
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body">
             <div class="row g-2 align-items-end">
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Filter Date</label>
+                <div class="input-group input-group-sm">
+                  <input type="date" id="logDateIn" class="form-control form-control-sm" value="${esc(dateFilter)}">
+                  <button type="button" id="btnLogAllDates" class="btn btn-outline-secondary" title="Show All Dates">All</button>
+                </div>
+              </div>
               <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Punch Source Filter</label>
+                <label class="form-label small fw-semibold mb-1">Filter Shift</label>
+                <select id="logShiftSel" class="form-select form-select-sm">${shiftOptionsHtml(shiftFilter, true)}</select>
+              </div>
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Punch Source</label>
                 <select id="logMethodSel" class="form-select form-select-sm">
                   <option value="ALL">All Methods</option>
                   <option value="ZKTeco">ZKTeco / Biometric</option>
@@ -942,14 +1182,14 @@ const AlgorisePages = (function() {
                   <option value="Face">Face Kiosk</option>
                 </select>
               </div>
-              <div class="col-md-4">
-                <label class="form-label small fw-semibold mb-1">Search Employee / Machine</label>
-                <input type="text" id="logSearchIn" class="form-control form-control-sm" placeholder="Search operator or machine..." value="${esc(searchQ)}">
+              <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Search Emp / Code / Machine</label>
+                <input type="text" id="logSearchIn" class="form-control form-control-sm" placeholder="Code, name, machine..." value="${esc(searchQ)}">
               </div>
-              <div class="col-md-5 d-flex gap-2 justify-content-md-end flex-wrap">
-                <button type="button" id="btnAddManualLog" class="btn btn-sm btn-outline-primary">+ Manual Punch Modal</button>
-                <button type="button" id="btnSyncOffline" class="btn btn-sm btn-outline-warning">Sync Offline Queue</button>
-                <button type="button" id="btnExportLogs" class="btn btn-sm btn-outline-success">Export CSV</button>
+              <div class="col-md-3 d-flex gap-1 justify-content-md-end flex-wrap">
+                <button type="button" id="btnAddManualLog" class="btn btn-sm btn-outline-primary">+ Modal</button>
+                <button type="button" id="btnSyncOffline" class="btn btn-sm btn-outline-warning">Sync</button>
+                <button type="button" id="btnExportLogs" class="btn btn-sm btn-outline-success">CSV</button>
               </div>
             </div>
           </div>
@@ -958,13 +1198,13 @@ const AlgorisePages = (function() {
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Punch ID</th><th>Photo &amp; Employee</th><th>Department</th><th>Machine / Clerical Work</th><th>Duty Hours</th><th>Time</th><th>Type</th><th>Method / Terminal</th><th>Location</th><th>SHA-256 Audit</th></tr>
+                <tr><th>Punch ID</th><th>Photo &amp; Employee</th><th>Date &amp; Shift</th><th>Department</th><th>Machine / Clerical Work</th><th>Hours</th><th>Type &amp; Method</th><th>Action</th></tr>
               </thead>
               <tbody>
                 ${filtered.map(p => {
                   const wt = p.workType || 'Machine';
                   const mName = p.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(p).machineOrWork : '-');
-                  const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 8);
+                  const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 12);
                   const rEmp = rosterMapLogs[p.code] || p;
                   return `
                   <tr>
@@ -978,17 +1218,30 @@ const AlgorisePages = (function() {
                         </div>
                       </div>
                     </td>
-                    <td class="small">${esc(p.dept)}</td>
+                    <td class="small">
+                      <div class="fw-bold">${esc(p.date || '')}</div>
+                      <div class="text-muted" style="font-size:11px;">${esc(p.shift || 'Day Shift A')} &bull; ${esc(p.time)}</div>
+                    </td>
+                    <td class="small">
+                      <div class="fw-semibold">${esc(p.dept)}</div>
+                      <div class="text-muted" style="font-size:11px;">${esc(p.designation || 'Operator')}</div>
+                    </td>
                     <td class="small">
                       <span class="badge ${wt === 'Clerical Work' ? 'bg-info text-dark' : 'bg-dark'} me-1">${esc(wt)}</span>
                       <span class="fw-semibold">${esc(mName)}</span>
                     </td>
                     <td class="small fw-bold text-primary">${dHrs.toFixed(1)} hrs</td>
-                    <td class="small">${esc(p.time)}</td>
-                    <td><span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span></td>
-                    <td class="small fw-semibold">${esc(p.method)}</td>
-                    <td class="small text-muted">${esc(p.location || 'JMFU2 Gate 1')}</td>
-                    <td class="small font-monospace text-muted">${esc(String(p.sha256 || '').slice(0, 12))}...</td>
+                    <td class="small">
+                      <span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span>
+                      <div class="text-muted" style="font-size:11px;">${esc(p.method)}</div>
+                    </td>
+                    <td>
+                      <div class="d-flex gap-1">
+                        <button type="button" class="btn btn-xs btn-outline-info" data-emp-code="${esc(p.code)}">History</button>
+                        <button type="button" class="btn btn-xs btn-outline-primary alg-edit-punch-btn" data-punch-id="${esc(p.id)}">Edit</button>
+                        <button type="button" class="btn btn-xs btn-outline-danger alg-del-punch-btn" data-punch-id="${esc(p.id)}">Delete</button>
+                      </div>
+                    </td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -999,7 +1252,11 @@ const AlgorisePages = (function() {
           <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
             <div class="modal-header"><h5 class="modal-title">Record Manual Attendance Punch</h5><button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('manualLogModal')"></button></div>
             <div class="modal-body">
-              <div class="mb-2"><label class="form-label small fw-semibold">Employee (Last 4 ID / Name &bull; Photo)</label>${empPickerHtml('manEmpSel', null, true, { dept: 'manDeptSel', desig: 'manDesigSel', wt: 'manWorkTypeSel', machine: 'manWorkItemSel' })}</div>
+              <div class="row g-2 mb-2">
+                <div class="col-md-4"><label class="form-label small fw-semibold">Date</label><input type="date" id="manDateIn" class="form-control form-control-sm" value="${esc(dateFilter || new Date().toISOString().slice(0, 10))}"></div>
+                <div class="col-md-8"><label class="form-label small fw-semibold">Shift</label><select id="manShiftSel" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select></div>
+              </div>
+              <div class="mb-2"><label class="form-label small fw-semibold">Employee (Code / Last 4 ID / Name &bull; Photo)</label>${empPickerHtml('manEmpSel', null, true, { dept: 'manDeptSel', desig: 'manDesigSel', wt: 'manWorkTypeSel', machine: 'manWorkItemSel', shift: 'manShiftSel' })}</div>
               <div class="row g-2 mb-2">
                 <div class="col-md-4"><label class="form-label small fw-semibold">Department</label><select id="manDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
                 <div class="col-md-4">
@@ -1008,7 +1265,7 @@ const AlgorisePages = (function() {
                     ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                   </select>
                 </div>
-                <div class="col-md-4"><label class="form-label small fw-semibold">Designation</label><select id="manDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Designation / Post</label><select id="manDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-4">
@@ -1034,6 +1291,10 @@ const AlgorisePages = (function() {
         </div>`;
 
       root.querySelector('#logMethodSel').value = methodFilter;
+      root.querySelector('#logShiftSel').value = shiftFilter;
+      root.querySelector('#logDateIn').onchange = e => { dateFilter = e.target.value; render(); };
+      root.querySelector('#btnLogAllDates').onclick = () => { dateFilter = ''; render(); };
+      root.querySelector('#logShiftSel').onchange = e => { shiftFilter = e.target.value; render(); };
       root.querySelector('#logMethodSel').onchange = e => { methodFilter = e.target.value; render(); };
       root.querySelector('#logSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
       root.querySelector('#btnAddManualLog').onclick = () => {
@@ -1056,6 +1317,8 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSubmitInlineManualPunch').onclick = () => {
         const code = root.querySelector('#inlineManEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const date = root.querySelector('#inlineManDate').value || new Date().toISOString().slice(0, 10);
+        const shift = root.querySelector('#inlineManShift').value;
         const dept = root.querySelector('#inlineManDeptSel').value;
         const designation = root.querySelector('#inlineManDesigSel').value;
         const workType = root.querySelector('#inlineManWorkType').value;
@@ -1063,10 +1326,11 @@ const AlgorisePages = (function() {
         const dutyHours = Number(root.querySelector('#inlineManDutyHours').value || 12);
         const type = root.querySelector('#inlineManType').value;
         AlgoriseAttendance.recordPunch({
-          code, type, dept, designation, workType, machineOrWork, dutyHours,
+          code, date, shift, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Floor Punch', location: 'Manual Punch Console (JMFU2)', bypassCooldown: true
         });
-        toast(`Manual punch saved: ${code} — ${dept} • ${machineOrWork} (${dutyHours} hrs duty)`, 'success');
+        toast(`Manual punch saved: ${code} on ${date} (${shift}) — ${dept} • ${machineOrWork} (${dutyHours} hrs)`, 'success');
+        dateFilter = date;
         render();
       };
 
@@ -1088,6 +1352,8 @@ const AlgorisePages = (function() {
       root.querySelector('#btnSaveManualPunch').onclick = () => {
         const code = root.querySelector('#manEmpSel').value;
         if (!code) { toast('Please search and select a valid employee.', 'warning'); return; }
+        const date = root.querySelector('#manDateIn').value || new Date().toISOString().slice(0, 10);
+        const shift = root.querySelector('#manShiftSel').value;
         const dept = root.querySelector('#manDeptSel').value;
         const designation = root.querySelector('#manDesigSel').value;
         const type = root.querySelector('#manTypeSel').value;
@@ -1096,13 +1362,15 @@ const AlgorisePages = (function() {
         const dutyHours = Number(root.querySelector('#manDutyHoursIn').value || 12);
         const location = root.querySelector('#manLocIn').value;
         AlgoriseAttendance.recordPunch({
-          code, type, dept, designation, workType, machineOrWork, dutyHours,
+          code, date, shift, type, dept, designation, workType, machineOrWork, dutyHours,
           method: 'Manual Supervisor Override', location, bypassCooldown: true
         });
         closeModal('manualLogModal');
-        toast(`Manual ${type} recorded for ${code}: ${machineOrWork} (${dutyHours}h)`, 'success');
+        toast(`Manual ${type} recorded for ${code} on ${date}: ${machineOrWork} (${dutyHours}h)`, 'success');
+        dateFilter = date;
         render();
       };
+      bindPunchListActions(root, render);
     }
     render();
   }
@@ -2993,6 +3261,8 @@ const AlgorisePages = (function() {
     let activeTab = 'onboard'; // 'onboard' | 'attendance'
     let searchQ = '';
     let deptFilter = 'ALL';
+    let supAttDate = new Date().toISOString().slice(0, 10);
+    let supShiftFilter = 'ALL';
     let camStream = null;
     const formState = { existingCode: '' };
 
@@ -3023,12 +3293,20 @@ const AlgorisePages = (function() {
 
     function render() {
       const roster = AlgoriseAttendance.getRoster();
-      const today = new Date().toISOString().slice(0, 10);
+      const today = supAttDate || new Date().toISOString().slice(0, 10);
+      const rosterMapSup = {};
+      roster.forEach(e => { rosterMapSup[e.code] = e; });
       const muster = AlgoriseAttendance.getDailyMuster(today);
       const presentCnt = muster.filter(m => m.status === 'Present').length;
       const filteredMuster = muster.filter(m =>
         (deptFilter === 'ALL' || m.dept === deptFilter) &&
         (!searchQ || m.employee.toLowerCase().includes(searchQ) || m.code.toLowerCase().includes(searchQ))
+      );
+      const supPunches = AlgoriseAttendance.getPunches().filter(p =>
+        (p.date || today) === today &&
+        (supShiftFilter === 'ALL' || (p.shift || '') === supShiftFilter) &&
+        (deptFilter === 'ALL' || (p.dept || '') === deptFilter) &&
+        (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ))
       );
 
       root.innerHTML = `
@@ -3211,17 +3489,38 @@ const AlgorisePages = (function() {
             </div>
           </div>
 
-          <!-- TAB 2: MOBILE ATTENDANCE & EMPLOYEE ID MAINTENANCE -->
+          <!-- TAB 2: MOBILE ATTENDANCE, MANUAL PUNCHING (DATE, SHIFT, EDIT, DELETE, HISTORY) -->
           <div id="supPaneAtt" style="display:${activeTab === 'attendance' ? 'block' : 'none'};">
-            <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+            <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;border-left:4px solid #2563eb !important;">
               <div class="card-body p-3">
+                <div class="small fw-bold text-primary mb-2">Quick Manual Punch (Date, Shift, Dept, Machine, Designation &amp; Hours)</div>
+                <div class="mb-2">
+                  ${empPickerHtml('supManEmpSel', 'Search Emp Code / Last 4 or Name...', true, { dept: 'supManDeptSel', desig: 'supManDesigSel', wt: 'supManWtSel', machine: 'supManMachSel', shift: 'supManShiftSel' })}
+                </div>
                 <div class="row g-2">
-                  <div class="col-12 col-sm-7"><input id="supAttSearch" class="form-control form-control-sm" placeholder="Search Name or 12-digit ID..." value="${esc(searchQ)}"></div>
-                  <div class="col-12 col-sm-5"><select id="supAttDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+                  <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Date</label><input type="date" id="supManDateIn" class="form-control form-control-sm" value="${esc(today)}"></div>
+                  <div class="col-6 col-sm-8"><label class="form-label small fw-semibold mb-0">Shift</label><select id="supManShiftSel" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select></div>
+                  <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Department</label><select id="supManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+                  <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Machine / Clerical</label><select id="supManMachSel" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select></div>
+                  <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Designation / Post</label><select id="supManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
+                  <div class="col-4"><label class="form-label small fw-semibold mb-0">Hours</label><input type="number" id="supManHrsIn" step="0.5" min="0.5" max="24" value="12" class="form-control form-control-sm"></div>
+                  <div class="col-4"><label class="form-label small fw-semibold mb-0">Type</label><select id="supManTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
+                  <div class="col-4 d-flex align-items-end"><button type="button" id="btnSupManSubmit" class="btn btn-sm btn-primary fw-bold w-100">Punch Now</button></div>
                 </div>
               </div>
             </div>
-            <div class="d-flex flex-column gap-2">
+            <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+              <div class="card-body p-3">
+                <div class="row g-2">
+                  <div class="col-6 col-sm-4"><input type="date" id="supAttDate" class="form-control form-control-sm" value="${esc(today)}"></div>
+                  <div class="col-6 col-sm-4"><select id="supAttShift" class="form-select form-select-sm">${shiftOptionsHtml(supShiftFilter, true)}</select></div>
+                  <div class="col-12 col-sm-4"><select id="supAttDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
+                  <div class="col-12"><input id="supAttSearch" class="form-control form-control-sm" placeholder="Search Emp Code, Last 4 or Name..." value="${esc(searchQ)}"></div>
+                </div>
+              </div>
+            </div>
+            ${punchedNameListCardHtml(supPunches, rosterMapSup, today, supShiftFilter)}
+            <div class="d-flex flex-column gap-2 mt-2">
               ${filteredMuster.map(m => {
                 const rEmp = roster.find(x => x.code === m.code) || {};
                 const badgeCls = m.status === 'Present' ? 'bg-success' : m.status === 'Half Day' ? 'bg-warning text-dark' : 'bg-danger';
@@ -3437,6 +3736,41 @@ const AlgorisePages = (function() {
       };
 
       // Attendance tab listeners
+      const supManSel = root.querySelector('#supManEmpSel');
+      if (supManSel) syncEmployeePickerSelection(supManSel);
+      const btnSupManSubmit = root.querySelector('#btnSupManSubmit');
+      if (btnSupManSubmit) {
+        btnSupManSubmit.onclick = () => {
+          const code = supManSel ? supManSel.value : '';
+          if (!code) { toast('Select an employee first.', 'warning'); return; }
+          const machEl = root.querySelector('#supManMachSel');
+          const mOpt = machEl && machEl.options[machEl.selectedIndex];
+          const workType = (mOpt && mOpt.dataset.wt) || (machEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+          const dVal = root.querySelector('#supManDateIn').value || today;
+          const shVal = root.querySelector('#supManShiftSel').value;
+          AlgoriseAttendance.recordPunch({
+            code,
+            date: dVal,
+            shift: shVal,
+            dept: root.querySelector('#supManDeptSel').value,
+            designation: root.querySelector('#supManDesigSel').value,
+            workType,
+            machineOrWork: machEl.value,
+            dutyHours: Number(root.querySelector('#supManHrsIn').value || 12),
+            type: root.querySelector('#supManTypeSel').value,
+            method: 'Supervisor Mobile Punch',
+            location: 'JMFU2 Supervisor Phone',
+            bypassCooldown: true
+          });
+          supAttDate = dVal;
+          toast(`Punch saved for ${code} on ${dVal} (${shVal})`, 'success');
+          render();
+        };
+      }
+      const supAttDateEl = root.querySelector('#supAttDate');
+      if (supAttDateEl) supAttDateEl.onchange = e => { supAttDate = e.target.value || today; render(); };
+      const supAttShiftEl = root.querySelector('#supAttShift');
+      if (supAttShiftEl) supAttShiftEl.onchange = e => { supShiftFilter = e.target.value; render(); };
       const attDept = root.querySelector('#supAttDept');
       if (attDept) {
         attDept.value = deptFilter;
@@ -3444,6 +3778,7 @@ const AlgorisePages = (function() {
       }
       const attSearch = root.querySelector('#supAttSearch');
       if (attSearch) attSearch.oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      bindPunchListActions(root, render);
 
       root.querySelectorAll('.sup-att-btn').forEach(b => {
         b.onclick = () => {

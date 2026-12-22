@@ -75,7 +75,7 @@
       allowed: [
         'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
         'qr.html', 'nfc.html', 'location-logs.html', 'daily-credit.html', 'office-times.html',
-        'face-kiosk.html', 'supervisor.html'
+        'face-kiosk.html', 'supervisor.html', 'mobile.html'
       ]
     },
     employee: {
@@ -186,7 +186,31 @@
       navBarList.insertBefore(li, navBarList.firstChild);
       const sw = document.getElementById('algDevRoleSwitch');
       if (sw) sw.onchange = e => switchDeveloperPreviewRole(e.target.value);
+
+      // Visible 1-tap Logout button right in top navbar (accessible on desktop & mobile)
+      if (!document.getElementById('algTopLogoutItem')) {
+        const outLi = document.createElement('li');
+        outLi.id = 'algTopLogoutItem';
+        outLi.className = 'nav-item d-flex align-items-center ms-1 me-2';
+        outLi.innerHTML = `<button type="button" id="algTopLogoutBtn" class="btn btn-xs btn-sm btn-outline-danger fw-bold" style="font-size:11px;white-space:nowrap;" title="Sign Out"><i class="fa-solid fa-right-from-bracket me-1"></i>Logout</button>`;
+        navBarList.appendChild(outLi);
+        const outBtn = document.getElementById('algTopLogoutBtn');
+        if (outBtn) {
+          outBtn.onclick = function() {
+            try {
+              localStorage.removeItem('algorise_session');
+              sessionStorage.removeItem('algorise_session');
+            } catch(e) {}
+            window.location.replace('login.html?logout=true');
+          };
+        }
+      }
     }
+
+    // Point legacy mobile/ navbar shortcut to the full RBAC Mobile PWA
+    document.querySelectorAll('.navbar a[href="mobile/"], .navbar a[href="./mobile/"]').forEach(a => {
+      a.setAttribute('href', 'mobile.html');
+    });
 
     // 3. Filter sidebar items strictly for lower client tiers
     if (!tier.allowAll && sideNav) {
@@ -430,10 +454,13 @@
             <strong>Today's Muster (${esc(todayMuster.date)}):</strong> In <strong>${esc(todayMuster.inTime)}</strong> &rarr; Out <strong>${esc(todayMuster.outTime)}</strong> &bull; Worked <strong>${todayMuster.workedHours}h</strong> (+${todayMuster.otHours}h OT) &bull; Status: <strong>${esc(todayMuster.status)}</strong> (${esc(todayMuster.source)})
           </div>` : ''}
           ${punches.length ? `<table style="width:100%;border-collapse:collapse;font-size:12px;">
-            <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Time</th><th style="padding:6px;">Type</th><th style="padding:6px;">Method / Node</th><th style="padding:6px;">Location</th></tr></thead>
-            <tbody>${punches.slice(0, 10).map(p => `<tr style="border-bottom:1px solid #f1f5f9;">
-              <td style="padding:6px;">${esc(p.time)}</td><td style="padding:6px;font-weight:700;">${esc(p.type)}</td>
-              <td style="padding:6px;">${esc(p.method)}</td><td style="padding:6px;color:#64748b;">${esc(p.location || 'JMFU2')}</td>
+            <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Date &amp; Time</th><th style="padding:6px;">Shift</th><th style="padding:6px;">Dept / Machine</th><th style="padding:6px;">Hrs</th><th style="padding:6px;">Type / Method</th></tr></thead>
+            <tbody>${punches.slice(0, 25).map(p => `<tr style="border-bottom:1px solid #f1f5f9;">
+              <td style="padding:6px;"><strong>${esc(p.date || '')}</strong><div style="font-size:11px;color:#64748b;">${esc(p.time)}</div></td>
+              <td style="padding:6px;">${esc(p.shift || 'Day Shift A')}</td>
+              <td style="padding:6px;"><div>${esc(p.dept || '')}</div><div style="font-size:11px;color:#0f766e;">${esc(p.machineOrWork || '-')}</div></td>
+              <td style="padding:6px;font-weight:700;">${Number(p.dutyHours || 12)}h</td>
+              <td style="padding:6px;"><span style="font-weight:700;">${esc(p.type)}</span><div style="font-size:10px;color:#64748b;">${esc(p.method)}</div></td>
             </tr>`).join('')}</tbody>
           </table>` : `<div style="font-size:12px;color:#64748b;">No gate punch timestamps logged for ${esc(emp.code)} yet; present via Daily Muster.</div>`}
         </div>

@@ -605,7 +605,7 @@ const AlgoriseAttendance = (function() {
   }
 
   function syncMusterFromPunch(code, method, type, extra) {
-    const d = todayIso();
+    const d = (extra && extra.date) || todayIso();
     const now = new Date();
     const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     const muster = getDailyMuster(d);
@@ -614,6 +614,7 @@ const AlgoriseAttendance = (function() {
     const patch = { status: 'Present', source: method };
     if (extra && extra.dept) patch.dept = extra.dept;
     if (extra && extra.designation) patch.designation = extra.designation;
+    if (extra && extra.shift) patch.shift = extra.shift;
     if (extra && extra.workType) patch.workType = extra.workType;
     if (extra && extra.machineOrWork) patch.machineOrWork = extra.machineOrWork;
     if (extra && extra.dutyHours !== undefined && Number(extra.dutyHours) > 0) {
@@ -628,11 +629,20 @@ const AlgoriseAttendance = (function() {
     markMuster(code, patch, d);
   }
 
+  function normalizePunchDates(list) {
+    const today = todayIso();
+    return (list || []).map(p => Object.assign({}, p, {
+      date: p.date || today,
+      shift: p.shift || 'Day Shift A (General Production)'
+    }));
+  }
+
   function getPunches() {
     const data = safeRead(STORAGE_KEY_PUNCHES, null);
-    if (data && Array.isArray(data)) return data;
-    safeWrite(STORAGE_KEY_PUNCHES, DEFAULT_PUNCHES);
-    return DEFAULT_PUNCHES.slice();
+    if (data && Array.isArray(data)) return normalizePunchDates(data);
+    const seeded = normalizePunchDates(DEFAULT_PUNCHES);
+    safeWrite(STORAGE_KEY_PUNCHES, seeded);
+    return seeded;
   }
 
   function getOfflineQueue() {
@@ -706,6 +716,8 @@ const AlgoriseAttendance = (function() {
 
     const work = inferWorkAssignment(rosterEmp);
     const dutyHours = punchData.dutyHours !== undefined ? Math.max(0, Number(punchData.dutyHours)) : 12;
+    const effDate = punchData.date || todayIso();
+    const effShift = punchData.shift || (rosterEmp && rosterEmp.shift) || 'Day Shift A (General Production)';
     const effDept = punchData.dept || (rosterEmp ? rosterEmp.dept : 'OPERATIONS');
     const effDesig = punchData.designation || (rosterEmp ? rosterEmp.designation : 'Machine Operator');
     const effWorkType = punchData.workType || (rosterEmp && rosterEmp.workType) || work.workType;
@@ -719,16 +731,19 @@ const AlgoriseAttendance = (function() {
         photoDataUrl: punchData.photoDataUrl
       });
     }
+    const displayDatePrefix = effDate === todayIso() ? 'Today ' : (effDate + ' ');
     const newRecord = {
       id: 'PUNCH-' + Math.floor(10000 + Math.random() * 90000),
       employee: punchData.employee || (rosterEmp ? rosterEmp.employee : 'ANIL THAKKER'),
       code,
+      date: effDate,
+      shift: effShift,
       dept: effDept,
       designation: effDesig,
       workType: effWorkType,
       machineOrWork: effMachine,
       dutyHours,
-      time: punchData.time || ('Today ' + timeStr),
+      time: punchData.time || (displayDatePrefix + timeStr),
       timestamp: Date.now(),
       method: punchData.method || 'Face AI Cam',
       type: punchData.type || 'CHECK_IN',
@@ -757,6 +772,74 @@ const AlgoriseAttendance = (function() {
     } catch(e) {}
 
     return newRecord;
+  }
+
+  function updatePunch(punchId, patch) {
+    if (!punchId || !patch) return null;
+    const list = getPunches();
+    const idx = list.findIndex(p => p.id === punchId);
+    if (idx === -1) return null;
+    const cur = Object.assign({}, list[idx]);
+    const prevDate = cur.date || todayIso();
+    if (patch.date) cur.date = patch.date;
+    if (patch.shift) cur.shift = patch.shift;
+    if (patch.dept) cur.dept = patch.dept;
+    if (patch.designation) cur.designation = patch.designation;
+    if (patch.workType) cur.workType = patch.workType;
+    if (patch.machineOrWork) cur.machineOrWork = patch.machineOrWork;
+    if (patch.dutyHours !== undefined && patch.dutyHours !== '') cur.dutyHours = Math.max(0, Number(patch.dutyHours));
+    if (patch.type) cur.type = patch.type;
+    if (patch.location) cur.location = patch.location;
+    if (patch.date && patch.date !== prevDate && !patch.time) {
+      const timeOnly = String(cur.time || '').replace(/^(Today|\d{4}-\d{2}-\d{2})\s+/i, '');
+      cur.time = (cur.date === todayIso() ? 'Today ' : cur.date + ' ') + (timeOnly || '08:30 AM');
+    } else if (patch.time) {
+      cur.time = patch.time;
+    }
+    cur.editedAt = new Date().toISOString();
+    list[idx] = cur;
+    safeWrite(STORAGE_KEY_PUNCHES, list);
+    updateEmployeeAssignment(cur.code, {
+      dept: cur.dept,
+      designation: cur.designation,
+      workType: cur.workType,
+      machineOrWork: cur.machineOrWork
+    });
+    syncMusterFromPunch(cur.code, (cur.method || 'Manual Punch') + ' (Edited)', cur.type, cur);
+    try {
+      window.dispatchEvent(new CustomEvent('algorise:punch', { detail: { updated: cur } }));
+    } catch(e) {}
+    return cur;
+  }
+
+  function deletePunch(punchId) {
+    if (!punchId) return { deleted: false };
+    const list = getPunches();
+    const idx = list.findIndex(p => p.id === punchId);
+    if (idx === -1) return { deleted: false };
+    const removed = list.splice(idx, 1)[0];
+    safeWrite(STORAGE_KEY_PUNCHES, list);
+    const q = getOfflineQueue().filter(x => x.id !== punchId);
+    saveOfflineQueue(q);
+
+    const targetDate = removed.date || todayIso();
+    const remainingForEmp = list.filter(p => p.code === removed.code && (p.date || todayIso()) === targetDate);
+    if (remainingForEmp.length) {
+      syncMusterFromPunch(removed.code, remainingForEmp[0].method, remainingForEmp[0].type, remainingForEmp[0]);
+    } else {
+      markMuster(removed.code, { status: 'Absent', inTime: '-', outTime: '-', dutyHours: 0, workedHours: 0, otHours: 0, source: 'Punch Deleted' }, targetDate);
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('algorise:punch', { detail: { deleted: removed } }));
+    } catch(e) {}
+    return { deleted: true, removed };
+  }
+
+  function getPunchHistoryForEmp(code) {
+    const c = String(code || '').trim().toUpperCase();
+    return getPunches()
+      .filter(p => String(p.code || '').toUpperCase() === c)
+      .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
   }
 
   function syncOfflineQueue() {
@@ -1196,6 +1279,9 @@ const AlgoriseAttendance = (function() {
     evaluateCanvasLiveness,
     checkCooldown,
     recordPunch,
+    updatePunch,
+    deletePunch,
+    getPunchHistoryForEmp,
     getDailyMuster,
     saveDailyMuster,
     markMuster,
