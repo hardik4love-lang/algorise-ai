@@ -5,14 +5,14 @@
  * Employee History Inspection, Photo+Aadhaar Onboard, Cam Punch, and Stock/Payroll (role-scoped).
  */
 (function () {
-  const AUTHORIZED_HASH = '19b2e078b186416c9d2e5f58784e571580d8f29e65efbc12a5e0a81d6ec9a971';
+  const AUTHORIZED_HASH = '4741a3cecb32cdc3de7b3b543873c608a0a95c6ed1318a6638d7deb9875c4737';
 
   const ROLE_ACCOUNTS = [
     { roleKey: 'developer', roleLevel: 0, roleLabel: 'Developer (Platform Root)', ids: ['developer@algorise-ai.com', 'dev@algorise-ai.com', 'developer', 'dev'], pass: 'Dev@2026', name: 'Hardik Patel (Lead Developer)', email: 'developer@algorise-ai.com', empCode: 'EMP-001' },
-    { roleKey: 'admin', roleLevel: 1, roleLabel: 'Client Admin', ids: ['anilraymanga@gmail.com', 'workspace@algorise-ai.com', 'anil', 'anilraymanga', 'admin'], pass: 'Anil@1234', passHash: AUTHORIZED_HASH, name: 'Anil Thakker', email: 'Anilraymanga@gmail.com', empCode: 'EMP-001' },
-    { roleKey: 'manager', roleLevel: 2, roleLabel: 'Plant Manager', ids: ['manager@algorise-ai.com', 'manager'], pass: 'Manager@123', name: 'Rajesh Sharma (Plant Manager)', email: 'manager@algorise-ai.com', empCode: 'EMP-002' },
+    { roleKey: 'admin', roleLevel: 1, roleLabel: 'Factory Owner (Admin)', ids: ['owner@algorise-ai.com', 'workspace@algorise-ai.com', 'owner', 'admin'], pass: 'Admin@1234', name: 'Factory Owner (Admin)', email: 'owner@algorise-ai.com', empCode: 'EMP-000' },
+    { roleKey: 'manager', roleLevel: 2, roleLabel: 'Senior Manager', ids: ['anilraymanga@gmail.com', 'anil', 'anilraymanga', 'manager@algorise-ai.com', 'manager'], pass: 'Anil@1234', passHash: AUTHORIZED_HASH, name: 'Anil Thakker (Senior Manager)', email: 'Anilraymanga@gmail.com', empCode: 'EMP-001' },
     { roleKey: 'incharge', roleLevel: 3, roleLabel: 'Floor In-Charge', ids: ['incharge@algorise-ai.com', 'incharge'], pass: 'Incharge@123', name: 'Aman Sanjay Pandey (In-Charge)', email: 'incharge@algorise-ai.com', empCode: 'EMP-005' },
-    { roleKey: 'supervisor', roleLevel: 4, roleLabel: 'Shift Supervisor', ids: ['supervisor@algorise-ai.com', 'supervisor'], pass: 'Supervisor@123', name: 'Diwakar Ray (Shift Supervisor)', email: 'supervisor@algorise-ai.com', empCode: 'EMP-007' },
+    { roleKey: 'supervisor', roleLevel: 4, roleLabel: 'Shift Supervisor', ids: ['supervisor', 'superwisor', 'supervisor@algorise-ai.com'], pass: '123456', name: 'Diwakar Ray (Shift Supervisor)', email: 'supervisor', empCode: 'EMP-007' },
     { roleKey: 'employee', roleLevel: 5, roleLabel: 'Employee Self-Service', ids: ['employee@algorise-ai.com', 'employee', '4829', 'emp-002'], pass: 'Employee@123', name: 'Dheeraj Kumar Singh (Employee)', email: 'employee@algorise-ai.com', empCode: 'EMP-002' },
     { roleKey: 'canteen', roleLevel: 6, roleLabel: 'Canteen Operator', ids: ['canteen@algorise-ai.com', 'canteen'], pass: 'Canteen@123', name: 'Maheshbhai Counter #1 (Canteen)', email: 'canteen@algorise-ai.com', empCode: 'EMP-006' }
   ];
@@ -23,6 +23,7 @@
     session: null,
     activeTab: 'punch',
     editingPunchId: null,
+    editingDraft: null,
     listDate: new Date().toISOString().slice(0, 10),
     listShift: 'ALL',
     listSearch: '',
@@ -116,13 +117,13 @@
     reader.onload = ev => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 480;
+        const maxW = 360;
         const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
         const c = document.createElement('canvas');
         c.width = Math.round((img.width || 320) * scale);
         c.height = Math.round((img.height || 320) * scale);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        cb(c.toDataURL('image/jpeg', 0.8));
+        cb(c.toDataURL('image/jpeg', 0.72));
       };
       img.src = ev.target.result;
     };
@@ -161,24 +162,22 @@
       if (window.crypto && crypto.subtle) pwdHash = await sha256(rawPwd);
     } catch (err) {}
 
-    let matched = null;
-    try {
-      const storedAccts = JSON.parse(localStorage.getItem('algorise_user_accounts_v1') || '[]');
-      const dyn = storedAccts.find(u => u.active !== false && String(u.email || '').toLowerCase() === normalizedId && rawPwd === u.pass);
-      if (dyn) {
-        matched = {
-          roleKey: dyn.roleKey,
-          roleLevel: dyn.roleLevel,
-          roleLabel: dyn.roleLabel,
-          name: dyn.name,
-          email: dyn.email,
-          empCode: dyn.empCode || 'EMP-002'
-        };
-      }
-    } catch (err) {}
-
+    let matched = ROLE_ACCOUNTS.find(a => a.ids.includes(normalizedId) && ((a.passHash && pwdHash === a.passHash) || rawPwd === a.pass));
     if (!matched) {
-      matched = ROLE_ACCOUNTS.find(a => a.ids.includes(normalizedId) && ((a.passHash && pwdHash === a.passHash) || rawPwd === a.pass));
+      try {
+        const storedAccts = JSON.parse(localStorage.getItem('algorise_user_accounts_v1') || '[]');
+        const dyn = storedAccts.find(u => u.active !== false && String(u.email || '').toLowerCase() === normalizedId && rawPwd === u.pass);
+        if (dyn) {
+          matched = {
+            roleKey: dyn.roleKey,
+            roleLevel: dyn.roleLevel,
+            roleLabel: dyn.roleLabel,
+            name: dyn.name,
+            email: dyn.email,
+            empCode: dyn.empCode || 'EMP-002'
+          };
+        }
+      } catch (err) {}
     }
 
     if (!matched && (/^\d{12}$/.test(normalizedId) || /^\d{4}$/.test(normalizedId) || /^emp-\d{3,6}$/.test(normalizedId)) && rawPwd === 'Employee@123') {
@@ -262,6 +261,13 @@
             <div class="text-xs font-extrabold text-slate-900 truncate">${esc(emp.employee)}</div>
             <div class="text-[11px] text-blue-700 font-mono font-bold">${esc(emp.code)} [${esc(l4)}]</div>
             <div class="text-[10px] text-slate-500 truncate">${esc(emp.dept)} &bull; ${esc(emp.designation || 'Operator')}</div>
+            <div class="flex items-center gap-2 mt-1">
+              <label class="text-[10px] font-bold text-blue-600 cursor-pointer underline">
+                ${emp.photoDataUrl ? 'Change Pic' : '+ Add Pic'}
+                <input type="file" accept="image/*" class="hidden" onchange="AlgoriseMobileApp.updateEmpPhoto('${esc(emp.code)}', this, true)">
+              </label>
+              ${emp.photoDataUrl ? `<button type="button" onclick="AlgoriseMobileApp.removeEmpPhoto('${esc(emp.code)}', true)" class="text-[10px] font-bold text-rose-600 underline">Remove Pic</button>` : ''}
+            </div>
           </div>
         </div>
         <button type="button" onclick="AlgoriseMobileApp.openHistory('${esc(emp.code)}')" class="px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-bold shrink-0">
@@ -336,28 +342,17 @@
     const p = AlgoriseAttendance.getPunches().find(x => x.id === punchId);
     if (!p) return;
     state.editingPunchId = p.id;
+    state.editingDraft = Object.assign({}, p);
+    state.empQuery = '';
+    state.selectedEmpCode = p.code;
     state.activeTab = 'punch';
     renderAppView();
-    setTimeout(() => {
-      state.selectedEmpCode = p.code;
-      const empSel = document.getElementById('mobManEmpSel');
-      if (empSel) empSel.value = p.code;
-      renderEmpCardPreview();
-      document.getElementById('mobManDate').value = p.date || todayIso();
-      document.getElementById('mobManShift').value = p.shift || getShiftsList()[0];
-      document.getElementById('mobManDept').value = p.dept || DEPTS[0];
-      document.getElementById('mobManDesig').value = p.designation || 'Machine Operator';
-      const wt = p.workType || 'Machine';
-      document.getElementById('mobManWorkType').value = wt;
-      populateWorkSelect(wt, p.machineOrWork);
-      document.getElementById('mobManHours').value = Number(p.dutyHours !== undefined ? p.dutyHours : 12);
-      document.getElementById('mobManType').value = p.type || 'CHECK_IN';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 20);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function cancelEditPunch() {
     state.editingPunchId = null;
+    state.editingDraft = null;
     renderAppView();
   }
 
@@ -383,6 +378,7 @@
       const updated = AlgoriseAttendance.updatePunch(state.editingPunchId, payload);
       const editedId = state.editingPunchId;
       state.editingPunchId = null;
+      state.editingDraft = null;
       state.listDate = payload.date;
       showToast(`Updated ${editedId} (${updated ? updated.employee : code})`, 'success');
     } else {
@@ -462,21 +458,21 @@
     if (modal) modal.classList.add('hidden');
   }
 
-  function updateEmpPhoto(code, inputEl) {
+  function updateEmpPhoto(code, inputEl, skipModal) {
     const f = inputEl && inputEl.files && inputEl.files[0];
     if (!f) return;
     compressImageFile(f, url => {
       AlgoriseAttendance.updateEmployeeAssignment(code, { photoDataUrl: url });
       showToast('Updated employee photo.', 'success');
-      openHistory(code);
+      if (!skipModal) openHistory(code);
       renderAppView();
     });
   }
 
-  function removeEmpPhoto(code) {
+  function removeEmpPhoto(code, skipModal) {
     AlgoriseAttendance.updateEmployeeAssignment(code, { photoDataUrl: '' });
     showToast('Removed mistaken employee photo.', 'info');
-    openHistory(code);
+    if (!skipModal) openHistory(code);
     renderAppView();
   }
 
@@ -532,7 +528,7 @@
         <form id="mobLoginForm" class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 my-4 shadow-xs">
           <div>
             <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">User ID / Email / Employee ID</label>
-            <input type="text" id="mobUserId" required placeholder="e.g. supervisor@algorise-ai.com" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold bg-white" autocomplete="username" />
+            <input type="text" id="mobUserId" required placeholder="e.g. supervisor" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold bg-white" autocomplete="username" />
           </div>
           <div>
             <label class="block text-[11px] font-bold text-slate-700 uppercase mb-1">Password</label>
@@ -549,15 +545,15 @@
         <div class="space-y-2">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 text-center">Quick Fill Trial Role Credentials</div>
           <div class="grid grid-cols-2 gap-2 text-[11px]">
-            <button type="button" onclick="AlgoriseMobileApp.fillCredential('supervisor')" class="p-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-bold text-left">
-              <div>L4 Shift Supervisor</div>
+            <button type="button" onclick="AlgoriseMobileApp.fillCredential('supervisor')" class="p-2.5 rounded-xl border-2 border-amber-400 bg-amber-50 text-amber-950 font-bold text-left col-span-2">
+              <div>L4 Shift Supervisor (ID: supervisor &bull; Pass: 123456)</div>
               <div class="text-[9px] font-normal text-amber-700">Attendance &amp; Punch Only</div>
             </button>
-            <button type="button" onclick="AlgoriseMobileApp.fillCredential('admin')" class="p-2.5 rounded-xl border border-blue-300 bg-blue-50 text-blue-900 font-bold text-left">
-              <div>L1 Client Admin</div>
-              <div class="text-[9px] font-normal text-blue-700">Full Access (Anil Thakker)</div>
+            <button type="button" onclick="AlgoriseMobileApp.fillCredential('admin')" class="p-2.5 rounded-xl border border-teal-300 bg-teal-50 text-teal-900 font-bold text-left">
+              <div>L1 Factory Owner</div>
+              <div class="text-[9px] font-normal text-teal-700">Full Access (Pending Info)</div>
             </button>
-            <button type="button" onclick="AlgoriseMobileApp.fillCredential('manager')" class="p-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-bold text-left">L2 Manager</button>
+            <button type="button" onclick="AlgoriseMobileApp.fillCredential('manager')" class="p-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-bold text-left"><div>L2 Senior Manager</div><div class="text-[9px] font-normal text-blue-700">Anil Thakker (Full Ops)</div></button>
             <button type="button" onclick="AlgoriseMobileApp.fillCredential('incharge')" class="p-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-bold text-left">L3 In-Charge</button>
           </div>
         </div>
@@ -766,9 +762,15 @@
                 </div>
               </div>
               <form id="mobOnboardForm" class="space-y-2">
-                <div>
-                  <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Aadhaar Front Image (Optional Auto-OCR)</label>
-                  <input type="file" id="mobOnboardAadhaarIn" accept="image/*,.pdf" class="w-full text-xs border border-slate-300 rounded-lg p-1.5 bg-white" />
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">1. Aadhaar FRONT (OCR)</label>
+                    <input type="file" id="mobOnboardAadhaarIn" accept="image/*,.pdf" class="w-full text-[11px] border border-slate-300 rounded-lg p-1.5 bg-white" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-600 uppercase mb-1">2. Aadhaar BACK (S/O, Addr)</label>
+                    <input type="file" id="mobOnboardBackIn" accept="image/*,.pdf" class="w-full text-[11px] border border-slate-300 rounded-lg p-1.5 bg-white" />
+                  </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <div>
@@ -787,6 +789,11 @@
                   <input type="text" id="mobOnbMid" placeholder="Middle Name" class="px-2 py-2 border border-slate-300 rounded-lg text-xs" />
                   <input type="text" id="mobOnbLast" placeholder="Last Name" class="px-2 py-2 border border-slate-300 rounded-lg text-xs" />
                 </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="text" id="mobOnbDob" placeholder="DOB (DD/MM/YYYY)" class="px-2.5 py-2 border border-slate-300 rounded-lg text-xs" />
+                  <input type="text" id="mobOnbFather" placeholder="Father / S/O" class="px-2.5 py-2 border border-slate-300 rounded-lg text-xs" />
+                </div>
+                <input type="text" id="mobOnbAddr" placeholder="Address (Auto from Aadhaar Back)" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs" />
                 <div class="grid grid-cols-2 gap-2">
                   <select id="mobOnbMach" class="px-2 py-2 border border-slate-300 rounded-lg text-xs">
                     ${(workOpts.machines || []).map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
@@ -863,6 +870,24 @@
     // Bind interactive controls per active tab
     if (state.activeTab === 'punch') {
       refreshEmpDropdown(state.empQuery);
+      if (state.editingPunchId && state.editingDraft) {
+        const d = state.editingDraft;
+        const empSel = document.getElementById('mobManEmpSel');
+        if (empSel && d.code) {
+          state.selectedEmpCode = d.code;
+          empSel.value = d.code;
+          renderEmpCardPreview();
+        }
+        document.getElementById('mobManDate').value = d.date || todayIso();
+        document.getElementById('mobManShift').value = d.shift || shifts[0];
+        if (d.dept) document.getElementById('mobManDept').value = d.dept;
+        if (d.designation) document.getElementById('mobManDesig').value = d.designation;
+        const wt = d.workType || 'Machine';
+        document.getElementById('mobManWorkType').value = wt;
+        populateWorkSelect(wt, d.machineOrWork);
+        document.getElementById('mobManHours').value = Number(d.dutyHours !== undefined ? d.dutyHours : 12);
+        document.getElementById('mobManType').value = d.type || 'CHECK_IN';
+      }
       document.getElementById('mobEmpSearch').oninput = e => refreshEmpDropdown(e.target.value);
       document.getElementById('mobManEmpSel').onchange = e => syncFormFieldsToEmployee(e.target.value);
       document.getElementById('mobManWorkType').onchange = e => populateWorkSelect(e.target.value, '');
@@ -886,33 +911,65 @@
       const remBtn = document.getElementById('mobOnboardRemPhoto');
       if (remBtn) remBtn.onclick = () => { state.onboardPhotoDataUrl = ''; renderAppView(); };
       const aadIn = document.getElementById('mobOnboardAadhaarIn');
-      if (aadIn) {
-        aadIn.onchange = async () => {
-          const f = aadIn.files && aadIn.files[0];
-          if (!f) return;
-          state.onboardState.fileName = f.name;
-          state.onboardState.fileType = f.type || 'image/jpeg';
-          if (window.AlgoriseAadhaarOCR && AlgoriseAadhaarOCR.extractFromFile) {
-            showToast('Reading Aadhaar details...', 'info');
-            const parsed = await AlgoriseAadhaarOCR.extractFromFile(f);
-            if (parsed && parsed.aadhaarNumber) document.getElementById('mobOnbAadhaar').value = parsed.aadhaarNumber;
-            if (parsed && parsed.firstName) document.getElementById('mobOnbFirst').value = parsed.firstName;
-            if (parsed && parsed.middleName) document.getElementById('mobOnbMid').value = parsed.middleName;
-            if (parsed && parsed.lastName) document.getElementById('mobOnbLast').value = parsed.lastName;
-            showToast('Extracted Aadhaar text.', 'success');
+      const backIn = document.getElementById('mobOnboardBackIn');
+      async function runMobileAadhaarOcr() {
+        const frontFile = aadIn && aadIn.files && aadIn.files[0];
+        const backFile = backIn && backIn.files && backIn.files[0];
+        if (!frontFile && !backFile) return;
+        if (frontFile) {
+          state.onboardState.fileName = frontFile.name;
+          state.onboardState.fileType = frontFile.type || 'image/jpeg';
+        }
+        if (backFile) {
+          state.onboardState.backFileName = backFile.name;
+          state.onboardState.backFileType = backFile.type || 'image/jpeg';
+        }
+        if (window.AlgoriseAadhaarOCR && AlgoriseAadhaarOCR.scanFiles) {
+          showToast('Scanning Aadhaar OCR...', 'info');
+          try {
+            const parsed = await AlgoriseAadhaarOCR.scanFiles({
+              frontFile: frontFile || null,
+              backFile: backFile || null,
+              onProgress: m => showToast(m, 'info')
+            });
+            if (parsed.frontPreview) state.onboardState.fileDataUrl = parsed.frontPreview;
+            if (parsed.backPreview) state.onboardState.backFileDataUrl = parsed.backPreview;
+            if (parsed.aadhaarNumber) document.getElementById('mobOnbAadhaar').value = parsed.aadhaarNumber;
+            if (parsed.firstName) document.getElementById('mobOnbFirst').value = parsed.firstName;
+            if (parsed.middleName) document.getElementById('mobOnbMid').value = parsed.middleName;
+            if (parsed.lastName) document.getElementById('mobOnbLast').value = parsed.lastName;
+            if (parsed.dob) document.getElementById('mobOnbDob').value = parsed.dob;
+            if (parsed.fatherName) document.getElementById('mobOnbFather').value = parsed.fatherName;
+            if (parsed.address) document.getElementById('mobOnbAddr').value = parsed.address;
+            if (parsed.gender) state.onboardState.gender = parsed.gender;
+            if (parsed.age) state.onboardState.age = parsed.age;
+            showToast(parsed.aadhaarNumber ? 'Extracted Aadhaar ID & details!' : 'Aadhaar scanned; verify details.', 'success');
+          } catch (ocrErr) {
+            showToast('Aadhaar attached; enter fields manually if blurry.', 'info');
           }
-        };
+        }
       }
+      if (aadIn) aadIn.onchange = runMobileAadhaarOcr;
+      if (backIn) backIn.onchange = runMobileAadhaarOcr;
       document.getElementById('mobOnboardForm').onsubmit = e => {
         e.preventDefault();
         const res = AlgoriseAttendance.upsertEmployeeWithAadhaar({
           aadhaarNumber: document.getElementById('mobOnbAadhaar').value,
           fileName: state.onboardState.fileName || 'mobile_aadhaar.jpg',
           fileType: state.onboardState.fileType || 'image/jpeg',
+          fileDataUrl: state.onboardState.fileDataUrl || '',
+          backFileName: state.onboardState.backFileName || '',
+          backFileType: state.onboardState.backFileType || '',
+          backFileDataUrl: state.onboardState.backFileDataUrl || '',
           photoDataUrl: state.onboardPhotoDataUrl || '',
           firstName: document.getElementById('mobOnbFirst').value.trim(),
           middleName: document.getElementById('mobOnbMid').value.trim(),
           lastName: document.getElementById('mobOnbLast').value.trim(),
+          dob: document.getElementById('mobOnbDob').value.trim(),
+          fatherName: document.getElementById('mobOnbFather').value.trim(),
+          address: document.getElementById('mobOnbAddr').value.trim(),
+          gender: state.onboardState.gender || '',
+          age: state.onboardState.age || 30,
           dept: document.getElementById('mobOnbDept').value,
           designation: document.getElementById('mobOnbDesig').value,
           machineOrWork: document.getElementById('mobOnbMach').value
@@ -1000,6 +1057,10 @@
     camPunchNow,
     triggerInstall
   };
+
+  window.addEventListener('algorise:storage-full', () => {
+    showToast('Device storage nearly full! Remove old unused photos or clear browser cache.', 'danger');
+  });
 
   document.addEventListener('DOMContentLoaded', renderRoot);
 })();

@@ -53,12 +53,12 @@
       allowAll: true
     },
     admin: {
-      level: 1, label: 'Client Admin', badgeBg: '#0f766e', home: 'index.html',
+      level: 1, label: 'Factory Owner (Admin)', badgeBg: '#0f766e', home: 'index.html',
       allowAll: true
     },
     manager: {
-      level: 2, label: 'Plant Manager', badgeBg: '#2563eb', home: 'index.html',
-      denied: ['app-settings.html', 'hr-setup.html']
+      level: 2, label: 'Senior Manager', badgeBg: '#2563eb', home: 'index.html',
+      allowAll: true
     },
     incharge: {
       level: 3, label: 'Floor In-Charge', badgeBg: '#0284c7', home: 'attendance.html',

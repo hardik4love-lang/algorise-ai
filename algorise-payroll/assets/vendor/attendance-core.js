@@ -72,10 +72,10 @@ const AlgoriseAttendance = (function() {
 
   const DEFAULT_USER_ACCOUNTS = [
     { id: 'USR-00', roleKey: 'developer', roleLevel: 0, roleLabel: 'Developer (Platform Root)', name: 'Hardik Patel (Lead Developer)', email: 'developer@algorise-ai.com', pass: 'Dev@2026', empCode: 'EMP-001', dept: 'PLATFORM', active: true },
-    { id: 'USR-01', roleKey: 'admin', roleLevel: 1, roleLabel: 'Client Admin', name: 'Anil Thakker', email: 'Anilraymanga@gmail.com', pass: 'Anil@1234', empCode: 'EMP-001', dept: 'ADMINISTRATION', active: true },
-    { id: 'USR-02', roleKey: 'manager', roleLevel: 2, roleLabel: 'Plant Manager', name: 'Rajesh Sharma (Plant Manager)', email: 'manager@algorise-ai.com', pass: 'Manager@123', empCode: 'EMP-002', dept: 'PRODUCTION', active: true },
+    { id: 'USR-01', roleKey: 'admin', roleLevel: 1, roleLabel: 'Factory Owner (Admin)', name: 'Factory Owner (Admin)', email: 'owner@algorise-ai.com', pass: 'Admin@1234', empCode: 'EMP-000', dept: 'MANAGEMENT', active: true },
+    { id: 'USR-02', roleKey: 'manager', roleLevel: 2, roleLabel: 'Senior Manager', name: 'Anil Thakker (Senior Manager)', email: 'Anilraymanga@gmail.com', pass: 'Anil@1234', empCode: 'EMP-001', dept: 'ADMINISTRATION', active: true },
     { id: 'USR-03', roleKey: 'incharge', roleLevel: 3, roleLabel: 'Floor In-Charge', name: 'Aman Sanjay Pandey (In-Charge)', email: 'incharge@algorise-ai.com', pass: 'Incharge@123', empCode: 'EMP-005', dept: 'SPOTTING', active: true },
-    { id: 'USR-04', roleKey: 'supervisor', roleLevel: 4, roleLabel: 'Shift Supervisor', name: 'Diwakar Ray (Shift Supervisor)', email: 'supervisor@algorise-ai.com', pass: 'Supervisor@123', empCode: 'EMP-007', dept: 'FOLDING', active: true },
+    { id: 'USR-04', roleKey: 'supervisor', roleLevel: 4, roleLabel: 'Shift Supervisor', name: 'Diwakar Ray (Shift Supervisor)', email: 'supervisor', pass: '123456', empCode: 'EMP-007', dept: 'FOLDING', active: true },
     { id: 'USR-05', roleKey: 'employee', roleLevel: 5, roleLabel: 'Employee Self-Service', name: 'Dheeraj Kumar Singh (Employee)', email: 'employee@algorise-ai.com', pass: 'Employee@123', empCode: 'EMP-002', dept: 'RO PLANT', active: true },
     { id: 'USR-06', roleKey: 'employee', roleLevel: 5, roleLabel: 'Employee Self-Service', name: 'Sunil Kumar', email: '857379190767', pass: 'Employee@123', empCode: '857379190767', dept: 'FOLDING', active: true },
     { id: 'USR-07', roleKey: 'canteen', roleLevel: 6, roleLabel: 'Canteen Operator', name: 'Maheshbhai Counter #1 (Canteen)', email: 'canteen@algorise-ai.com', pass: 'Canteen@123', empCode: 'EMP-006', dept: 'CANTEEN', active: true }
@@ -83,8 +83,8 @@ const AlgoriseAttendance = (function() {
 
   const ROLE_LEVEL_META = {
     developer: { level: 0, label: 'Developer (Platform Root)', homePage: 'index.html' },
-    admin: { level: 1, label: 'Client Admin', homePage: 'index.html' },
-    manager: { level: 2, label: 'Plant Manager', homePage: 'index.html' },
+    admin: { level: 1, label: 'Factory Owner (Admin)', homePage: 'index.html' },
+    manager: { level: 2, label: 'Senior Manager', homePage: 'index.html' },
     incharge: { level: 3, label: 'Floor In-Charge', homePage: 'attendance.html' },
     supervisor: { level: 4, label: 'Shift Supervisor', homePage: 'attendance.html' },
     employee: { level: 5, label: 'Employee Self-Service', homePage: 'attendance-logs.html' },
@@ -93,7 +93,7 @@ const AlgoriseAttendance = (function() {
 
   const ROSTER = [
     { code: '857379190767', employee: 'SUNIL KUMAR', dept: 'FOLDING', designation: 'Machine Operator', shift: 'Day Shift A (08:30-19:00)', basic: 13500, age: 32, dob: '01/01/1994', gender: 'Male', fatherName: 'S/O: Sukdev Chaudhari', address: 'Gram Nagwan, Post Nagwan Pathara, Gaya, Bihar - 824210', uan: '101234560767', esicNo: '3710000767', machines: 2, aadhaarLast4: '0767', aadhaarMasked: 'XXXX-XXXX-0767', aadhaarVerified: true, aadhaarFileName: 'sunil_kumar_aadhaar_front.jpg', aadhaarBackFileName: 'sunil_kumar_aadhaar_back.jpg', aadhaarUploadedAt: '2026-12-20', aadhaarSha256: 'a857379190767c01' },
-    { code: 'EMP-001', employee: 'ANIL JETHMAL RAYMANGA', dept: 'ADMINISTRATION', designation: 'Managing Director', shift: 'General Admin (09:30-18:30)', basic: 45000, age: 44, uan: '101234567800', esicNo: '', machines: 0 },
+    { code: 'EMP-001', employee: 'ANIL JETHMAL RAYMANGA', dept: 'ADMINISTRATION', designation: 'Senior Manager', shift: 'General Admin (09:30-18:30)', basic: 45000, age: 44, uan: '101234567800', esicNo: '', machines: 0 },
     { code: 'EMP-002', employee: 'DHEERAJ KUMAR SINGH', dept: 'RO PLANT', designation: 'Department Head', shift: 'Day Shift A (08:30-19:00)', basic: 16000, age: 36, uan: '101234567801', esicNo: '3710004401', machines: 2 },
     { code: 'EMP-003', employee: 'RAVI SHANKAR SHARMA', dept: 'JET', designation: 'Jet Operator', shift: 'Day Shift A (08:30-19:00)', basic: 15200, age: 34, uan: '101234567807', esicNo: '3710004407', machines: 3 },
     { code: 'EMP-004', employee: 'NURZAN KUMARI JMALUDIN', dept: 'MAINTENANCE', designation: 'Maintenance Lead', shift: 'Day Shift A (08:30-19:00)', basic: 14500, age: 31, uan: '101234567802', esicNo: '3710004402', machines: 1 },
@@ -187,7 +187,15 @@ const AlgoriseAttendance = (function() {
   function safeWrite(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
-    } catch(e) {}
+      return true;
+    } catch(e) {
+      try {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('algorise:storage-full', { detail: { key, error: String(e) } }));
+        }
+      } catch(evErr) {}
+      return false;
+    }
   }
 
   function getRoster() {
@@ -426,9 +434,25 @@ const AlgoriseAttendance = (function() {
   }
 
   function getRoleAccounts() {
+    const ACCT_VER = '20261222_sup123456_sr';
     const saved = safeRead(STORAGE_KEY_ACCOUNTS, null);
-    if (saved && Array.isArray(saved) && saved.length) return saved;
+    if (saved && Array.isArray(saved) && saved.length) {
+      let curVer = '';
+      try { curVer = localStorage.getItem('algorise_accounts_ver_v1') || ''; } catch(e) {}
+      if (curVer !== ACCT_VER) {
+        ['USR-01', 'USR-02', 'USR-04'].forEach(uid => {
+          const def = DEFAULT_USER_ACCOUNTS.find(d => d.id === uid);
+          const idx = saved.findIndex(u => u.id === uid);
+          if (def && idx !== -1) saved[idx] = Object.assign({}, def);
+          else if (def) saved.push(Object.assign({}, def));
+        });
+        safeWrite(STORAGE_KEY_ACCOUNTS, saved);
+        try { localStorage.setItem('algorise_accounts_ver_v1', ACCT_VER); } catch(e) {}
+      }
+      return saved;
+    }
     safeWrite(STORAGE_KEY_ACCOUNTS, DEFAULT_USER_ACCOUNTS);
+    try { localStorage.setItem('algorise_accounts_ver_v1', ACCT_VER); } catch(e) {}
     return DEFAULT_USER_ACCOUNTS.slice();
   }
 
@@ -437,6 +461,7 @@ const AlgoriseAttendance = (function() {
     const t = Number(targetLevel);
     if (a === 0) return true;
     if (a === 1) return t >= 1;
+    if (a === 2) return t >= 2 && t <= 6;
     return t > a && t <= 6;
   }
 

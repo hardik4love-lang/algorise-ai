@@ -661,10 +661,10 @@
                 <p class="login-subtitle">Enter your credentials to continue</p>
 
                 <!-- 1-Click Quick Fill Authorized Credentials Pill -->
-                <div class="quick-fill-box" onclick="fillAuthorizedCredentials()" title="Click to fill authorized owner credentials">
+                <div class="quick-fill-box" onclick="fillAuthorizedCredentials()" title="Click to fill Anil Thakker (Senior Manager) credentials">
                     <div class="quick-fill-text">
                         <i class="fa-solid fa-shield-halved text-emerald-600"></i>
-                        <span>Load Authorized ID: <strong>Anil Thakker (Client Admin)</strong></span>
+                        <span>Load Authorized ID: <strong>Anil Thakker (Senior Manager)</strong></span>
                     </div>
                     <button type="button" class="quick-fill-btn">1-Click Fill</button>
                 </div>
@@ -673,14 +673,14 @@
                 <div style="margin-bottom:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
                     <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#475569;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
                         <span>7-Level Portal Access Hierarchy</span>
-                        <span style="color:#0f766e;">Click tier to auto-fill</span>
+                        <span style="color:#0f766e;">Supervisor ID: supervisor &bull; Pass: 123456</span>
                     </div>
                     <div style="display:flex;flex-wrap:wrap;gap:5px;">
                         <button type="button" onclick="fillRoleLogin('developer')" style="border:1px solid #7c3aed;background:#f5f3ff;color:#5b21b6;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L0 Developer (Top)</button>
-                        <button type="button" onclick="fillRoleLogin('admin')" style="border:1px solid #0f766e;background:#f0fdfa;color:#0f766e;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L1 Admin</button>
-                        <button type="button" onclick="fillRoleLogin('manager')" style="border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L2 Manager</button>
+                        <button type="button" onclick="fillRoleLogin('admin')" style="border:1px solid #0f766e;background:#f0fdfa;color:#0f766e;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L1 Owner</button>
+                        <button type="button" onclick="fillRoleLogin('manager')" style="border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L2 Senior Manager</button>
                         <button type="button" onclick="fillRoleLogin('incharge')" style="border:1px solid #0284c7;background:#f0f9ff;color:#0369a1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L3 In-Charge</button>
-                        <button type="button" onclick="fillRoleLogin('supervisor')" style="border:1px solid #d97706;background:#fffbeb;color:#b45309;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L4 Supervisor</button>
+                        <button type="button" onclick="fillRoleLogin('supervisor')" style="border:1px solid #d97706;background:#fffbeb;color:#b45309;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L4 Supervisor (123456)</button>
                         <button type="button" onclick="fillRoleLogin('employee')" style="border:1px solid #16a34a;background:#f0fdf4;color:#15803d;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L5 Employee</button>
                         <button type="button" onclick="fillRoleLogin('canteen')" style="border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L6 Canteen</button>
                     </div>
@@ -767,24 +767,24 @@
             {
                 roleKey: 'admin',
                 roleLevel: 1,
-                roleLabel: 'Client Admin',
-                ids: ['anilraymanga@gmail.com', 'workspace@algorise-ai.com', 'anil', 'anilraymanga', 'admin'],
-                pass: 'Anil@1234',
-                passHash: AUTHORIZED_HASH,
-                name: 'Anil Thakker',
-                email: 'Anilraymanga@gmail.com',
-                empCode: 'EMP-001',
+                roleLabel: 'Factory Owner (Admin)',
+                ids: ['owner@algorise-ai.com', 'workspace@algorise-ai.com', 'owner', 'admin'],
+                pass: 'Admin@1234',
+                name: 'Factory Owner (Admin)',
+                email: 'owner@algorise-ai.com',
+                empCode: 'EMP-000',
                 homePage: 'index.html'
             },
             {
                 roleKey: 'manager',
                 roleLevel: 2,
-                roleLabel: 'Plant Manager',
-                ids: ['manager@algorise-ai.com', 'manager'],
-                pass: 'Manager@123',
-                name: 'Rajesh Sharma (Plant Manager)',
-                email: 'manager@algorise-ai.com',
-                empCode: 'EMP-002',
+                roleLabel: 'Senior Manager',
+                ids: ['anilraymanga@gmail.com', 'anil', 'anilraymanga', 'manager@algorise-ai.com', 'manager'],
+                pass: 'Anil@1234',
+                passHash: AUTHORIZED_HASH,
+                name: 'Anil Thakker (Senior Manager)',
+                email: 'Anilraymanga@gmail.com',
+                empCode: 'EMP-001',
                 homePage: 'index.html'
             },
             {
@@ -802,10 +802,10 @@
                 roleKey: 'supervisor',
                 roleLevel: 4,
                 roleLabel: 'Shift Supervisor',
-                ids: ['supervisor@algorise-ai.com', 'supervisor'],
-                pass: 'Supervisor@123',
+                ids: ['supervisor', 'superwisor', 'supervisor@algorise-ai.com'],
+                pass: '123456',
                 name: 'Diwakar Ray (Shift Supervisor)',
-                email: 'supervisor@algorise-ai.com',
+                email: 'supervisor',
                 empCode: 'EMP-007',
                 homePage: 'attendance.html'
             },
@@ -851,9 +851,9 @@
             });
         }
 
-        // Auto-fill authorized credentials
+        // Auto-fill authorized credentials (Anil Thakker - Senior Manager)
         function fillAuthorizedCredentials() {
-            fillRoleLogin('admin');
+            fillRoleLogin('manager');
         }
 
         // Toggle password eye icon
@@ -909,38 +909,36 @@
                 }
                 const normalizedId = rawId.toLowerCase();
 
-                // 1. Check dynamic Role Accounts managed by Admin / Manager / Upper Tiers first
+                // 1. Check built-in Role Accounts first if not overridden, plus dynamic Role Accounts managed by Owner / Senior Manager
                 const dynamicHomeMap = {
                     developer: 'index.html', admin: 'index.html', manager: 'index.html',
-                    incharge: 'attendance.html', supervisor: 'supervisor.html',
+                    incharge: 'attendance.html', supervisor: 'attendance.html',
                     employee: 'attendance-logs.html', canteen: 'canteen.html'
                 };
-                let matched = null;
-                try {
-                    const storedAccts = JSON.parse(localStorage.getItem('algorise_user_accounts_v1') || '[]');
-                    const dyn = storedAccts.find(u =>
-                        u.active !== false &&
-                        String(u.email || '').toLowerCase() === normalizedId &&
-                        rawPassword === u.pass
-                    );
-                    if (dyn) {
-                        matched = {
-                            roleKey: dyn.roleKey,
-                            roleLevel: dyn.roleLevel,
-                            roleLabel: dyn.roleLabel,
-                            name: dyn.name,
-                            email: dyn.email,
-                            empCode: dyn.empCode || 'EMP-002',
-                            homePage: dynamicHomeMap[dyn.roleKey] || 'index.html'
-                        };
-                    }
-                } catch(e) {}
-
+                let matched = ROLE_ACCOUNTS.find(a =>
+                    a.ids.includes(normalizedId) &&
+                    ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
+                );
                 if (!matched) {
-                    matched = ROLE_ACCOUNTS.find(a =>
-                        a.ids.includes(normalizedId) &&
-                        ((a.passHash && pwdHash === a.passHash) || rawPassword === a.pass)
-                    );
+                    try {
+                        const storedAccts = JSON.parse(localStorage.getItem('algorise_user_accounts_v1') || '[]');
+                        const dyn = storedAccts.find(u =>
+                            u.active !== false &&
+                            String(u.email || '').toLowerCase() === normalizedId &&
+                            rawPassword === u.pass
+                        );
+                        if (dyn) {
+                            matched = {
+                                roleKey: dyn.roleKey,
+                                roleLevel: dyn.roleLevel,
+                                roleLabel: dyn.roleLabel,
+                                name: dyn.name,
+                                email: dyn.email,
+                                empCode: dyn.empCode || 'EMP-002',
+                                homePage: dynamicHomeMap[dyn.roleKey] || 'index.html'
+                            };
+                        }
+                    } catch(e) {}
                 }
 
                 // Also allow any registered 12-digit full Aadhaar Employee ID (or EMP-XXX / 4-digit) to log in as Level 5 Employee
@@ -1017,7 +1015,7 @@
         function handleForgotPassword() {
             Swal.fire({
                 title: 'Authorized Account Recovery',
-                html: '<p class="text-sm text-slate-600">For enterprise security, password resets require factory admin authorization. Authorized Super Admin is registered as <strong>Anil Thakker (9376068009)</strong>.</p>',
+                html: '<p class="text-sm text-slate-600">For enterprise security, password resets require Owner or Senior Manager authorization. Senior Manager: <strong>Anil Thakker (9376068009)</strong>.</p>',
                 icon: 'info',
                 confirmButtonText: 'Use Authorized Access',
                 confirmButtonColor: '#0d9488'

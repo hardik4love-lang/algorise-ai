@@ -127,13 +127,13 @@ const AlgorisePages = (function() {
     reader.onload = ev => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 480;
+        const maxW = 360;
         const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
         const c = document.createElement('canvas');
         c.width = Math.round((img.width || 320) * scale);
         c.height = Math.round((img.height || 320) * scale);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        cb(c.toDataURL('image/jpeg', 0.82));
+        cb(c.toDataURL('image/jpeg', 0.72));
       };
       img.src = ev.target.result;
     };
@@ -233,6 +233,9 @@ const AlgorisePages = (function() {
             <button type="button" class="btn btn-link text-danger p-0 fw-semibold" data-emp-card-remove-photo="${esc(selectId)}" style="font-size:11px;display:${firstEmp && firstEmp.photoDataUrl ? 'inline-block' : 'none'};text-decoration:underline;">
               Remove Photo
             </button>
+            <button type="button" class="btn btn-link text-info p-0 fw-semibold" data-emp-card-history="${esc(selectId)}" data-emp-code="${firstEmp ? esc(firstEmp.code) : ''}" style="font-size:11px;text-decoration:underline;">
+              View History
+            </button>
           </div>
         </div>
       </div>` : '';
@@ -265,6 +268,8 @@ const AlgorisePages = (function() {
       }
       const remBtn = card.querySelector(`[data-emp-card-remove-photo="${targetId}"]`);
       if (remBtn) remBtn.style.display = emp.photoDataUrl ? 'inline-block' : 'none';
+      const histBtn = card.querySelector(`[data-emp-card-history="${targetId}"]`);
+      if (histBtn) histBtn.setAttribute('data-emp-code', emp.code);
       if (nm) nm.textContent = emp.employee;
       if (mt) mt.textContent = `${emp.code} • ${emp.dept} • ${emp.designation || 'Operator'} • ${w}`;
     }
@@ -3810,8 +3815,8 @@ const AlgorisePages = (function() {
     let searchQ = '';
     const ROLE_LIST = [
       { key: 'developer', level: 0, label: 'Developer (Root)' },
-      { key: 'admin', level: 1, label: 'Admin' },
-      { key: 'manager', level: 2, label: 'Manager' },
+      { key: 'admin', level: 1, label: 'Factory Owner (Admin)' },
+      { key: 'manager', level: 2, label: 'Senior Manager' },
       { key: 'incharge', level: 3, label: 'In-Charge' },
       { key: 'supervisor', level: 4, label: 'Supervisor' },
       { key: 'employee', level: 5, label: 'Employee' },
