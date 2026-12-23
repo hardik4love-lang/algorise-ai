@@ -173,3 +173,94 @@ def test_hrms_biometric_punch_stock_and_payroll(hrms_client):
     assert emp_102["paid_days"] == 23.0
     assert float(emp_102["overtime_inr"]) > 0
     assert "reorder_recommendations" in hrms_client.get("/api/v1/hrms/summary?workspace_id=demo_unit_2").json()
+
+
+def test_portal_auth_and_cross_device_sync(hrms_client):
+    ws = "jmfu2_process_house"
+    # Unauthenticated sync must fail strictly with 401
+    unauth = hrms_client.get(f"/api/v1/hrms/portal-sync?workspace_id={ws}")
+    assert unauth.status_code == 401
+
+    # Supervisor authenticates with supervisor / 123456
+    sup_auth = hrms_client.post(
+        "/api/v1/hrms/portal-auth",
+        json={"workspace_id": ws, "user_id": "supervisor", "password": "123456"},
+    )
+    assert sup_auth.status_code == 200
+    sup_tok = sup_auth.json()["sync_token"]
+    assert sup_auth.json()["user"]["roleKey"] == "supervisor"
+
+    # Anil Thakker (Senior Manager) authenticates
+    mgr_auth = hrms_client.post(
+        "/api/v1/hrms/portal-auth",
+        json={"workspace_id": ws, "user_id": "Anilraymanga@gmail.com", "password": "Anil@1234"},
+    )
+    assert mgr_auth.status_code == 200
+    mgr_tok = mgr_auth.json()["sync_token"]
+    assert mgr_auth.json()["user"]["roleKey"] == "manager"
+
+    # Supervisor pushes an employee and punch + tries sneaking payroll/userAccounts (must be ignored/stripped)
+    push1 = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {sup_tok}"},
+        json={
+            "workspace_id": ws,
+            "state": {
+                "roster": [{"code": "987654321012", "employee": "MOHAN JOSHI", "_ts": 1000}],
+                "punches": [{"id": "PUNCH-991", "code": "987654321012", "date": "2026-12-23", "shift": "Day Shift A", "dutyHours": 12, "timestamp": 1000}],
+                "userAccounts": [{"id": "HACK", "email": "hack@evil.com", "pass": "1234"}],
+                "payrollRecords": [{"empCode": "987654321012", "net": 99999}],
+            },
+        },
+    )
+    assert push1.status_code == 200
+    v1 = push1.json()["version"]
+    assert "userAccounts" not in push1.json()["state"]
+    assert "payrollRecords" not in push1.json()["state"]
+
+    # Senior Manager pulls & sees Supervisor's employee + punch immediately
+    pull_mgr = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+    )
+    assert pull_mgr.status_code == 200
+    assert pull_mgr.json()["changed"] is True
+    assert any(e["code"] == "987654321012" for e in pull_mgr.json()["state"]["roster"])
+    assert any(p["id"] == "PUNCH-991" for p in pull_mgr.json()["state"]["punches"])
+    assert not pull_mgr.json()["state"].get("userAccounts")
+
+    # Lightweight since_version poll sees unchanged when up to date
+    no_chg = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version={v1}",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+    )
+    assert no_chg.status_code == 200
+    assert no_chg.json()["changed"] is False
+
+    # Senior Manager creates a new Floor Supervisor account & pushes -> new user logs in cleanly!
+    push_acct = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+        json={
+            "workspace_id": ws,
+            "state": {
+                "userAccounts": [{"id": "USR-NEW", "roleKey": "supervisor", "roleLevel": 4, "roleLabel": "Shift Supervisor", "name": "Ramesh Sup", "email": "sup_night", "pass": "654321", "active": True, "_ts": 2000}]
+            },
+        },
+    )
+    assert push_acct.status_code == 200
+    night_auth = hrms_client.post(
+        "/api/v1/hrms/portal-auth",
+        json={"workspace_id": ws, "user_id": "sup_night", "password": "654321"},
+    )
+    assert night_auth.status_code == 200
+    assert night_auth.json()["user"]["roleKey"] == "supervisor"
+
+    # Punch deletion tombstone removes punch across devices
+    del_push = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {sup_tok}"},
+        json={"workspace_id": ws, "state": {"deletedPunchIds": [{"id": "PUNCH-991", "deletedAt": 5000}]}},
+    )
+    assert del_push.status_code == 200
+    assert not any(p["id"] == "PUNCH-991" for p in del_push.json()["state"]["punches"])

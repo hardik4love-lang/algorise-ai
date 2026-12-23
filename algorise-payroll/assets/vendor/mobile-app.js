@@ -188,6 +188,19 @@
       });
     }
 
+    let cloudSyncToken = '';
+    if (window.AlgoriseCloudSync && AlgoriseCloudSync.authenticate) {
+      try {
+        const cloudAuth = await AlgoriseCloudSync.authenticate(rawId, rawPwd);
+        if (cloudAuth && cloudAuth.authenticated) {
+          cloudSyncToken = cloudAuth.sync_token || '';
+          if (!matched && cloudAuth.user) matched = cloudAuth.user;
+        }
+      } catch (authErr) {
+        if (authErr && authErr.status === 401) matched = null;
+      }
+    }
+
     if (!matched) {
       showToast('Invalid User ID or Password.', 'danger');
       return;
@@ -195,6 +208,7 @@
 
     const sess = {
       authenticated: true,
+      syncToken: cloudSyncToken,
       user: {
         name: matched.name,
         email: matched.email,
@@ -212,6 +226,9 @@
     };
     saveSession(sess);
     state.session = sess;
+    if (cloudSyncToken && window.AlgoriseCloudSync && AlgoriseCloudSync.pullNow) {
+      try { await AlgoriseCloudSync.pullNow(true); } catch (e) {}
+    }
     const allowed = allowedTabsForRole(matched.roleKey);
     state.activeTab = allowed[0] || 'punch';
     renderAppView();
@@ -619,6 +636,7 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-alg-sync-badge="1" onclick="window.AlgoriseCloudSync && AlgoriseCloudSync.syncNow()" class="px-2 py-1 rounded-lg border text-[10px] font-bold" style="background:#f8fafc;color:#475569;border-color:#cbd5e1;" title="Tap to Sync Now">Syncing...</button>
             ${state.deferredInstallPrompt ? `<button type="button" onclick="AlgoriseMobileApp.triggerInstall()" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold">Install</button>` : ''}
             <a href="${pref}${roleKey === 'supervisor' ? 'attendance.html' : 'index.html'}" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-bold">Web</a>
             <button type="button" onclick="AlgoriseMobileApp.logout()" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-extrabold">
@@ -1060,6 +1078,16 @@
 
   window.addEventListener('algorise:storage-full', () => {
     showToast('Device storage nearly full! Remove old unused photos or clear browser cache.', 'danger');
+  });
+
+  window.addEventListener('algorise:cloud-synced', () => {
+    if (!state.session) return;
+    const histModal = document.getElementById('mobHistoryModal');
+    if (histModal && !histModal.classList.contains('hidden')) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (state.editingPunchId) return;
+    renderAppView();
   });
 
   document.addEventListener('DOMContentLoaded', renderRoot);

@@ -187,6 +187,18 @@ const AlgoriseAttendance = (function() {
   function safeWrite(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      if (
+        typeof window !== 'undefined' &&
+        window.AlgoriseCloudSync &&
+        typeof window.AlgoriseCloudSync.schedulePush === 'function' &&
+        key !== STORAGE_KEY_OUTBOX &&
+        key !== STORAGE_KEY_QR &&
+        key !== STORAGE_KEY_NFC &&
+        key !== STORAGE_KEY_GPS &&
+        key !== STORAGE_KEY_DEVICES
+      ) {
+        window.AlgoriseCloudSync.schedulePush();
+      }
       return true;
     } catch(e) {
       try {
@@ -372,7 +384,9 @@ const AlgoriseAttendance = (function() {
       aadhaarBackFileType: payload.backFileType || prev.aadhaarBackFileType || '',
       aadhaarBackDataUrl: payload.backFileDataUrl || prev.aadhaarBackDataUrl || '',
       aadhaarUploadedAt: new Date().toISOString().slice(0, 10),
-      aadhaarSha256: simpleDigestHex(parsed.digits + '|' + payload.fileName + '|' + (payload.backFileName || ''))
+      aadhaarSha256: simpleDigestHex(parsed.digits + '|' + payload.fileName + '|' + (payload.backFileName || '')),
+      _ts: Date.now(),
+      _photoTs: (payload.removePhoto || payload.photoDataUrl) ? Date.now() : (prev._photoTs || 0)
     };
 
     if (existingIdx !== -1) {
@@ -406,7 +420,11 @@ const AlgoriseAttendance = (function() {
     if (patch.designation) emp.designation = String(patch.designation).trim();
     if (patch.workType) emp.workType = patch.workType;
     if (patch.machineOrWork) emp.machineOrWork = patch.machineOrWork;
-    if (patch.photoDataUrl !== undefined) emp.photoDataUrl = patch.photoDataUrl;
+    if (patch.photoDataUrl !== undefined) {
+      emp.photoDataUrl = patch.photoDataUrl;
+      emp._photoTs = Date.now();
+    }
+    emp._ts = Date.now();
     roster[idx] = emp;
     saveRoster(roster);
     try {
@@ -494,11 +512,13 @@ const AlgoriseAttendance = (function() {
       empCode: payload.empCode || (idx !== -1 ? list[idx].empCode : 'EMP-002'),
       dept: String(payload.dept || (idx !== -1 ? list[idx].dept : 'FOLDING')).toUpperCase(),
       active: payload.active !== undefined ? payload.active : (idx !== -1 ? list[idx].active : true),
-      updatedAt: new Date().toISOString().slice(0, 10)
+      updatedAt: new Date().toISOString().slice(0, 10),
+      _ts: Date.now()
     };
     if (idx !== -1) list[idx] = rec;
     else list.unshift(rec);
     safeWrite(STORAGE_KEY_ACCOUNTS, list);
+    try { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('algorise:accounts', { detail: rec })); } catch(e) {}
     return rec;
   }
 
@@ -517,7 +537,9 @@ const AlgoriseAttendance = (function() {
       return { error: 'FORBIDDEN_TIER', message: 'Insufficient permission to change this account status.' };
     }
     target.active = !target.active;
+    target._ts = Date.now();
     safeWrite(STORAGE_KEY_ACCOUNTS, list);
+    try { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('algorise:accounts', { detail: target })); } catch(e) {}
     return target;
   }
 
@@ -601,6 +623,7 @@ const AlgoriseAttendance = (function() {
       if (patch.dutyHours === undefined) row.dutyHours = 0;
       if (patch.otHours === undefined) row.otHours = 0;
     }
+    row._ts = Date.now();
     rows[idx] = row;
     saveDailyMuster(rows, d);
     try {
@@ -822,6 +845,7 @@ const AlgoriseAttendance = (function() {
       cur.time = patch.time;
     }
     cur.editedAt = new Date().toISOString();
+    cur._ts = Date.now();
     list[idx] = cur;
     safeWrite(STORAGE_KEY_PUNCHES, list);
     updateEmployeeAssignment(cur.code, {
@@ -844,6 +868,11 @@ const AlgoriseAttendance = (function() {
     if (idx === -1) return { deleted: false };
     const removed = list.splice(idx, 1)[0];
     safeWrite(STORAGE_KEY_PUNCHES, list);
+    try {
+      const tombs = safeRead('algorise_deleted_punches_v1', []);
+      tombs.push({ id: punchId, deletedAt: Date.now() });
+      safeWrite('algorise_deleted_punches_v1', tombs.slice(-500));
+    } catch(e) {}
     const q = getOfflineQueue().filter(x => x.id !== punchId);
     saveOfflineQueue(q);
 

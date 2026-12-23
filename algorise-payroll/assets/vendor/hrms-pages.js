@@ -641,6 +641,7 @@ const AlgorisePages = (function() {
     }
 
     function render() {
+      if (typeof window !== 'undefined') window._algPageRerender = render;
       const rosterMap = {};
       (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMap[e.code] = e; });
       const rows = AlgoriseAttendance.getDailyMuster(selectedDate);
@@ -1073,6 +1074,7 @@ const AlgorisePages = (function() {
     };
 
     function render() {
+      if (typeof window !== 'undefined') window._algPageRerender = render;
       const rosterMapLogs = {};
       (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMapLogs[e.code] = e; });
       const punches = AlgoriseAttendance.getPunches();
@@ -2797,6 +2799,7 @@ const AlgorisePages = (function() {
     let uploadState = {};
 
     function render() {
+      if (typeof window !== 'undefined') window._algPageRerender = render;
       const roster = AlgoriseAttendance.getRoster();
       const filtered = roster.filter(e =>
         (deptFilter === 'ALL' || e.dept === deptFilter) &&
@@ -3297,6 +3300,7 @@ const AlgorisePages = (function() {
     }
 
     function render() {
+      if (typeof window !== 'undefined') window._algPageRerender = render;
       const roster = AlgoriseAttendance.getRoster();
       const today = supAttDate || new Date().toISOString().slice(0, 10);
       const rosterMapSup = {};
@@ -4099,7 +4103,20 @@ const AlgorisePages = (function() {
       'roles.html': mountTeamRolesPage
     };
     const fn = map[page];
-    if (fn) fn(root);
+    if (fn) {
+      window._algPageRerender = null;
+      fn(root);
+      if (!window._algPagesCloudSyncBound) {
+        window._algPagesCloudSyncBound = true;
+        window.addEventListener('algorise:cloud-synced', () => {
+          if (document.querySelector('.modal.show')) return;
+          const tag = document.activeElement && document.activeElement.tagName;
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+          if (typeof window._algPageRerender === 'function') window._algPageRerender();
+          else fn(root);
+        });
+      }
+    }
   }
 
   if (typeof document !== 'undefined') {

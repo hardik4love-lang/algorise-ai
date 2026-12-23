@@ -1,5 +1,5 @@
 // Network-first Service Worker for Algorise PeopleOS PWA (ensures live trial always gets fresh updates)
-const CACHE_NAME = 'peopleos-portal-v2026122203';
+const CACHE_NAME = 'peopleos-portal-v2026122301';
 const PRECACHE = [
   'login.html',
   'mobile.html',

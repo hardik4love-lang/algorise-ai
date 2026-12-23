@@ -187,7 +187,20 @@
       const sw = document.getElementById('algDevRoleSwitch');
       if (sw) sw.onchange = e => switchDeveloperPreviewRole(e.target.value);
 
-      // Visible 1-tap Logout button right in top navbar (accessible on desktop & mobile)
+      // Visible 1-tap Live Cloud Sync status badge + Logout button right in top navbar
+      if (!document.getElementById('algTopSyncItem')) {
+        const syncLi = document.createElement('li');
+        syncLi.id = 'algTopSyncItem';
+        syncLi.className = 'nav-item d-flex align-items-center ms-1 me-1';
+        syncLi.innerHTML = `<button type="button" id="algTopSyncBtn" data-alg-sync-badge="1" class="btn btn-xs btn-sm fw-bold" style="font-size:11px;white-space:nowrap;background:#f8fafc;color:#475569;border:1px solid #cbd5e1;" title="Click to Sync Now with Cloud">Syncing...</button>`;
+        navBarList.appendChild(syncLi);
+        const sBtn = document.getElementById('algTopSyncBtn');
+        if (sBtn) {
+          sBtn.onclick = function() {
+            if (window.AlgoriseCloudSync && AlgoriseCloudSync.syncNow) AlgoriseCloudSync.syncNow();
+          };
+        }
+      }
       if (!document.getElementById('algTopLogoutItem')) {
         const outLi = document.createElement('li');
         outLi.id = 'algTopLogoutItem';

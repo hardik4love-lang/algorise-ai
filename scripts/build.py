@@ -70,6 +70,7 @@ SURFACES = [
     "algorise-payroll/assets/vendor/aadhaar-ocr.js",
     "algorise-payroll/assets/vendor/ai-assistant.css",
     "algorise-payroll/assets/vendor/attendance-core.js",
+    "algorise-payroll/assets/vendor/cloud-sync.js",
     "algorise-payroll/assets/vendor/core.css",
     "algorise-payroll/assets/vendor/core.js",
     "algorise-payroll/assets/vendor/dashboard-light.js",

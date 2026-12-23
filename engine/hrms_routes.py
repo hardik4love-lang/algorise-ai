@@ -9,8 +9,10 @@ Mounted onto engine.main at /api/v1/hrms/* with multi-tenant SQLite WAL persiste
 
 from __future__ import annotations
 
+import base64
 import calendar
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -24,6 +26,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from engine.config import get_settings
 from engine.logging import get_logger
 from engine.security import verify_api_key
 
@@ -162,6 +165,14 @@ def _init_hrms_db() -> None:
                 reason TEXT DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'PENDING',
                 created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_portal_sync (
+                workspace_id TEXT PRIMARY KEY,
+                version INTEGER NOT NULL DEFAULT 1,
+                state_json TEXT NOT NULL DEFAULT '{}',
+                updated_by TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
             );
             """
         )
@@ -907,3 +918,452 @@ async def update_leave_status(
             raise HTTPException(status_code=404, detail="Leave request not found")
         row = conn.execute("SELECT * FROM hrms_leaves WHERE leave_id = ?", (leave_id.strip().upper(),)).fetchone()
     return {"updated": True, "leave": dict(row)}
+
+
+# ---------------------------------------------------------------------------
+# Authenticated Cross-Device Portal State Auto-Sync (Phones <-> Desktop)
+# ---------------------------------------------------------------------------
+
+BUILTIN_PORTAL_CREDENTIALS = [
+    {
+        "roleKey": "developer",
+        "roleLevel": 0,
+        "roleLabel": "Developer (Platform Root)",
+        "ids": ["developer@algorise-ai.com", "dev@algorise-ai.com", "developer", "dev"],
+        "pass": "Dev@2026",
+        "name": "Hardik Patel (Lead Developer)",
+        "email": "developer@algorise-ai.com",
+        "empCode": "EMP-001",
+        "homePage": "index.html",
+    },
+    {
+        "roleKey": "admin",
+        "roleLevel": 1,
+        "roleLabel": "Factory Owner (Admin)",
+        "ids": ["owner@algorise-ai.com", "workspace@algorise-ai.com", "owner", "admin"],
+        "pass": "Admin@1234",
+        "name": "Factory Owner (Admin)",
+        "email": "owner@algorise-ai.com",
+        "empCode": "EMP-000",
+        "homePage": "index.html",
+    },
+    {
+        "roleKey": "manager",
+        "roleLevel": 2,
+        "roleLabel": "Senior Manager",
+        "ids": ["anilraymanga@gmail.com", "anil", "anilraymanga", "manager@algorise-ai.com", "manager"],
+        "pass": "Anil@1234",
+        "passHash": "4741a3cecb32cdc3de7b3b543873c608a0a95c6ed1318a6638d7deb9875c4737",
+        "name": "Anil Thakker (Senior Manager)",
+        "email": "Anilraymanga@gmail.com",
+        "empCode": "EMP-001",
+        "homePage": "index.html",
+    },
+    {
+        "roleKey": "incharge",
+        "roleLevel": 3,
+        "roleLabel": "Floor In-Charge",
+        "ids": ["incharge@algorise-ai.com", "incharge"],
+        "pass": "Incharge@123",
+        "name": "Aman Sanjay Pandey (In-Charge)",
+        "email": "incharge@algorise-ai.com",
+        "empCode": "EMP-005",
+        "homePage": "attendance.html",
+    },
+    {
+        "roleKey": "supervisor",
+        "roleLevel": 4,
+        "roleLabel": "Shift Supervisor",
+        "ids": ["supervisor", "superwisor", "supervisor@algorise-ai.com"],
+        "pass": "123456",
+        "name": "Diwakar Ray (Shift Supervisor)",
+        "email": "supervisor",
+        "empCode": "EMP-007",
+        "homePage": "attendance.html",
+    },
+    {
+        "roleKey": "employee",
+        "roleLevel": 5,
+        "roleLabel": "Employee Self-Service",
+        "ids": ["employee@algorise-ai.com", "employee", "4829", "emp-002"],
+        "pass": "Employee@123",
+        "name": "Dheeraj Kumar Singh (Employee)",
+        "email": "employee@algorise-ai.com",
+        "empCode": "EMP-002",
+        "homePage": "attendance-logs.html",
+    },
+    {
+        "roleKey": "canteen",
+        "roleLevel": 6,
+        "roleLabel": "Canteen Operator",
+        "ids": ["canteen@algorise-ai.com", "canteen"],
+        "pass": "Canteen@123",
+        "name": "Maheshbhai Counter #1 (Canteen)",
+        "email": "canteen@algorise-ai.com",
+        "empCode": "EMP-006",
+        "homePage": "canteen.html",
+    },
+]
+
+ROLE_HOME_MAP = {
+    "developer": "index.html",
+    "admin": "index.html",
+    "manager": "index.html",
+    "incharge": "attendance.html",
+    "supervisor": "attendance.html",
+    "employee": "attendance-logs.html",
+    "canteen": "canteen.html",
+}
+
+
+class PortalAuthRequest(BaseModel):
+    workspace_id: str = Field("jmfu2_process_house", min_length=2, max_length=64)
+    user_id: str = Field(..., min_length=1, max_length=160)
+    password: str = Field(..., min_length=1, max_length=160)
+
+
+class PortalSyncPushRequest(BaseModel):
+    workspace_id: str = Field("jmfu2_process_house", min_length=2, max_length=64)
+    client_version: int = 0
+    updated_by: str = Field("", max_length=120)
+    state: Dict[str, Any] = Field(default_factory=dict)
+
+
+def _portal_hmac_key() -> bytes:
+    secret = str(get_settings().secret_key or "dev-secret-change-in-production")
+    return hashlib.sha256(f"algorise-portal-sync:{secret}".encode("utf-8")).digest()
+
+
+def _sign_portal_token(payload: Dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_portal_hmac_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_portal_token(token: str, expected_workspace: str) -> Optional[Dict[str, Any]]:
+    try:
+        parts = token.strip().split(".")
+        if len(parts) != 2:
+            return None
+        b64, sig = parts
+        expected_sig = hmac.new(_portal_hmac_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        pad = "=" * ((4 - len(b64) % 4) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(b64 + pad).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        if expected_workspace and payload.get("ws") != expected_workspace:
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+async def _authorize_portal_sync(workspace_id: str, authorization: str, x_algorise_key: str) -> Dict[str, Any]:
+    clean_ws = (workspace_id or "jmfu2_process_house").strip()
+    bearer = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        bearer = authorization[7:].strip()
+    if bearer:
+        claims = _verify_portal_token(bearer, clean_ws)
+        if claims:
+            return claims
+    if x_algorise_key:
+        valid, _ = await verify_api_key(x_algorise_key)
+        if valid:
+            return {"ws": clean_ws, "roleKey": "admin", "roleLevel": 1, "uid": "api_key"}
+    raise HTTPException(status_code=401, detail="Valid portal login session token required for sync")
+
+
+def _rec_ts(rec: Dict[str, Any]) -> int:
+    for k in ("_ts", "timestamp", "deletedAt"):
+        v = rec.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return int(v)
+    for k in ("editedAt", "updatedAt", "aadhaarUploadedAt"):
+        v = rec.get(k)
+        if isinstance(v, str) and v:
+            try:
+                return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() * 1000)
+            except Exception:
+                pass
+    return 0
+
+
+def _merge_by_key(existing: List[Dict[str, Any]], incoming: List[Dict[str, Any]], key_field: str) -> List[Dict[str, Any]]:
+    by_id: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    for item in (existing or []):
+        if not isinstance(item, dict):
+            continue
+        k = str(item.get(key_field) or "").strip()
+        if not k:
+            continue
+        by_id[k] = dict(item)
+        order.append(k)
+    for item in (incoming or []):
+        if not isinstance(item, dict):
+            continue
+        k = str(item.get(key_field) or "").strip()
+        if not k:
+            continue
+        if k not in by_id:
+            by_id[k] = dict(item)
+            order.insert(0, k)
+        else:
+            cur = by_id[k]
+            if _rec_ts(item) >= _rec_ts(cur):
+                merged = dict(cur)
+                merged.update(item)
+                # Preserve existing photo unless explicitly cleared cleanly or replaced
+                if "photoDataUrl" in item:
+                    if item["photoDataUrl"] == "" and int(item.get("_photoTs", 0) or 0) < int(cur.get("_photoTs", 0) or 0):
+                        merged["photoDataUrl"] = cur.get("photoDataUrl", "")
+                elif cur.get("photoDataUrl"):
+                    merged["photoDataUrl"] = cur["photoDataUrl"]
+                by_id[k] = merged
+    return [by_id[k] for k in order if k in by_id]
+
+
+def _merge_portal_state(existing: Dict[str, Any], incoming: Dict[str, Any], role_key: str) -> Dict[str, Any]:
+    out = dict(existing or {})
+    inc = dict(incoming or {})
+    is_privileged = role_key in ("developer", "admin", "manager")
+
+    # Deletion tombstones for punches so deletes propagate across all devices
+    tomb_map: Dict[str, int] = {}
+    for src in (out.get("deletedPunchIds") or [], inc.get("deletedPunchIds") or []):
+        if isinstance(src, dict):
+            for pid, ts in src.items():
+                tomb_map[str(pid)] = max(tomb_map.get(str(pid), 0), int(ts or 0))
+        elif isinstance(src, list):
+            for entry in src:
+                if isinstance(entry, dict) and entry.get("id"):
+                    pid = str(entry["id"])
+                    tomb_map[pid] = max(tomb_map.get(pid, 0), int(entry.get("deletedAt", 0) or 0))
+                elif isinstance(entry, str):
+                    tomb_map[entry] = max(tomb_map.get(entry, 0), 1)
+    if tomb_map:
+        out["deletedPunchIds"] = [{"id": k, "deletedAt": v} for k, v in list(tomb_map.items())[-500:]]
+
+    if "roster" in inc and isinstance(inc["roster"], list):
+        out["roster"] = _merge_by_key(out.get("roster") or [], inc["roster"], "code")
+
+    if "punches" in inc and isinstance(inc["punches"], list):
+        merged_punches = _merge_by_key(out.get("punches") or [], inc["punches"], "id")
+        merged_punches = [
+            p for p in merged_punches
+            if str(p.get("id") or "") not in tomb_map or _rec_ts(p) > tomb_map[str(p.get("id") or "")]
+        ]
+        merged_punches.sort(key=lambda x: int(x.get("timestamp") or 0), reverse=True)
+        out["punches"] = merged_punches[:2000]
+    elif tomb_map and isinstance(out.get("punches"), list):
+        out["punches"] = [p for p in out["punches"] if str(p.get("id") or "") not in tomb_map]
+
+    if "dailyMuster" in inc and isinstance(inc["dailyMuster"], dict):
+        cur_muster = dict(out.get("dailyMuster") or {})
+        for d_key, inc_rows in inc["dailyMuster"].items():
+            if isinstance(inc_rows, list):
+                cur_rows = cur_muster.get(d_key) or []
+                cur_muster[str(d_key)] = _merge_by_key(cur_rows, inc_rows, "code")
+        out["dailyMuster"] = cur_muster
+
+    for arr_key, id_key in (
+        ("shifts", "id"),
+        ("canteenLogs", "id"),
+        ("leaves", "id"),
+        ("stockInventory", "sku"),
+        ("stockInward", "id"),
+        ("stockOutward", "id"),
+    ):
+        if arr_key in inc and isinstance(inc[arr_key], list):
+            out[arr_key] = _merge_by_key(out.get(arr_key) or [], inc[arr_key], id_key)
+
+    if is_privileged:
+        if "userAccounts" in inc and isinstance(inc["userAccounts"], list):
+            out["userAccounts"] = _merge_by_key(out.get("userAccounts") or [], inc["userAccounts"], "id")
+        if "payrollRecords" in inc and isinstance(inc["payrollRecords"], list):
+            out["payrollRecords"] = _merge_by_key(out.get("payrollRecords") or [], inc["payrollRecords"], "empCode")
+        if "advances" in inc and isinstance(inc["advances"], list):
+            out["advances"] = _merge_by_key(out.get("advances") or [], inc["advances"], "id")
+        if "loans" in inc and isinstance(inc["loans"], list):
+            out["loans"] = _merge_by_key(out.get("loans") or [], inc["loans"], "id")
+        if "attendanceSettings" in inc and isinstance(inc["attendanceSettings"], dict):
+            out["attendanceSettings"] = inc["attendanceSettings"]
+
+    return out
+
+
+def _scope_portal_state_for_role(state: Dict[str, Any], role_key: str) -> Dict[str, Any]:
+    scoped = dict(state or {})
+    if role_key not in ("developer", "admin", "manager"):
+        scoped.pop("userAccounts", None)
+        if role_key == "supervisor":
+            scoped.pop("payrollRecords", None)
+            scoped.pop("advances", None)
+            scoped.pop("loans", None)
+    return scoped
+
+
+@router.post("/portal-auth")
+async def portal_auth_login(req: PortalAuthRequest) -> Dict[str, Any]:
+    ws = (req.workspace_id or "jmfu2_process_house").strip()
+    norm_id = req.user_id.strip().lower()
+    raw_pwd = req.password
+    pwd_hash = hashlib.sha256(raw_pwd.encode("utf-8")).hexdigest()
+
+    matched = None
+    for acct in BUILTIN_PORTAL_CREDENTIALS:
+        if norm_id in acct["ids"] and (raw_pwd == acct["pass"] or acct.get("passHash") == pwd_hash):
+            matched = dict(acct)
+            break
+
+    if not matched:
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT state_json FROM hrms_portal_sync WHERE workspace_id = ?",
+                (ws,),
+            ).fetchone()
+        if row and row["state_json"]:
+            try:
+                saved_state = json.loads(row["state_json"])
+                for dyn in saved_state.get("userAccounts") or []:
+                    if dyn.get("active", True) is False:
+                        continue
+                    if str(dyn.get("email") or "").strip().lower() == norm_id and raw_pwd == str(dyn.get("pass") or ""):
+                        rk = dyn.get("roleKey") or "employee"
+                        matched = {
+                            "roleKey": rk,
+                            "roleLevel": int(dyn.get("roleLevel", 5)),
+                            "roleLabel": dyn.get("roleLabel") or rk.title(),
+                            "name": dyn.get("name") or norm_id,
+                            "email": dyn.get("email"),
+                            "empCode": dyn.get("empCode") or "EMP-002",
+                            "homePage": ROLE_HOME_MAP.get(rk, "index.html"),
+                        }
+                        break
+            except Exception:
+                pass
+
+    if not matched:
+        is_emp_id = (norm_id.isdigit() and len(norm_id) in (4, 12)) or norm_id.startswith("emp-")
+        if is_emp_id and raw_pwd == "Employee@123":
+            matched = {
+                "roleKey": "employee",
+                "roleLevel": 5,
+                "roleLabel": "Employee Self-Service",
+                "name": f"Operator ({req.user_id.strip().upper()})",
+                "email": req.user_id.strip().upper(),
+                "empCode": req.user_id.strip().upper(),
+                "homePage": "attendance-logs.html",
+            }
+
+    if not matched:
+        raise HTTPException(status_code=401, detail="Invalid User ID or Password")
+
+    exp = int(time.time()) + (30 * 24 * 3600)
+    token = _sign_portal_token({
+        "ws": ws,
+        "roleKey": matched["roleKey"],
+        "roleLevel": matched["roleLevel"],
+        "uid": matched["email"],
+        "exp": exp,
+    })
+    return {
+        "authenticated": True,
+        "workspace_id": ws,
+        "sync_token": token,
+        "expires_at": exp * 1000,
+        "user": {
+            "name": matched["name"],
+            "email": matched["email"],
+            "role": matched["roleLabel"],
+            "roleKey": matched["roleKey"],
+            "roleLevel": matched["roleLevel"],
+            "roleLabel": matched["roleLabel"],
+            "empCode": matched["empCode"],
+            "homePage": matched["homePage"],
+        },
+    }
+
+
+@router.get("/portal-sync")
+async def pull_portal_sync(
+    workspace_id: str = Query("jmfu2_process_house", max_length=64),
+    since_version: int = Query(0, ge=0),
+    authorization: str = Header("", alias="Authorization"),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    claims = await _authorize_portal_sync(workspace_id, authorization, x_algorise_key)
+    ws = claims["ws"]
+    role_key = claims.get("roleKey") or "employee"
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT version, state_json, updated_by, updated_at FROM hrms_portal_sync WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+    if not row:
+        return {"workspace_id": ws, "version": 0, "changed": False, "state": {}}
+    ver = int(row["version"] or 1)
+    if since_version > 0 and ver <= since_version:
+        return {"workspace_id": ws, "version": ver, "changed": False}
+    try:
+        parsed_state = json.loads(row["state_json"] or "{}")
+    except Exception:
+        parsed_state = {}
+    return {
+        "workspace_id": ws,
+        "version": ver,
+        "changed": True,
+        "updated_by": row["updated_by"] or "",
+        "updated_at": row["updated_at"],
+        "state": _scope_portal_state_for_role(parsed_state, role_key),
+    }
+
+
+@router.post("/portal-sync")
+async def push_portal_sync(
+    req: PortalSyncPushRequest,
+    authorization: str = Header("", alias="Authorization"),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    claims = await _authorize_portal_sync(req.workspace_id, authorization, x_algorise_key)
+    ws = claims["ws"]
+    role_key = claims.get("roleKey") or "employee"
+    now = datetime.now(timezone.utc).isoformat()
+    actor = req.updated_by.strip() or str(claims.get("uid") or role_key)
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT version, state_json FROM hrms_portal_sync WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+        if row:
+            cur_ver = int(row["version"] or 1)
+            try:
+                cur_state = json.loads(row["state_json"] or "{}")
+            except Exception:
+                cur_state = {}
+            merged = _merge_portal_state(cur_state, req.state, role_key)
+            new_ver = cur_ver + 1
+            conn.execute(
+                "UPDATE hrms_portal_sync SET version = ?, state_json = ?, updated_by = ?, updated_at = ? WHERE workspace_id = ?",
+                (new_ver, json.dumps(merged), actor, now, ws),
+            )
+        else:
+            merged = _merge_portal_state({}, req.state, role_key)
+            new_ver = 1
+            conn.execute(
+                "INSERT INTO hrms_portal_sync (workspace_id, version, state_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (ws, new_ver, json.dumps(merged), actor, now),
+            )
+        conn.commit()
+    return {
+        "ok": True,
+        "workspace_id": ws,
+        "version": new_ver,
+        "updated_at": now,
+        "state": _scope_portal_state_for_role(merged, role_key),
+    }
