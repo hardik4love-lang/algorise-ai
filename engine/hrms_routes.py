@@ -1127,26 +1127,35 @@ def _merge_by_key(existing: List[Dict[str, Any]], incoming: List[Dict[str, Any]]
     return [by_id[k] for k in order if k in by_id]
 
 
+def _extract_tombstones(sources: List[Any]) -> Dict[str, int]:
+    tomb_map: Dict[str, int] = {}
+    for src in sources:
+        if isinstance(src, dict):
+            for tid, ts in src.items():
+                tomb_map[str(tid)] = max(tomb_map.get(str(tid), 0), int(ts or 0))
+        elif isinstance(src, list):
+            for entry in src:
+                if isinstance(entry, dict) and entry.get("id"):
+                    tid = str(entry["id"])
+                    tomb_map[tid] = max(tomb_map.get(tid, 0), int(entry.get("deletedAt", 0) or 0))
+                elif isinstance(entry, str):
+                    tomb_map[entry] = max(tomb_map.get(entry, 0), 1)
+    return tomb_map
+
+
 def _merge_portal_state(existing: Dict[str, Any], incoming: Dict[str, Any], role_key: str) -> Dict[str, Any]:
     out = dict(existing or {})
     inc = dict(incoming or {})
     is_privileged = role_key in ("developer", "admin", "manager")
 
-    # Deletion tombstones for punches so deletes propagate across all devices
-    tomb_map: Dict[str, int] = {}
-    for src in (out.get("deletedPunchIds") or [], inc.get("deletedPunchIds") or []):
-        if isinstance(src, dict):
-            for pid, ts in src.items():
-                tomb_map[str(pid)] = max(tomb_map.get(str(pid), 0), int(ts or 0))
-        elif isinstance(src, list):
-            for entry in src:
-                if isinstance(entry, dict) and entry.get("id"):
-                    pid = str(entry["id"])
-                    tomb_map[pid] = max(tomb_map.get(pid, 0), int(entry.get("deletedAt", 0) or 0))
-                elif isinstance(entry, str):
-                    tomb_map[entry] = max(tomb_map.get(entry, 0), 1)
+    # Deletion tombstones for punches & master items so deletes propagate across all devices
+    tomb_map = _extract_tombstones([out.get("deletedPunchIds") or [], inc.get("deletedPunchIds") or []])
     if tomb_map:
         out["deletedPunchIds"] = [{"id": k, "deletedAt": v} for k, v in list(tomb_map.items())[-500:]]
+
+    master_tomb_map = _extract_tombstones([out.get("deletedMasterIds") or [], inc.get("deletedMasterIds") or []])
+    if master_tomb_map:
+        out["deletedMasterIds"] = [{"id": k, "deletedAt": v} for k, v in list(master_tomb_map.items())[-500:]]
 
     if "roster" in inc and isinstance(inc["roster"], list):
         out["roster"] = _merge_by_key(out.get("roster") or [], inc["roster"], "code")
@@ -1172,14 +1181,33 @@ def _merge_portal_state(existing: Dict[str, Any], incoming: Dict[str, Any], role
 
     for arr_key, id_key in (
         ("shifts", "id"),
+        ("companies", "id"),
+        ("branches", "id"),
+        ("departments", "id"),
+        ("machines", "id"),
+        ("designations", "id"),
         ("canteenLogs", "id"),
         ("leaves", "id"),
         ("stockInventory", "sku"),
         ("stockInward", "id"),
         ("stockOutward", "id"),
     ):
+        is_master = arr_key in ("companies", "branches", "departments", "machines", "designations")
         if arr_key in inc and isinstance(inc[arr_key], list):
-            out[arr_key] = _merge_by_key(out.get(arr_key) or [], inc[arr_key], id_key)
+            merged_arr = _merge_by_key(out.get(arr_key) or [], inc[arr_key], id_key)
+            if is_master and master_tomb_map:
+                merged_arr = [
+                    m for m in merged_arr
+                    if str(m.get(id_key) or "") not in master_tomb_map
+                    or _rec_ts(m) > master_tomb_map[str(m.get(id_key) or "")]
+                ]
+            out[arr_key] = merged_arr
+        elif is_master and master_tomb_map and isinstance(out.get(arr_key), list):
+            out[arr_key] = [
+                m for m in out[arr_key]
+                if str(m.get(id_key) or "") not in master_tomb_map
+                or _rec_ts(m) > master_tomb_map[str(m.get(id_key) or "")]
+            ]
 
     if is_privileged:
         if "userAccounts" in inc and isinstance(inc["userAccounts"], list):

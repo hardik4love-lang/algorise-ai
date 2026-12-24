@@ -264,3 +264,35 @@ def test_portal_auth_and_cross_device_sync(hrms_client):
     )
     assert del_push.status_code == 200
     assert not any(p["id"] == "PUNCH-991" for p in del_push.json()["state"]["punches"])
+
+    # Masters CRUD (Company, Branch, Dept, Machine, Designation) + tombstone deletion sync
+    m_push = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+        json={
+            "workspace_id": ws,
+            "state": {
+                "companies": [{"id": "CMP-T1", "name": "Unit 2 Process House", "_ts": 6000}],
+                "branches": [{"id": "BR-T1", "name": "JMFU3 Sachin", "_ts": 6000}],
+                "departments": [{"id": "DEPT-T1", "name": "FINISHING", "_ts": 6000}],
+                "machines": [{"id": "MCH-T1", "name": "Stenter #9", "workType": "Machine", "_ts": 6000}],
+                "designations": [{"id": "DSG-T1", "name": "Boiler Master", "_ts": 6000}],
+            },
+        },
+    )
+    assert m_push.status_code == 200
+    pull_sup = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0",
+        headers={"Authorization": f"Bearer {sup_tok}"},
+    )
+    assert pull_sup.status_code == 200
+    sup_state = pull_sup.json()["state"]
+    assert any(x["id"] == "CMP-T1" for x in sup_state["companies"])
+    assert any(x["id"] == "MCH-T1" for x in sup_state["machines"])
+    del_m = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+        json={"workspace_id": ws, "state": {"deletedMasterIds": [{"id": "MCH-T1", "deletedAt": 9000}]}},
+    )
+    assert del_m.status_code == 200
+    assert not any(x["id"] == "MCH-T1" for x in del_m.json()["state"]["machines"])

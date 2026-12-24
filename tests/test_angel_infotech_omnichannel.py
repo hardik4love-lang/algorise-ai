@@ -20,27 +20,29 @@ def omni_client(tmp_path, monkeypatch):
     from engine.database import db_manager
 
     db_file = tmp_path / "omni_test.db"
-    monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("MIGRATE_ON_START", "false")
-    monkeypatch.setenv("REDIS_REQUIRED", "false")
-    monkeypatch.setenv("ENABLE_EMBEDDED_SCHEDULER", "false")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
-    monkeypatch.setenv("FB_APP_SECRET", "omni_test_meta_secret")
-    monkeypatch.setenv("FB_VERIFY_TOKEN", "omni_fb_verify")
-    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "omni_wa_verify")
-    monkeypatch.setenv("SECRET_KEY", "omni-test-encryption-key")
-    monkeypatch.setenv("ANGEL_INFOTECH_PIN", "4321")
-    get_settings.cache_clear()
-    db_manager.initialize()
+    with monkeypatch.context() as mp:
+        mp.setenv("ENVIRONMENT", "development")
+        mp.setenv("MIGRATE_ON_START", "false")
+        mp.setenv("REDIS_REQUIRED", "false")
+        mp.setenv("ENABLE_EMBEDDED_SCHEDULER", "false")
+        mp.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+        mp.setenv("VEDIC_TEST_DB", f"sqlite:///{db_file.as_posix()}")
+        mp.setenv("FB_APP_SECRET", "omni_test_meta_secret")
+        mp.setenv("FB_VERIFY_TOKEN", "omni_fb_verify")
+        mp.setenv("WHATSAPP_VERIFY_TOKEN", "omni_wa_verify")
+        mp.setenv("SECRET_KEY", "omni-test-encryption-key")
+        mp.setenv("ANGEL_INFOTECH_PIN", "4321")
+        get_settings.cache_clear()
+        db_manager.initialize()
 
-    asyncio.run(db_manager.create_tables())
+        asyncio.run(db_manager.create_tables())
 
-    from engine.main import app
+        from engine.main import app
 
-    with TestClient(app) as client:
-        yield client, db_file
+        with TestClient(app) as client:
+            yield client, db_file
 
-    asyncio.run(db_manager.close())
+        asyncio.run(db_manager.close())
     get_settings.cache_clear()
     db_manager.initialize()
 
@@ -407,6 +409,7 @@ def test_aria_router_gemini_url_and_capi_outcome(omni_client, monkeypatch):
 
     out_resp = client.post(
         "/api/v1/attribution/outcome",
+        headers={"X-Algorise-Key": "alg_live_test_key_9981"},
         json={"comment_id": "cmt_capi_1", "outcome": "converted", "outcome_value_inr": 18500.0},
     )
     assert out_resp.status_code == 201, out_resp.text
