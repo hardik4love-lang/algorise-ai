@@ -296,3 +296,129 @@ def test_portal_auth_and_cross_device_sync(hrms_client):
     )
     assert del_m.status_code == 200
     assert not any(x["id"] == "MCH-T1" for x in del_m.json()["state"]["machines"])
+
+    # ETag + 304 Not Modified on GET /portal-sync
+    full_pull = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+    )
+    assert full_pull.status_code == 200
+    etag = full_pull.headers.get("ETag")
+    assert etag
+    cur_ver = full_pull.json()["version"]
+
+    not_mod = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0",
+        headers={"Authorization": f"Bearer {mgr_tok}", "If-None-Match": etag},
+    )
+    assert not_mod.status_code == 304
+
+    # skip_echo=true omits redundant state payload when client_version matches
+    skip_push = hrms_client.post(
+        "/api/v1/hrms/portal-sync",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+        json={
+            "workspace_id": ws,
+            "client_version": cur_ver,
+            "skip_echo": True,
+            "state": {
+                "dailyMuster": {
+                    "2026-10-01": [{"code": "616490201954", "status": "P", "_ts": 100}],
+                    **{f"2026-12-{d:02d}": [{"code": "616490201954", "status": "P", "_ts": 200}] for d in range(1, 25)},
+                }
+            },
+        },
+    )
+    assert skip_push.status_code == 200
+    skip_body = skip_push.json()
+    assert skip_body["echo_skipped"] is True
+    assert "state" not in skip_body
+
+    # Verify 60-day rolling retention pruned 2026-10-01 relative to 2026-12-24
+    after_muster = hrms_client.get(
+        f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0",
+        headers={"Authorization": f"Bearer {mgr_tok}"},
+    ).json()["state"]["dailyMuster"]
+    assert "2026-10-01" not in after_muster
+    assert "2026-12-24" in after_muster
+
+
+def test_jmfu2_canonical_seeding_masters_and_batched_payroll_2x_ot(hrms_client):
+    ws = "jmfu2_process_house"
+    auth = hrms_client.post(
+        "/api/v1/hrms/portal-auth",
+        json={"workspace_id": ws, "user_id": "Anilraymanga@gmail.com", "password": "Anil@1234"},
+    )
+    assert auth.status_code == 200
+    tok = auth.json()["sync_token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    # 1. Verify 491 unique JMFU2 employees & 87 face-enrolled in SQLite
+    emps_resp = hrms_client.get(f"/api/v1/hrms/employees?workspace_id={ws}", headers=headers)
+    assert emps_resp.status_code == 200
+    emps = emps_resp.json()["employees"]
+    assert len(emps) == 491
+    assert sum(1 for e in emps if e["face_enrolled"] == 1) == 87
+    codes = {e["emp_code"] for e in emps}
+    assert "000000006268" in codes
+    assert "854202733998" in codes
+    assert "CEPL-00033" in codes
+    assert "616490201954" in codes
+
+    # 2. Verify canonical normalized masters + CRUD via /api/v1/hrms/masters
+    masters_resp = hrms_client.get(f"/api/v1/hrms/masters?workspace_id={ws}", headers=headers)
+    assert masters_resp.status_code == 200
+    masters = masters_resp.json()["masters"]
+    assert len(masters["company"]) == 1
+    assert len(masters["branch"]) == 1
+    assert len(masters["department"]) == 15
+    assert len(masters["machine"]) == 55
+    assert len(masters["designation"]) == 38
+    assert len(masters["shift"]) == 3
+    dept_names = {d["name"] for d in masters["department"]}
+    assert "SPOTTING" in dept_names and "SPOTING" not in dept_names
+    assert "MAINTENANCE" in dept_names and "MAINTANANCE" not in dept_names
+
+    up_m = hrms_client.post(
+        "/api/v1/hrms/masters",
+        headers=headers,
+        json={
+            "workspace_id": ws,
+            "kind": "machine",
+            "item_id": "MCH-TEST-99",
+            "data": {"name": "Stenter Test Line", "workType": "Machine", "dept": "FOLDING", "ratePerDay": 640},
+        },
+    )
+    assert up_m.status_code == 200
+    assert up_m.json()["item"]["machine_id"] == "MCH-TEST-99"
+
+    del_m = hrms_client.delete(f"/api/v1/hrms/masters/machine/MCH-TEST-99?workspace_id={ws}", headers=headers)
+    assert del_m.status_code == 200
+    assert del_m.json()["deleted"] is True
+
+    # 3. Verify 2.0x OT multiplier in batched payroll run across all 491 employees
+    pay = hrms_client.post(
+        "/api/v1/hrms/payroll/run",
+        headers=headers,
+        json={
+            "workspace_id": ws,
+            "month_yyyy_mm": "2026-12",
+            "default_present_days": 26,
+            "overtime_hours_by_emp": {"616490201954": 10.0},
+        },
+    )
+    assert pay.status_code == 200
+    pdata = pay.json()
+    assert pdata["employee_count"] == 491
+    anil_slip = next(s for s in pdata["payslips"] if s["emp_code"] == "616490201954")
+    # 45000 / 208 * 2.0 * 10 = 4326.92
+    assert anil_slip["overtime_inr"] == "4326.92"
+
+    # 4. Verify portal-sync baseline seeded with all 491 employees + canonical masters
+    sync_pull = hrms_client.get(f"/api/v1/hrms/portal-sync?workspace_id={ws}&since_version=0", headers=headers)
+    assert sync_pull.status_code == 200
+    sstate = sync_pull.json()["state"]
+    assert len(sstate["roster"]) == 491
+    assert len(sstate["departments"]) == 15
+    assert len(sstate["machines"]) == 55
+    assert len(sstate["shifts"]) == 3

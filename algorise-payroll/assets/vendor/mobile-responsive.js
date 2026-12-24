@@ -67,7 +67,8 @@
         'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
         'biometric-devices.html', 'qr.html', 'nfc.html', 'office-times.html', 'daily-credit.html',
         'location-logs.html', 'attendance-settings.html', 'leave-request.html', 'leave-request-create.html',
-        'shift-management.html', 'canteen.html', 'face-kiosk.html', 'users.html', 'user-management.html', 'roles.html'
+        'shift-management.html', 'canteen.html', 'face-kiosk.html', 'users.html', 'user-management.html', 'roles.html',
+        'companies.html', 'company.html', 'company-management.html', 'branches.html', 'departments.html', 'machines.html', 'posts.html'
       ]
     },
     supervisor: {
@@ -95,7 +96,22 @@
   function getSession() {
     const raw = safeReadJson('algorise_session', null) ||
       (() => { try { return JSON.parse(sessionStorage.getItem('algorise_session') || 'null'); } catch(e) { return null; } })();
-    if (!raw || !raw.user) return null;
+    if (!raw || !raw.user || !raw.authenticated) return null;
+    const isStale = (raw.expiresAt && Date.now() > Number(raw.expiresAt))
+      || (!raw.sessionVer && !raw.syncToken)
+      || raw.user.role === 'Owner / Super Admin'
+      || raw.user.roleLabel === 'Owner / Super Admin';
+    if (isStale) {
+      try {
+        localStorage.removeItem('algorise_session');
+        sessionStorage.removeItem('algorise_session');
+      } catch(e) {}
+      const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
+      if (page && page !== 'login.html' && page !== 'mobile.html') {
+        window.location.replace('login.html?redirect=' + encodeURIComponent(page));
+      }
+      return null;
+    }
     if (!raw.user.roleKey) {
       raw.user.roleKey = 'admin';
       raw.user.roleLevel = 1;
@@ -172,15 +188,15 @@
       li.className = 'nav-item d-flex align-items-center me-2';
       let switcherHtml = '';
       if (isRootDev) {
-        switcherHtml = `<select id="algDevRoleSwitch" title="Developer Top-Level Role Switcher" style="margin-left:6px;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;background:#fff;color:#0f172a;cursor:pointer;">
+        switcherHtml = `<select id="algDevRoleSwitch" title="Developer Top-Level Role Switcher" style="margin-left:6px;max-width:145px;border:1px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;background:#fff;color:#0f172a;cursor:pointer;text-overflow:ellipsis;">
           ${Object.entries(ROLE_TIERS).map(([k, v]) => `<option value="${k}" ${k === roleKey ? 'selected' : ''}>L${v.level}: ${esc(v.label)}</option>`).join('')}
         </select>`;
       }
       li.innerHTML = `
-        <div class="d-flex align-items-center px-2 py-1 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;">
-          <span class="badge text-white" style="background:${tier.badgeBg};font-size:10px;">L${tier.level} ${esc(tier.label)}</span>
-          ${tier.level <= 3 ? `<a href="users.html" class="ms-2 fw-bold text-primary text-decoration-none">Manage Roles</a>` : ''}
-          ${user.empCode && roleKey === 'employee' ? `<a href="javascript:void(0)" data-emp-code="${esc(user.empCode)}" class="ms-2 fw-bold text-primary text-decoration-none">My Card (${esc(user.empCode)})</a>` : ''}
+        <div class="d-flex align-items-center px-2 py-1 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;gap:4px;">
+          <span class="badge text-white" style="background:${tier.badgeBg};font-size:10px;">L${tier.level} <span class="d-none d-xl-inline">${esc(tier.label)}</span></span>
+          ${tier.level <= 3 ? `<a href="users.html" class="ms-1 fw-bold text-primary text-decoration-none d-none d-xxl-inline">Manage Roles</a>` : ''}
+          ${user.empCode && roleKey === 'employee' ? `<a href="javascript:void(0)" data-emp-code="${esc(user.empCode)}" class="ms-1 fw-bold text-primary text-decoration-none">My Card (${esc(user.empCode)})</a>` : ''}
           ${switcherHtml}
         </div>`;
       navBarList.insertBefore(li, navBarList.firstChild);
@@ -220,9 +236,22 @@
       }
     }
 
-    // Point legacy mobile/ navbar shortcut to the full RBAC Mobile PWA
+    // Point legacy mobile/ navbar shortcut to the full RBAC Mobile PWA & collapse verbose shortcut labels <1200px
     document.querySelectorAll('.navbar a[href="mobile/"], .navbar a[href="./mobile/"]').forEach(a => {
       a.setAttribute('href', 'mobile.html');
+    });
+    document.querySelectorAll('.navbar .navbar-nav > li > a.btn').forEach(btn => {
+      const icon = btn.querySelector('i');
+      if (icon && btn.textContent.trim()) {
+        const labelText = btn.textContent.trim();
+        btn.innerHTML = '';
+        btn.appendChild(icon);
+        const sp = document.createElement('span');
+        sp.className = 'alg-nav-shortcut-label ms-1';
+        sp.textContent = labelText;
+        btn.appendChild(sp);
+        btn.title = labelText;
+      }
     });
 
     // 3. Filter sidebar items strictly for lower client tiers
@@ -341,12 +370,14 @@
       .algorise-emp-code-pill:hover { background: #2563eb; color: #ffffff !important; border-color: #1d4ed8; }
       #algoriseEmpHistoryModal {
         position: fixed; inset: 0; z-index: 100000; display: none;
-        background: rgba(15, 23, 42, 0.65); overflow-y: auto; padding: 24px 12px;
+        background: rgba(15, 23, 42, 0.65); overflow-y: auto; padding: 16px 12px;
+        overscroll-behavior: contain;
         font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
       }
       #algoriseEmpHistoryModal .alg-card-shell {
-        max-width: 820px; margin: 16px auto; background: #ffffff; border-radius: 16px;
+        max-width: 820px; max-height: 90dvh; margin: 12px auto; background: #ffffff; border-radius: 16px;
         box-shadow: 0 25px 60px rgba(0,0,0,0.35); overflow: hidden; color: #0f172a;
+        display: flex; flex-direction: column;
       }
       #algoriseEmpHistoryModal .alg-tab-btn {
         border: none; background: transparent; padding: 8px 10px; font-size: 11px;
@@ -370,6 +401,15 @@
     wrap.addEventListener('click', function(e) {
       if (e.target === wrap) closeEmployeeHistoryCard();
     });
+    if (!document._algEscHistoryBound) {
+      document._algEscHistoryBound = true;
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          const m = document.getElementById('algoriseEmpHistoryModal');
+          if (m && m.style.display === 'block') closeEmployeeHistoryCard();
+        }
+      });
+    }
     document.body.appendChild(wrap);
   }
 
@@ -461,7 +501,7 @@
         <button type="button" class="alg-tab-btn" data-alg-tab="cnt">Canteen History (${canteenList.length})</button>
       </div>
 
-      <div style="padding:18px 24px;max-height:420px;overflow-y:auto;">
+      <div style="padding:18px 24px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;">
         <div id="algTab-att">
           ${todayMuster ? `<div style="padding:10px 12px;border-radius:8px;background:#f0fdfa;border:1px solid #99f6e4;font-size:12px;margin-bottom:12px;">
             <strong>Today's Muster (${esc(todayMuster.date)}):</strong> In <strong>${esc(todayMuster.inTime)}</strong> &rarr; Out <strong>${esc(todayMuster.outTime)}</strong> &bull; Worked <strong>${todayMuster.workedHours}h</strong> (+${todayMuster.otHours}h OT) &bull; Status: <strong>${esc(todayMuster.status)}</strong> (${esc(todayMuster.source)})
@@ -529,12 +569,12 @@
         r.onload = ev => {
           const im = new Image();
           im.onload = () => {
-            const sc = Math.min(1, 400 / Math.max(im.width || 1, 1));
+            const sc = Math.min(1, 180 / Math.max(im.width || 1, 1));
             const cn = document.createElement('canvas');
-            cn.width = Math.round((im.width || 300) * sc);
-            cn.height = Math.round((im.height || 300) * sc);
+            cn.width = Math.round((im.width || 180) * sc);
+            cn.height = Math.round((im.height || 180) * sc);
             cn.getContext('2d').drawImage(im, 0, 0, cn.width, cn.height);
-            const url = cn.toDataURL('image/jpeg', 0.82);
+            const url = cn.toDataURL('image/jpeg', 0.72);
             if (window.AlgoriseAttendance && AlgoriseAttendance.updateEmployeeAssignment) {
               AlgoriseAttendance.updateEmployeeAssignment(emp.code, { photoDataUrl: url });
             }
@@ -669,15 +709,6 @@
     applyRbacAndNavbar();
     ensureCardModalDom();
     enhanceClickableEmployeeCodes();
-    const pc = document.querySelector('.page-content') || document.querySelector('main');
-    if (pc && typeof MutationObserver !== 'undefined') {
-      let timer = null;
-      const obs = new MutationObserver(function() {
-        clearTimeout(timer);
-        timer = setTimeout(enhanceClickableEmployeeCodes, 120);
-      });
-      obs.observe(pc, { childList: true, subtree: true });
-    }
   }
 
   document.addEventListener('DOMContentLoaded', bootPortalEnhancements);

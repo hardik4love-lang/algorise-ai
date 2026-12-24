@@ -14,13 +14,21 @@
   const VER_KEY = 'algorise_cloud_sync_ver_v1';
   const DIRTY_KEY = 'algorise_cloud_sync_dirty_v1';
   const DELETED_PUNCHES_KEY = 'algorise_deleted_punches_v1';
+  const DELETED_MASTERS_KEY = 'algorise_deleted_masters_v1';
+  const MASTER_ARRAY_KEYS = new Set(['companies', 'branches', 'departments', 'machines', 'designations']);
 
   const KEY_MAP = {
     roster: { storageKey: 'algorise_employee_roster_v1', type: 'array', idField: 'code' },
     punches: { storageKey: 'algorise_punches', type: 'array', idField: 'id' },
     deletedPunchIds: { storageKey: DELETED_PUNCHES_KEY, type: 'tombstones' },
+    deletedMasterIds: { storageKey: DELETED_MASTERS_KEY, type: 'tombstones' },
     dailyMuster: { storageKey: 'algorise_daily_muster_v1', type: 'muster' },
     shifts: { storageKey: 'algorise_office_shifts_v1', type: 'array', idField: 'id' },
+    companies: { storageKey: 'algorise_companies_v1', type: 'array', idField: 'id' },
+    branches: { storageKey: 'algorise_branches_v1', type: 'array', idField: 'id' },
+    departments: { storageKey: 'algorise_departments_v1', type: 'array', idField: 'id' },
+    machines: { storageKey: 'algorise_machines_v1', type: 'array', idField: 'id' },
+    designations: { storageKey: 'algorise_designations_v1', type: 'array', idField: 'id' },
     userAccounts: { storageKey: 'algorise_user_accounts_v1', type: 'array', idField: 'id' },
     attendanceSettings: { storageKey: 'algorise_attendance_settings_v1', type: 'object' },
     canteenLogs: { storageKey: 'algorise_canteen_logs_v1', type: 'array', idField: 'id' },
@@ -36,7 +44,17 @@
   let pushTimer = null;
   let syncInFlight = false;
   let pollTimer = null;
+  let lastPushedHash = '';
   let lastStatus = { state: 'idle', label: 'Ready' };
+
+  function fnv1aHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36) + ':' + str.length;
+  }
 
   function safeReadJson(key, fallback) {
     try {
@@ -179,8 +197,17 @@
       safeWriteJson(DELETED_PUNCHES_KEY, mergedTombs);
     }
 
+    const mergedMasterTombs = mergeTombstones(
+      safeReadJson(DELETED_MASTERS_KEY, []),
+      remoteState.deletedMasterIds || []
+    );
+    const masterTombSet = new Map(mergedMasterTombs.map(x => [x.id, Number(x.deletedAt || 0)]));
+    if (mergedMasterTombs.length) {
+      safeWriteJson(DELETED_MASTERS_KEY, mergedMasterTombs);
+    }
+
     for (const [field, spec] of Object.entries(KEY_MAP)) {
-      if (field === 'deletedPunchIds') continue;
+      if (field === 'deletedPunchIds' || field === 'deletedMasterIds') continue;
       if (!(field in remoteState) || remoteState[field] == null) continue;
 
       if (spec.type === 'array') {
@@ -189,6 +216,8 @@
         if (field === 'punches' && tombSet.size) {
           merged = merged.filter(p => !tombSet.has(p.id) || recTs(p) > (tombSet.get(p.id) || 0));
           merged.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+        } else if (MASTER_ARRAY_KEYS.has(field) && masterTombSet.size) {
+          merged = merged.filter(m => !masterTombSet.has(m.id) || recTs(m) > (masterTombSet.get(m.id) || 0));
         }
         safeWriteJson(spec.storageKey, merged);
       } else if (spec.type === 'muster') {
@@ -232,8 +261,17 @@
     return state;
   }
 
-  async function authenticate(userId, password) {
-    const resp = await fetch(`${API_BASE}/hrms/portal-auth`, {
+  function fetchWithTimeout(url, options, timeoutMs) {
+    const ms = Number(timeoutMs || 15000);
+    if (typeof AbortController === 'undefined') return fetch(url, options);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, ms);
+    const opts = Object.assign({}, options || {}, { signal: ctrl.signal });
+    return fetch(url, opts).finally(() => clearTimeout(t));
+  }
+
+  async function authenticate(userId, password, timeoutMs) {
+    const resp = await fetchWithTimeout(`${API_BASE}/hrms/portal-auth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -241,7 +279,7 @@
         user_id: String(userId || '').trim(),
         password: String(password || '')
       })
-    });
+    }, timeoutMs || 8000);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const err = new Error(data.detail || `HTTP ${resp.status}`);
@@ -249,6 +287,26 @@
       throw err;
     }
     return data;
+  }
+
+  async function attachSessionTokenAndSync(userId, password) {
+    try {
+      setStatus('syncing', 'Connecting Sync...');
+      const cloudAuth = await authenticate(userId, password, 45000);
+      if (cloudAuth && cloudAuth.authenticated && cloudAuth.sync_token) {
+        const cur = getSession();
+        if (cur && cur.user && String(cur.user.email || '').toLowerCase() === String((cloudAuth.user && cloudAuth.user.email) || cur.user.email || '').toLowerCase()) {
+          cur.syncToken = cloudAuth.sync_token;
+          safeWriteJson('algorise_session', cur);
+          try { sessionStorage.setItem('algorise_session', JSON.stringify(cur)); } catch (e) {}
+          await pullNow(true);
+          return true;
+        }
+      }
+    } catch (e) {
+      setStatus('offline', 'Offline Queue');
+    }
+    return false;
   }
 
   async function pullNow(forceFull) {
@@ -266,10 +324,10 @@
     try {
       const curVer = forceFull ? 0 : Number(localStorage.getItem(VER_KEY) || 0);
       const url = `${API_BASE}/hrms/portal-sync?workspace_id=${encodeURIComponent(WORKSPACE_ID)}&since_version=${curVer}`;
-      const resp = await fetch(url, {
+      const resp = await fetchWithTimeout(url, {
         method: 'GET',
         headers: { Authorization: `Bearer ${tok}` }
-      });
+      }, 15000);
       if (resp.status === 401) {
         setStatus('error', 'Re-login to Sync');
         return null;
@@ -282,10 +340,12 @@
       if (data.version === 0) {
         // Server empty — push current local records once to seed cloud workspace
         syncInFlight = false;
+        lastPushedHash = '';
         return await pushNow();
       }
       if (data.changed && data.state) {
         applyRemoteState(data.state);
+        lastPushedHash = '';
       }
       if (data.version) {
         localStorage.setItem(VER_KEY, String(data.version));
@@ -319,11 +379,18 @@
       schedulePush();
       return null;
     }
+    const statePayload = collectLocalState();
+    const stateHash = fnv1aHash(JSON.stringify(statePayload));
+    if (lastPushedHash && stateHash === lastPushedHash) {
+      try { localStorage.removeItem(DIRTY_KEY); } catch (e) {}
+      setStatus('synced', 'Synced • Live');
+      return { skipped: true };
+    }
     syncInFlight = true;
     setStatus('syncing', 'Syncing...');
     try {
       const curVer = Number(localStorage.getItem(VER_KEY) || 0);
-      const resp = await fetch(`${API_BASE}/hrms/portal-sync`, {
+      const resp = await fetchWithTimeout(`${API_BASE}/hrms/portal-sync`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -333,15 +400,16 @@
           workspace_id: WORKSPACE_ID,
           client_version: curVer,
           updated_by: getActorName(),
-          state: collectLocalState()
+          state: statePayload
         })
-      });
+      }, 15000);
       if (!resp.ok) {
         setStatus(resp.status === 401 ? 'error' : 'offline', resp.status === 401 ? 'Re-login to Sync' : 'Sync Retry');
         return null;
       }
       const data = await resp.json();
       localStorage.removeItem(DIRTY_KEY);
+      lastPushedHash = stateHash;
       if (data.state) applyRemoteState(data.state);
       if (data.version) localStorage.setItem(VER_KEY, String(data.version));
       setStatus('synced', 'Synced • Live');
@@ -369,6 +437,7 @@
       'algorise:punch',
       'algorise:muster',
       'algorise:accounts',
+      'algorise:masters',
       'algorise:payroll',
       'algorise:stock',
       'algorise:canteen',
@@ -394,13 +463,14 @@
     pollTimer = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
       if (getSyncToken()) pullNow(false);
-    }, 5000);
+    }, 15000);
   }
 
   window.AlgoriseCloudSync = {
     API_BASE,
     WORKSPACE_ID,
     authenticate,
+    attachSessionTokenAndSync,
     pullNow,
     pushNow,
     syncNow: () => (localStorage.getItem(DIRTY_KEY) === '1' ? pushNow() : pullNow(true)),

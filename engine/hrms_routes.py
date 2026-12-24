@@ -18,15 +18,16 @@ import os
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from engine.config import get_settings
+from engine.jmfu2_seed import seed_jmfu2_into_db
 from engine.logging import get_logger
 from engine.security import verify_api_key
 
@@ -39,6 +40,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 HRMS_DB_PATH = DATA_DIR / "hrms_people.db"
 
 TWOPLACES = Decimal("0.01")
+_INITIALIZED_DB_PATHS: set[str] = set()
+_INITIALIZED_WORKSPACES: set[tuple[str, str]] = set()
 
 
 def _dec(val: Any) -> Decimal:
@@ -46,17 +49,28 @@ def _dec(val: Any) -> Decimal:
 
 
 def _connect() -> sqlite3.Connection:
-    HRMS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(HRMS_DB_PATH), timeout=15.0)
+    db_key = str(HRMS_DB_PATH)
+    if db_key not in _INITIALIZED_DB_PATHS:
+        HRMS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_key, timeout=15.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
     conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
 def _init_hrms_db() -> None:
-    with _connect() as conn:
+    HRMS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    db_key = str(HRMS_DB_PATH)
+    _INITIALIZED_WORKSPACES.clear()
+    with sqlite3.connect(db_key, timeout=15.0) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA foreign_keys = ON;")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS hrms_workspaces (
@@ -67,19 +81,101 @@ def _init_hrms_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS hrms_companies (
+                company_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                owner TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Active',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, company_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_branches (
+                branch_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                company_name TEXT DEFAULT '',
+                location TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Active',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, branch_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_departments (
+                dept_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                branch_name TEXT DEFAULT '',
+                head_name TEXT DEFAULT '',
+                address TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Active',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, dept_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_machines (
+                machine_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                work_type TEXT NOT NULL DEFAULT 'Machine',
+                branch_name TEXT DEFAULT '',
+                dept_name TEXT DEFAULT '',
+                post_name TEXT DEFAULT '',
+                shift_name TEXT DEFAULT 'SHIFT-1',
+                rate_per_day TEXT NOT NULL DEFAULT '520.00',
+                status TEXT NOT NULL DEFAULT 'Active',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, machine_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_designations (
+                designation_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                dept_scope TEXT DEFAULT 'ALL',
+                status TEXT NOT NULL DEFAULT 'Active',
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, designation_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS hrms_shifts (
+                shift_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                in_time TEXT NOT NULL,
+                out_time TEXT NOT NULL,
+                working_hours REAL NOT NULL DEFAULT 12.0,
+                category TEXT DEFAULT 'Full timer',
+                grace_mins INTEGER NOT NULL DEFAULT 15,
+                ot_after_hours REAL NOT NULL DEFAULT 8.0,
+                week_off TEXT DEFAULT 'Sunday',
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, shift_id)
+            );
+
             CREATE TABLE IF NOT EXISTS hrms_employees (
                 emp_id TEXT PRIMARY KEY,
                 workspace_id TEXT NOT NULL,
                 emp_code TEXT NOT NULL,
+                legacy_code TEXT DEFAULT '',
                 full_name TEXT NOT NULL,
                 department TEXT NOT NULL,
+                machine_name TEXT DEFAULT 'N/A',
                 designation TEXT NOT NULL,
                 shift_name TEXT NOT NULL DEFAULT 'Day Shift A (08:30-19:00)',
+                rate_per_day TEXT DEFAULT '0.00',
                 monthly_basic_inr TEXT NOT NULL,
                 pf_applicable INTEGER NOT NULL DEFAULT 1,
                 esic_applicable INTEGER NOT NULL DEFAULT 1,
                 face_enrolled INTEGER NOT NULL DEFAULT 1,
                 face_template_hash TEXT DEFAULT '',
+                aadhaar_masked TEXT DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'ACTIVE',
                 created_at TEXT NOT NULL,
                 UNIQUE(workspace_id, emp_code)
@@ -174,17 +270,51 @@ def _init_hrms_db() -> None:
                 updated_by TEXT DEFAULT '',
                 updated_at TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_hrms_emp_ws_status ON hrms_employees(workspace_id, status, emp_code);
+            CREATE INDEX IF NOT EXISTS idx_hrms_punches_ws_ts ON hrms_punches(workspace_id, punched_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_hrms_punches_ws_emp_ts ON hrms_punches(workspace_id, emp_code, punched_at);
+            CREATE INDEX IF NOT EXISTS idx_hrms_leaves_ws_emp ON hrms_leaves(workspace_id, status, emp_code, from_date);
+            CREATE INDEX IF NOT EXISTS idx_hrms_stock_mv_ws_ts ON hrms_stock_movements(workspace_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_hrms_pay_ws_ts ON hrms_payroll_runs(workspace_id, created_at DESC);
             """
         )
+
+        # Safe column migrations for pre-existing hrms_employees tables
+        emp_cols = {r[1] for r in conn.execute("PRAGMA table_info(hrms_employees)").fetchall()}
+        migrations = (
+            ("legacy_code", "TEXT DEFAULT ''"),
+            ("machine_name", "TEXT DEFAULT 'N/A'"),
+            ("rate_per_day", "TEXT DEFAULT '0.00'"),
+            ("aadhaar_masked", "TEXT DEFAULT ''"),
+        )
+        for col_name, col_def in migrations:
+            if col_name not in emp_cols:
+                conn.execute(f"ALTER TABLE hrms_employees ADD COLUMN {col_name} {col_def};")
+
+        # Idempotently seed canonical JMFU2 dataset
+        seed_jmfu2_into_db(conn, "jmfu2_process_house")
+        conn.commit()
+
+    _INITIALIZED_DB_PATHS.add(db_key)
+    _INITIALIZED_WORKSPACES.add((db_key, "jmfu2_process_house"))
 
 
 _init_hrms_db()
 
 
-async def _authorize_workspace(workspace_id: str, api_key: str) -> None:
+async def _authorize_workspace(
+    workspace_id: str,
+    api_key: str,
+    authorization: str = "",
+) -> None:
     clean_ws = (workspace_id or "").strip()
     if clean_ws.startswith("demo_"):
         return
+    if authorization and authorization.lower().startswith("bearer "):
+        claims = _verify_portal_token(authorization[7:].strip(), clean_ws)
+        if claims:
+            return
     if not api_key:
         raise HTTPException(status_code=401, detail="X-Algorise-Key required for production HRMS workspaces")
     valid, _ = await verify_api_key(api_key)
@@ -193,11 +323,20 @@ async def _authorize_workspace(workspace_id: str, api_key: str) -> None:
 
 
 def _ensure_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
+    cache_key = (str(HRMS_DB_PATH), workspace_id)
+    if cache_key in _INITIALIZED_WORKSPACES:
+        return
+    if workspace_id == "jmfu2_process_house":
+        seed_jmfu2_into_db(conn, workspace_id)
+        conn.commit()
+        _INITIALIZED_WORKSPACES.add(cache_key)
+        return
     existing = conn.execute(
         "SELECT workspace_id FROM hrms_workspaces WHERE workspace_id = ?",
         (workspace_id,),
     ).fetchone()
     if existing:
+        _INITIALIZED_WORKSPACES.add(cache_key)
         return
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
@@ -257,6 +396,7 @@ def _ensure_workspace(conn: sqlite3.Connection, workspace_id: str) -> None:
                 """,
                 (f"stk_{uuid.uuid4().hex[:10]}", workspace_id, sku, iname, cat, unit, qty, reord, cost, godown, now),
             )
+    _INITIALIZED_WORKSPACES.add(cache_key)
 
 
 class EmployeeCreateRequest(BaseModel):
@@ -265,10 +405,14 @@ class EmployeeCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     department: str = Field(..., min_length=2, max_length=64)
     designation: str = Field(..., min_length=2, max_length=64)
+    machine_name: str = Field("N/A", max_length=80)
+    legacy_code: str = Field("", max_length=24)
     shift_name: str = Field("Day Shift A (08:30-19:00)", max_length=64)
+    rate_per_day: float = Field(0.0, ge=0.0, le=200000.0)
     monthly_basic_inr: float = Field(..., gt=0, le=5000000)
     pf_applicable: bool = True
     esic_applicable: bool = True
+    face_enrolled: bool = True
 
 
 class CameraCreateRequest(BaseModel):
@@ -321,18 +465,21 @@ class PayrollRunRequest(BaseModel):
 @router.get("/summary")
 async def get_hrms_summary(
     workspace_id: str = Query("demo_process_house", max_length=64),
+    authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    await _authorize_workspace(workspace_id, x_algorise_key)
+    await _authorize_workspace(workspace_id, x_algorise_key, authorization)
     with _connect() as conn:
         _ensure_workspace(conn, workspace_id)
         ws = dict(conn.execute("SELECT * FROM hrms_workspaces WHERE workspace_id = ?", (workspace_id,)).fetchone())
         emp_count = conn.execute("SELECT COUNT(*) FROM hrms_employees WHERE workspace_id = ? AND status = 'ACTIVE'", (workspace_id,)).fetchone()[0]
         cam_online = conn.execute("SELECT COUNT(*) FROM hrms_cameras WHERE workspace_id = ? AND status = 'ONLINE'", (workspace_id,)).fetchone()[0]
-        today = datetime.now(timezone.utc).date().isoformat()
+        today_dt = datetime.now(timezone.utc).date()
+        today = today_dt.isoformat()
+        tomorrow = (today_dt + timedelta(days=1)).isoformat()
         punches_today = conn.execute(
-            "SELECT COUNT(DISTINCT emp_code) FROM hrms_punches WHERE workspace_id = ? AND punched_at LIKE ?",
-            (workspace_id, f"{today}%"),
+            "SELECT COUNT(DISTINCT emp_code) FROM hrms_punches WHERE workspace_id = ? AND punched_at >= ? AND punched_at < ?",
+            (workspace_id, today, tomorrow),
         ).fetchone()[0]
         stock_rows = conn.execute(
             "SELECT sku, item_name, unit, godown, current_qty, reorder_level, unit_cost_inr FROM hrms_stock_items WHERE workspace_id = ?",
@@ -369,6 +516,10 @@ async def get_hrms_summary(
             "SELECT run_id, month_yyyy_mm, net_total_inr, created_at FROM hrms_payroll_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1",
             (workspace_id,),
         ).fetchone()
+        dept_count = conn.execute("SELECT COUNT(*) FROM hrms_departments WHERE workspace_id = ?", (workspace_id,)).fetchone()[0]
+        machine_count = conn.execute("SELECT COUNT(*) FROM hrms_machines WHERE workspace_id = ?", (workspace_id,)).fetchone()[0]
+        desig_count = conn.execute("SELECT COUNT(*) FROM hrms_designations WHERE workspace_id = ?", (workspace_id,)).fetchone()[0]
+        shift_count = conn.execute("SELECT COUNT(*) FROM hrms_shifts WHERE workspace_id = ?", (workspace_id,)).fetchone()[0]
     return {
         "workspace": ws,
         "kpis": {
@@ -380,6 +531,10 @@ async def get_hrms_summary(
             "pending_leaves": pending_leaves,
             "stock_valuation_inr": str(stock_value),
             "last_payroll_run": dict(last_run) if last_run else None,
+            "departments": dept_count,
+            "machines": machine_count,
+            "designations": desig_count,
+            "shifts": shift_count,
         },
         "reorder_recommendations": reorder_recs,
     }
@@ -388,9 +543,10 @@ async def get_hrms_summary(
 @router.get("/employees")
 async def list_employees(
     workspace_id: str = Query("demo_process_house", max_length=64),
+    authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    await _authorize_workspace(workspace_id, x_algorise_key)
+    await _authorize_workspace(workspace_id, x_algorise_key, authorization)
     with _connect() as conn:
         _ensure_workspace(conn, workspace_id)
         rows = conn.execute(
@@ -403,35 +559,41 @@ async def list_employees(
 @router.post("/employees")
 async def create_employee(
     req: EmployeeCreateRequest,
+    authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    await _authorize_workspace(req.workspace_id, x_algorise_key)
+    await _authorize_workspace(req.workspace_id, x_algorise_key, authorization)
     now = datetime.now(timezone.utc).isoformat()
     emp_id = f"emp_{uuid.uuid4().hex[:10]}"
     code = req.emp_code.strip().upper()
-    tpl_hash = hashlib.sha256(f"{req.workspace_id}:{code}".encode("utf-8")).hexdigest()[:16]
+    tpl_hash = hashlib.sha256(f"{req.workspace_id}:{code}".encode("utf-8")).hexdigest()[:16] if req.face_enrolled else ""
     basic = str(_dec(req.monthly_basic_inr))
+    rate = str(_dec(req.rate_per_day if req.rate_per_day > 0 else (req.monthly_basic_inr / 26.0)))
     with _connect() as conn:
         _ensure_workspace(conn, req.workspace_id)
         try:
             conn.execute(
                 """
                 INSERT INTO hrms_employees
-                (emp_id, workspace_id, emp_code, full_name, department, designation, shift_name,
-                 monthly_basic_inr, pf_applicable, esic_applicable, face_enrolled, face_template_hash, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'ACTIVE', ?)
+                (emp_id, workspace_id, emp_code, legacy_code, full_name, department, machine_name, designation, shift_name,
+                 rate_per_day, monthly_basic_inr, pf_applicable, esic_applicable, face_enrolled, face_template_hash, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
                 """,
                 (
                     emp_id,
                     req.workspace_id,
                     code,
+                    req.legacy_code.strip().upper(),
                     req.full_name.strip(),
                     req.department.strip(),
+                    req.machine_name.strip() or "N/A",
                     req.designation.strip(),
                     req.shift_name.strip(),
+                    rate,
                     basic,
                     1 if req.pf_applicable else 0,
                     1 if req.esic_applicable else 0,
+                    1 if req.face_enrolled else 0,
                     tpl_hash,
                     now,
                 ),
@@ -441,6 +603,180 @@ async def create_employee(
             raise HTTPException(status_code=409, detail=f"Employee code {code} already exists") from exc
         row = conn.execute("SELECT * FROM hrms_employees WHERE emp_id = ?", (emp_id,)).fetchone()
     return {"created": True, "employee": dict(row)}
+
+
+MASTER_TABLE_SPECS: Dict[str, Dict[str, Any]] = {
+    "company": {
+        "table": "hrms_companies",
+        "pk": "company_id",
+        "prefix": "CMP-",
+        "order": "company_id ASC",
+        "cols": ("name", "owner", "email", "phone", "status"),
+    },
+    "branch": {
+        "table": "hrms_branches",
+        "pk": "branch_id",
+        "prefix": "BR-",
+        "order": "branch_id ASC",
+        "cols": ("name", "company_name", "location", "phone", "status"),
+    },
+    "department": {
+        "table": "hrms_departments",
+        "pk": "dept_id",
+        "prefix": "DEPT-",
+        "order": "name ASC",
+        "cols": ("name", "branch_name", "head_name", "address", "phone", "status"),
+    },
+    "machine": {
+        "table": "hrms_machines",
+        "pk": "machine_id",
+        "prefix": "MCH-",
+        "order": "name ASC",
+        "cols": ("name", "work_type", "branch_name", "dept_name", "post_name", "shift_name", "rate_per_day", "status"),
+    },
+    "designation": {
+        "table": "hrms_designations",
+        "pk": "designation_id",
+        "prefix": "DSG-",
+        "order": "name ASC",
+        "cols": ("name", "dept_scope", "status"),
+    },
+    "shift": {
+        "table": "hrms_shifts",
+        "pk": "shift_id",
+        "prefix": "SH-",
+        "order": "shift_id ASC",
+        "cols": ("name", "in_time", "out_time", "working_hours", "category", "grace_mins", "ot_after_hours", "week_off", "active"),
+    },
+}
+
+
+class MasterUpsertRequest(BaseModel):
+    workspace_id: str = Field("jmfu2_process_house", min_length=2, max_length=64)
+    kind: str = Field(..., min_length=2, max_length=24)
+    item_id: str = Field("", max_length=64)
+    data: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/masters")
+async def list_masters(
+    workspace_id: str = Query("jmfu2_process_house", max_length=64),
+    kind: str = Query("", max_length=24),
+    authorization: str = Header("", alias="Authorization"),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(workspace_id, x_algorise_key, authorization)
+    clean_kind = kind.strip().lower()
+    with _connect() as conn:
+        _ensure_workspace(conn, workspace_id)
+        if clean_kind:
+            spec = MASTER_TABLE_SPECS.get(clean_kind)
+            if not spec:
+                raise HTTPException(status_code=400, detail=f"Unsupported master kind: {kind}")
+            rows = conn.execute(
+                f"SELECT * FROM {spec['table']} WHERE workspace_id = ? ORDER BY {spec['order']}",
+                (workspace_id,),
+            ).fetchall()
+            return {"workspace_id": workspace_id, "kind": clean_kind, "items": [dict(r) for r in rows]}
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for k, spec in MASTER_TABLE_SPECS.items():
+            rows = conn.execute(
+                f"SELECT * FROM {spec['table']} WHERE workspace_id = ? ORDER BY {spec['order']}",
+                (workspace_id,),
+            ).fetchall()
+            out[k] = [dict(r) for r in rows]
+        return {"workspace_id": workspace_id, "masters": out}
+
+
+@router.post("/masters")
+async def upsert_master(
+    req: MasterUpsertRequest,
+    authorization: str = Header("", alias="Authorization"),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(req.workspace_id, x_algorise_key, authorization)
+    clean_kind = req.kind.strip().lower()
+    spec = MASTER_TABLE_SPECS.get(clean_kind)
+    if not spec:
+        raise HTTPException(status_code=400, detail=f"Unsupported master kind: {req.kind}")
+    payload = dict(req.data or {})
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Master item 'name' is required")
+    if clean_kind == "department":
+        name = name.upper()
+    payload["name"] = name
+    item_id = (req.item_id or str(payload.get("id") or payload.get(spec["pk"]) or "")).strip()
+    if not item_id:
+        item_id = f"{spec['prefix']}{uuid.uuid4().hex[:8].upper()}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    alias_map = {
+        "company_name": payload.get("company") or payload.get("company_name") or "",
+        "branch_name": payload.get("branch") or payload.get("branch_name") or "",
+        "head_name": payload.get("head") or payload.get("head_name") or "",
+        "dept_name": payload.get("dept") or payload.get("dept_name") or "",
+        "post_name": payload.get("post") or payload.get("post_name") or "",
+        "shift_name": payload.get("shift") or payload.get("shift_name") or "SHIFT-1",
+        "work_type": payload.get("workType") or payload.get("work_type") or "Machine",
+        "rate_per_day": str(_dec(payload.get("ratePerDay") or payload.get("rate_per_day") or 520)),
+        "dept_scope": payload.get("dept") or payload.get("dept_scope") or "ALL",
+        "in_time": payload.get("inTime") or payload.get("in_time") or "08:00",
+        "out_time": payload.get("outTime") or payload.get("out_time") or "20:00",
+        "working_hours": float(payload.get("workingHours") or payload.get("working_hours") or 12.0),
+        "grace_mins": int(payload.get("graceMins") or payload.get("grace_mins") or 15),
+        "ot_after_hours": float(payload.get("otAfterHours") or payload.get("ot_after_hours") or 8.0),
+        "week_off": payload.get("weekOff") or payload.get("week_off") or "Sunday",
+        "active": 1 if payload.get("active", True) else 0,
+        "status": str(payload.get("status") or "Active"),
+    }
+    cols = spec["cols"]
+    vals = [alias_map.get(c, str(payload.get(c) or "")) for c in cols]
+    all_cols = [spec["pk"], "workspace_id", *cols, "created_at"]
+    placeholders = ", ".join(["?"] * len(all_cols))
+    updates = ", ".join([f"{c}=excluded.{c}" for c in cols])
+
+    with _connect() as conn:
+        _ensure_workspace(conn, req.workspace_id)
+        conn.execute(
+            f"""
+            INSERT INTO {spec['table']} ({', '.join(all_cols)})
+            VALUES ({placeholders})
+            ON CONFLICT(workspace_id, {spec['pk']}) DO UPDATE SET {updates}
+            """,
+            [item_id, req.workspace_id, *vals, now],
+        )
+        conn.commit()
+        row = conn.execute(
+            f"SELECT * FROM {spec['table']} WHERE workspace_id = ? AND {spec['pk']} = ?",
+            (req.workspace_id, item_id),
+        ).fetchone()
+    return {"saved": True, "kind": clean_kind, "item": dict(row)}
+
+
+@router.delete("/masters/{kind}/{item_id}")
+async def delete_master(
+    kind: str,
+    item_id: str,
+    workspace_id: str = Query("jmfu2_process_house", max_length=64),
+    authorization: str = Header("", alias="Authorization"),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    await _authorize_workspace(workspace_id, x_algorise_key, authorization)
+    clean_kind = kind.strip().lower()
+    spec = MASTER_TABLE_SPECS.get(clean_kind)
+    if not spec:
+        raise HTTPException(status_code=400, detail=f"Unsupported master kind: {kind}")
+    with _connect() as conn:
+        _ensure_workspace(conn, workspace_id)
+        cur = conn.execute(
+            f"DELETE FROM {spec['table']} WHERE workspace_id = ? AND {spec['pk']} = ?",
+            (workspace_id, item_id.strip()),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail=f"{clean_kind} item {item_id} not found")
+    return {"deleted": True, "kind": clean_kind, "item_id": item_id.strip()}
 
 
 @router.get("/cameras")
@@ -534,8 +870,8 @@ async def record_attendance_punch(
     with _connect() as conn:
         _ensure_workspace(conn, req.workspace_id)
         emp = conn.execute(
-            "SELECT emp_id, emp_code, full_name FROM hrms_employees WHERE workspace_id = ? AND emp_code = ?",
-            (req.workspace_id, code),
+            "SELECT emp_id, emp_code, full_name FROM hrms_employees WHERE workspace_id = ? AND (emp_code = ? OR legacy_code = ?)",
+            (req.workspace_id, code, code),
         ).fetchone()
         if not emp:
             raise HTTPException(status_code=404, detail=f"Employee {code} not found in workspace")
@@ -711,12 +1047,16 @@ async def list_payroll_runs(
 @router.post("/payroll/run")
 async def compute_and_save_payroll(
     req: PayrollRunRequest,
+    authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    """Computes deterministic statutory Indian payroll (Basic+HRA, EPF 12% cap 15k, ESIC 0.75%, PT 200)."""
-    await _authorize_workspace(req.workspace_id, x_algorise_key)
+    """Computes deterministic statutory Indian payroll (Basic+HRA, 2.0x OT, EPF 12% cap 15k, ESIC 0.75%, PT 200)."""
+    await _authorize_workspace(req.workspace_id, x_algorise_key, authorization)
     year, month = (int(x) for x in req.month_yyyy_mm.split("-"))
     month_days = calendar.monthrange(year, month)[1]
+    month_start = f"{year:04d}-{month:02d}-01"
+    next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+    next_month_start = f"{next_y:04d}-{next_m:02d}-01"
 
     with _connect() as conn:
         _ensure_workspace(conn, req.workspace_id)
@@ -727,6 +1067,37 @@ async def compute_and_save_payroll(
         if not emps:
             raise HTTPException(status_code=400, detail="No active employees in workspace")
 
+        # 2 batched GROUP BY queries using indexed date-range bounds (eliminates N+1 per-employee queries)
+        punch_rows = conn.execute(
+            """
+            SELECT emp_code, COUNT(DISTINCT substr(punched_at, 1, 10)) AS punch_days
+            FROM hrms_punches
+            WHERE workspace_id = ? AND punched_at >= ? AND punched_at < ?
+            GROUP BY emp_code
+            """,
+            (req.workspace_id, month_start, next_month_start),
+        ).fetchall()
+        punch_days_by_emp = {r["emp_code"]: int(r["punch_days"] or 0) for r in punch_rows}
+
+        leave_rows = conn.execute(
+            """
+            SELECT emp_code, leave_type, SUM(days_count) AS total_days
+            FROM hrms_leaves
+            WHERE workspace_id = ? AND status = 'APPROVED' AND from_date >= ? AND from_date < ?
+            GROUP BY emp_code, leave_type
+            """,
+            (req.workspace_id, month_start, next_month_start),
+        ).fetchall()
+        paid_leave_by_emp: Dict[str, float] = {}
+        lop_by_emp: Dict[str, float] = {}
+        for lv in leave_rows:
+            ec = lv["emp_code"]
+            days = float(lv["total_days"] or 0.0)
+            if str(lv["leave_type"] or "").upper() in ("UNPAID", "LOP"):
+                lop_by_emp[ec] = lop_by_emp.get(ec, 0.0) + days
+            else:
+                paid_leave_by_emp[ec] = paid_leave_by_emp.get(ec, 0.0) + days
+
         payslips: List[Dict[str, Any]] = []
         gross_total = Decimal("0.00")
         epf_total = Decimal("0.00")
@@ -735,16 +1106,10 @@ async def compute_and_save_payroll(
         net_total = Decimal("0.00")
 
         for emp in emps:
-            punch_days = conn.execute(
-                "SELECT COUNT(DISTINCT substr(punched_at, 1, 10)) FROM hrms_punches WHERE workspace_id = ? AND emp_code = ? AND punched_at LIKE ?",
-                (req.workspace_id, emp["emp_code"], f"{req.month_yyyy_mm}%"),
-            ).fetchone()[0]
-            leave_rows = conn.execute(
-                "SELECT leave_type, days_count FROM hrms_leaves WHERE workspace_id = ? AND emp_code = ? AND status = 'APPROVED' AND from_date LIKE ?",
-                (req.workspace_id, emp["emp_code"], f"{req.month_yyyy_mm}%"),
-            ).fetchall()
-            paid_leave_days = sum(float(lv["days_count"] or 0.0) for lv in leave_rows if str(lv["leave_type"] or "").upper() not in ("UNPAID", "LOP"))
-            lop_days = sum(float(lv["days_count"] or 0.0) for lv in leave_rows if str(lv["leave_type"] or "").upper() in ("UNPAID", "LOP"))
+            emp_code = emp["emp_code"]
+            punch_days = punch_days_by_emp.get(emp_code, 0)
+            paid_leave_days = paid_leave_by_emp.get(emp_code, 0.0)
+            lop_days = lop_by_emp.get(emp_code, 0.0)
 
             if req.use_punches_only or (not req.workspace_id.startswith("demo_") and punch_days > 0):
                 raw_paid = float(punch_days) + paid_leave_days
@@ -759,9 +1124,9 @@ async def compute_and_save_payroll(
             earned_basic = (basic_full * factor).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
             earned_hra = (earned_basic * Decimal("0.40")).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
-            ot_hrs = max(0.0, float(req.overtime_hours_by_emp.get(emp["emp_code"], 0.0) or 0.0))
+            ot_hrs = max(0.0, float(req.overtime_hours_by_emp.get(emp_code, 0.0) or 0.0))
             hourly_rate = basic_full / Decimal("208")
-            overtime_inr = (hourly_rate * Decimal("1.5") * Decimal(str(ot_hrs))).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+            overtime_inr = (hourly_rate * Decimal("2.0") * Decimal(str(ot_hrs))).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
             gross = earned_basic + earned_hra + overtime_inr
 
             epf_wage = min(earned_basic, Decimal("15000.00"))
@@ -1026,6 +1391,7 @@ class PortalSyncPushRequest(BaseModel):
     workspace_id: str = Field("jmfu2_process_house", min_length=2, max_length=64)
     client_version: int = 0
     updated_by: str = Field("", max_length=120)
+    skip_echo: bool = False
     state: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -1177,6 +1543,21 @@ def _merge_portal_state(existing: Dict[str, Any], incoming: Dict[str, Any], role
             if isinstance(inc_rows, list):
                 cur_rows = cur_muster.get(d_key) or []
                 cur_muster[str(d_key)] = _merge_by_key(cur_rows, inc_rows, "code")
+        # Rolling 60-day retention cap so state_json never grows unboundedly
+        iso_dates = [k for k in cur_muster.keys() if len(k) == 10 and k[4] == "-" and k[7] == "-"]
+        if iso_dates:
+            ref_date_str = max(max(iso_dates), datetime.now(timezone.utc).date().isoformat())
+            try:
+                cutoff = (datetime.fromisoformat(ref_date_str).date() - timedelta(days=60)).isoformat()
+                cur_muster = {
+                    k: v for k, v in cur_muster.items()
+                    if not (len(k) == 10 and k[4] == "-" and k[7] == "-") or k >= cutoff
+                }
+            except Exception:
+                pass
+        if len(cur_muster) > 60:
+            keep_keys = set(sorted(cur_muster.keys())[-60:])
+            cur_muster = {k: v for k, v in cur_muster.items() if k in keep_keys}
         out["dailyMuster"] = cur_muster
 
     for arr_key, id_key in (
@@ -1319,15 +1700,19 @@ async def portal_auth_login(req: PortalAuthRequest) -> Dict[str, Any]:
 
 @router.get("/portal-sync")
 async def pull_portal_sync(
+    response: Response,
     workspace_id: str = Query("jmfu2_process_house", max_length=64),
     since_version: int = Query(0, ge=0),
+    if_none_match: str = Header("", alias="If-None-Match"),
     authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
-) -> Dict[str, Any]:
+) -> Any:
     claims = await _authorize_portal_sync(workspace_id, authorization, x_algorise_key)
     ws = claims["ws"]
     role_key = claims.get("roleKey") or "employee"
     with _connect() as conn:
+        if ws == "jmfu2_process_house":
+            _ensure_workspace(conn, ws)
         row = conn.execute(
             "SELECT version, state_json, updated_by, updated_at FROM hrms_portal_sync WHERE workspace_id = ?",
             (ws,),
@@ -1335,6 +1720,14 @@ async def pull_portal_sync(
     if not row:
         return {"workspace_id": ws, "version": 0, "changed": False, "state": {}}
     ver = int(row["version"] or 1)
+    etag = f'W/"{ws}-v{ver}-{role_key}"'
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
+    if if_none_match and if_none_match.strip() == etag:
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"},
+        )
     if since_version > 0 and ver <= since_version:
         return {"workspace_id": ws, "version": ver, "changed": False}
     try:
@@ -1354,6 +1747,7 @@ async def pull_portal_sync(
 @router.post("/portal-sync")
 async def push_portal_sync(
     req: PortalSyncPushRequest,
+    skip_echo: bool = Query(False),
     authorization: str = Header("", alias="Authorization"),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
@@ -1362,7 +1756,11 @@ async def push_portal_sync(
     role_key = claims.get("roleKey") or "employee"
     now = datetime.now(timezone.utc).isoformat()
     actor = req.updated_by.strip() or str(claims.get("uid") or role_key)
+    want_skip_echo = bool(req.skip_echo or skip_echo)
+    had_remote_updates = False
     with _connect() as conn:
+        if ws == "jmfu2_process_house":
+            _ensure_workspace(conn, ws)
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT version, state_json FROM hrms_portal_sync WHERE workspace_id = ?",
@@ -1370,6 +1768,7 @@ async def push_portal_sync(
         ).fetchone()
         if row:
             cur_ver = int(row["version"] or 1)
+            had_remote_updates = cur_ver > int(req.client_version or 0)
             try:
                 cur_state = json.loads(row["state_json"] or "{}")
             except Exception:
@@ -1378,20 +1777,24 @@ async def push_portal_sync(
             new_ver = cur_ver + 1
             conn.execute(
                 "UPDATE hrms_portal_sync SET version = ?, state_json = ?, updated_by = ?, updated_at = ? WHERE workspace_id = ?",
-                (new_ver, json.dumps(merged), actor, now, ws),
+                (new_ver, json.dumps(merged, separators=(",", ":"), ensure_ascii=False), actor, now, ws),
             )
         else:
             merged = _merge_portal_state({}, req.state, role_key)
             new_ver = 1
             conn.execute(
                 "INSERT INTO hrms_portal_sync (workspace_id, version, state_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (ws, new_ver, json.dumps(merged), actor, now),
+                (ws, new_ver, json.dumps(merged, separators=(",", ":"), ensure_ascii=False), actor, now),
             )
         conn.commit()
-    return {
+    resp: Dict[str, Any] = {
         "ok": True,
         "workspace_id": ws,
         "version": new_ver,
         "updated_at": now,
-        "state": _scope_portal_state_for_role(merged, role_key),
     }
+    if want_skip_echo and not had_remote_updates:
+        resp["echo_skipped"] = True
+    else:
+        resp["state"] = _scope_portal_state_for_role(merged, role_key)
+    return resp

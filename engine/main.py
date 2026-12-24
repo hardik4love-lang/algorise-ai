@@ -5,6 +5,7 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request, Response, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
@@ -242,19 +243,34 @@ app = FastAPI(
     redoc_url="/redoc" if settings.environment != "production" else None,
 )
 
-# CORS
+# CORS & GZip Compression
 cors_config = get_cors_config()
 app.add_middleware(
     CORSMiddleware,
     **cors_config,
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
-# Security headers middleware
+# Security & static cache headers middleware
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     for header, value in get_security_headers().items():
         response.headers[header] = value
+    if request.method == "GET" and "cache-control" not in {k.lower() for k in response.headers.keys()}:
+        req_path = request.url.path.lower()
+        q_str = (request.url.query or "").lower()
+        if req_path.startswith("/algorise-accounting/") or req_path.startswith("/assets/"):
+            if ("v=" in q_str or "b=" in q_str) and not req_path.endswith((".html", "sw.js")):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif req_path.endswith((".html", "/", "sw.js")):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=86400"
+        elif req_path.startswith("/algorise-payroll/assets/"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        elif (req_path.startswith("/algorise-payroll/") and (req_path.endswith(".html") or req_path.endswith("/"))) or req_path == "/config.js":
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
 
@@ -1076,22 +1092,23 @@ if not os.path.exists(dist_dir):
 # config.js tells the client where the API lives. It is generated at build
 # time, but the build step has failed to produce it on at least one deploy,
 # and a missing config.js is a 404 the browser hits before any script runs.
-# Regenerating here makes the file self-healing: the page cannot load
-# without it, so the server must not start without it either.
-try:
-    import subprocess as _sp
-    import sys as _sy
+# Only generate synchronously at startup if dist/config.js is actually missing.
+_config_js_path = os.path.join(dist_dir, "config.js")
+if not os.path.isfile(_config_js_path):
+    try:
+        import subprocess as _sp
+        import sys as _sy
 
-    _gen_cfg = os.path.join(os.path.dirname(dist_dir), "scripts", "gen_config.py")
-    if not getattr(_sy, "frozen", False) and os.path.isfile(_gen_cfg):
-        _r = _sp.run(
-            [_sy.executable, _gen_cfg],
-            capture_output=True, text=True, timeout=120,
-        )
-        if _r.returncode != 0:
-            print(f"WARNING: config.js generation failed: {(_r.stdout + _r.stderr)[-300:]}")
-except Exception as _e:  # noqa: BLE001
-    print(f"WARNING: could not generate config.js: {_e}")
+        _gen_cfg = os.path.join(os.path.dirname(dist_dir), "scripts", "gen_config.py")
+        if not getattr(_sy, "frozen", False) and os.path.isfile(_gen_cfg):
+            _r = _sp.run(
+                [_sy.executable, _gen_cfg],
+                capture_output=True, text=True, timeout=120,
+            )
+            if _r.returncode != 0:
+                print(f"WARNING: config.js generation failed: {(_r.stdout + _r.stderr)[-300:]}")
+    except Exception as _e:  # noqa: BLE001
+        print(f"WARNING: could not generate config.js: {_e}")
 
 # The built site is preferred. When it is absent - a fresh checkout, or a
 # deploy that skipped the build step - fall back to the repository root so the

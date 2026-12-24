@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - Algorise PeopleOS | Process House HRMS</title>
     <link rel="shortcut icon" href="assets/logo.png" />
     <link rel="manifest" href="manifest.webmanifest" />
@@ -480,7 +480,7 @@
             font-weight: 600;
         }
 
-        /* Floating PWA Card */
+        /* Floating PWA Card (hidden until beforeinstallprompt fires) */
         .pwa-floating-card {
             position: fixed;
             bottom: 24px;
@@ -492,10 +492,15 @@
             box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
             max-width: 320px;
             z-index: 99;
-            display: flex;
+            display: none;
             align-items: flex-start;
             gap: 12px;
             animation: slideUp 0.3s ease;
+        }
+        .role-chip-btn {
+            min-height: 40px;
+            display: inline-flex;
+            align-items: center;
         }
 
         @keyframes slideUp {
@@ -675,14 +680,14 @@
                         <span>7-Level Portal Access Hierarchy</span>
                         <span style="color:#0f766e;">Supervisor ID: supervisor &bull; Pass: 123456</span>
                     </div>
-                    <div style="display:flex;flex-wrap:wrap;gap:5px;">
-                        <button type="button" onclick="fillRoleLogin('developer')" style="border:1px solid #7c3aed;background:#f5f3ff;color:#5b21b6;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L0 Developer (Top)</button>
-                        <button type="button" onclick="fillRoleLogin('admin')" style="border:1px solid #0f766e;background:#f0fdfa;color:#0f766e;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L1 Owner</button>
-                        <button type="button" onclick="fillRoleLogin('manager')" style="border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L2 Senior Manager</button>
-                        <button type="button" onclick="fillRoleLogin('incharge')" style="border:1px solid #0284c7;background:#f0f9ff;color:#0369a1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L3 In-Charge</button>
-                        <button type="button" onclick="fillRoleLogin('supervisor')" style="border:1px solid #d97706;background:#fffbeb;color:#b45309;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L4 Supervisor (123456)</button>
-                        <button type="button" onclick="fillRoleLogin('employee')" style="border:1px solid #16a34a;background:#f0fdf4;color:#15803d;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L5 Employee</button>
-                        <button type="button" onclick="fillRoleLogin('canteen')" style="border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">L6 Canteen</button>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('developer')" style="border:1px solid #7c3aed;background:#f5f3ff;color:#5b21b6;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L0 Developer (Top)</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('admin')" style="border:1px solid #0f766e;background:#f0fdfa;color:#0f766e;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L1 Owner</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('manager')" style="border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L2 Senior Manager</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('incharge')" style="border:1px solid #0284c7;background:#f0f9ff;color:#0369a1;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L3 In-Charge</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('supervisor')" style="border:1px solid #d97706;background:#fffbeb;color:#b45309;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L4 Supervisor (123456)</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('employee')" style="border:1px solid #16a34a;background:#f0fdf4;color:#15803d;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L5 Employee</button>
+                        <button type="button" class="role-chip-btn" onclick="fillRoleLogin('canteen')" style="border:1px solid #dc2626;background:#fef2f2;color:#b91c1c;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">L6 Canteen</button>
                     </div>
                 </div>
 
@@ -749,7 +754,7 @@
 
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="assets/vendor/cloud-sync.js?v=2026122301"></script>
+    <script src="assets/vendor/cloud-sync.js?v=2026122501"></script>
     <script>
         // 7-Tier Hierarchy Accounts (Developer on top + 6 Client Roles)
         const AUTHORIZED_HASH = '4741a3cecb32cdc3de7b3b543873c608a0a95c6ed1318a6638d7deb9875c4737';
@@ -952,11 +957,15 @@
                     });
                 }
 
-                // Cloud Auth: acquire real HMAC sync_token + support remote-created accounts across devices
+                // Cloud Auth: acquire real HMAC sync_token (fast 2.5s cap if local matched so sleeping server never blocks login)
                 let cloudSyncToken = '';
                 if (window.AlgoriseCloudSync && AlgoriseCloudSync.authenticate) {
                     try {
-                        const cloudAuth = await AlgoriseCloudSync.authenticate(rawId, rawPassword);
+                        const timeoutMs = matched ? 2500 : 8000;
+                        const cloudAuth = await Promise.race([
+                            AlgoriseCloudSync.authenticate(rawId, rawPassword, timeoutMs),
+                            new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))
+                        ]);
                         if (cloudAuth && cloudAuth.authenticated) {
                             cloudSyncToken = cloudAuth.sync_token || '';
                             if (!matched && cloudAuth.user) {
@@ -964,7 +973,7 @@
                             }
                         }
                     } catch (authErr) {
-                        if (authErr && authErr.status === 401) {
+                        if (!matched && authErr && authErr.status === 401) {
                             matched = null;
                         }
                     }
@@ -973,6 +982,7 @@
                 if (matched) {
                     const sessionData = {
                         authenticated: true,
+                        sessionVer: '20261224_sync',
                         syncToken: cloudSyncToken,
                         user: {
                             name: matched.name,
@@ -995,7 +1005,12 @@
                     localStorage.setItem('algorise_session', JSON.stringify(sessionData));
                     sessionStorage.setItem('algorise_session', JSON.stringify(sessionData));
                     if (cloudSyncToken && window.AlgoriseCloudSync && AlgoriseCloudSync.pullNow) {
-                        try { await AlgoriseCloudSync.pullNow(true); } catch (syncErr) {}
+                        try {
+                            await Promise.race([
+                                AlgoriseCloudSync.pullNow(true),
+                                new Promise((resolve) => setTimeout(resolve, 2500))
+                            ]);
+                        } catch (syncErr) {}
                     }
 
                     btnText.innerHTML = '<i class="fa-solid fa-check me-2"></i> Access Granted!';

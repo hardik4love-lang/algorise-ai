@@ -85,8 +85,28 @@ const AlgorisePages = (function() {
       list.map(s => `<option value="${esc(s)}" ${selectedVal === s ? 'selected' : ''}>${esc(s)}</option>`).join('');
   }
 
+  function rerenderPreservingFocus(renderFn) {
+    const active = document.activeElement;
+    const id = active && active.id ? active.id : '';
+    const start = (active && typeof active.selectionStart === 'number') ? active.selectionStart : null;
+    const end = (active && typeof active.selectionEnd === 'number') ? active.selectionEnd : null;
+    renderFn();
+    if (id) {
+      const next = document.getElementById(id);
+      if (next) {
+        try {
+          next.focus();
+          if (start !== null && typeof next.setSelectionRange === 'function') {
+            next.setSelectionRange(start, end === null ? start : end);
+          }
+        } catch (e) {}
+      }
+    }
+  }
+
   function deptOptionsHtml(includeAll) {
-    const depts = ['RO PLANT', 'MAINTENANCE', 'SPOTTING', 'FOLDING', 'GREY LOADING', 'DYEING DEPT (RBC)', 'LABOUR', 'DRUM', 'JET', 'WASHING', 'BOILER & UTILITY', 'ADMINISTRATION'];
+    const depts = (window.AlgoriseAttendance && AlgoriseAttendance.getWorkOptions && AlgoriseAttendance.getWorkOptions().departments)
+      || ['RO PLANT', 'MAINTENANCE', 'SPOTTING', 'FOLDING', 'GREY LOADING', 'DYEING DEPT (RBC)', 'LABOUR', 'DRUM', 'JET', 'WASHING', 'BOILER & UTILITY', 'ADMINISTRATION'];
     return (includeAll ? '<option value="ALL">All Departments (10+ Units)</option>' : '') +
       depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
   }
@@ -121,17 +141,59 @@ const AlgorisePages = (function() {
     return `${customOpt}<optgroup label="Machines">${mOpts}</optgroup><optgroup label="Clerical Work">${cOpts}</optgroup>`;
   }
 
+  function debounce(fn, waitMs) {
+    let t = null;
+    return function(...args) {
+      clearTimeout(t);
+      t = setTimeout(() => fn.apply(this, args), waitMs || 120);
+    };
+  }
+
+  function getMachinesForDept(dept, workTypeVal, includeAll) {
+    const allM = (window.AlgoriseAttendance && AlgoriseAttendance.getMachines)
+      ? AlgoriseAttendance.getMachines().filter(m => m.status !== 'Inactive')
+      : [];
+    const targetWt = workTypeVal || 'Machine';
+    const byWt = allM.filter(m => (m.workType || 'Machine') === targetWt);
+    const baseList = byWt.length ? byWt : allM;
+    if (includeAll || !dept || dept === 'ALL') {
+      return baseList.map(m => m.name);
+    }
+    const normD = (window.AlgoriseAttendance && AlgoriseAttendance.normalizeDeptName)
+      ? AlgoriseAttendance.normalizeDeptName(dept)
+      : String(dept || '').trim().toUpperCase();
+    const matched = baseList.filter(m => String(m.dept || '').trim().toUpperCase() === normD).map(m => m.name);
+    if (matched.length) {
+      const rest = baseList.filter(m => String(m.dept || '').trim().toUpperCase() !== normD).map(m => m.name);
+      return { matched, rest };
+    }
+    return baseList.map(m => m.name);
+  }
+
+  function renderCascadedWorkOptions(dept, workTypeVal, selectedVal, includeAll) {
+    const res = getMachinesForDept(dept, workTypeVal, includeAll);
+    if (Array.isArray(res)) {
+      const list = selectedVal && !res.includes(selectedVal) ? [selectedVal].concat(res) : res;
+      return list.map(m => `<option value="${esc(m)}" ${m === selectedVal ? 'selected' : ''}>${esc(m)}</option>`).join('');
+    }
+    const customOpt = selectedVal && !res.matched.includes(selectedVal) && !res.rest.includes(selectedVal)
+      ? `<option value="${esc(selectedVal)}" selected>${esc(selectedVal)}</option>` : '';
+    const mHtml = res.matched.map(m => `<option value="${esc(m)}" ${m === selectedVal ? 'selected' : ''}>${esc(m)}</option>`).join('');
+    const rHtml = res.rest.map(m => `<option value="${esc(m)}" ${m === selectedVal ? 'selected' : ''}>${esc(m)}</option>`).join('');
+    return `${customOpt}<optgroup label="Dept Matched (${esc(dept)})">${mHtml}</optgroup>${rHtml ? `<optgroup label="Other Machines">${rHtml}</optgroup>` : ''}`;
+  }
+
   function compressImageToDataUrl(file, cb) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 360;
+        const maxW = 180;
         const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
         const c = document.createElement('canvas');
-        c.width = Math.round((img.width || 320) * scale);
-        c.height = Math.round((img.height || 320) * scale);
+        c.width = Math.round((img.width || 180) * scale);
+        c.height = Math.round((img.height || 180) * scale);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         cb(c.toDataURL('image/jpeg', 0.72));
       };
@@ -625,12 +687,15 @@ const AlgorisePages = (function() {
     let selectedDate = new Date().toISOString().slice(0, 10);
     let deptFilter = 'ALL';
     let searchQ = '';
-    const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
-      machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
-      clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
-    };
+    function getLiveWorkOpts() {
+      return AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
+        machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
+        clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
+      };
+    }
 
     function workSelectHtml(selectedVal) {
+      const workOpts = getLiveWorkOpts();
       const mOpts = workOpts.machines.map(m => `<option value="${esc(m)}" data-wt="Machine" ${selectedVal === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
       const cOpts = workOpts.clerical.map(c => `<option value="${esc(c)}" data-wt="Clerical Work" ${selectedVal === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
       const allKnown = workOpts.machines.concat(workOpts.clerical);
@@ -640,15 +705,80 @@ const AlgorisePages = (function() {
       return `${customOpt}<optgroup label="Machines">${mOpts}</optgroup><optgroup label="Clerical Work">${cOpts}</optgroup>`;
     }
 
+    function musterRowsHtml(filtered, rosterMap) {
+      return filtered.map(r => {
+        const assignedWork = r.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(r).machineOrWork : 'Folding Line 1');
+        const dHrs = Number(r.dutyHours !== undefined ? r.dutyHours : (r.workedHours || 0));
+        const rEmp = rosterMap[r.code] || r;
+        return `
+        <tr class="alg-lazy-row" data-code="${esc(r.code)}">
+          <td><span class="algorise-emp-code-pill" data-emp-code="${esc(r.code)}">${esc(r.code)}</span></td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <a href="javascript:void(0)" data-emp-code="${esc(r.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 40)}</a>
+              <div>
+                <div class="fw-semibold">${esc(r.employee)}</div>
+                <div class="text-muted small">${esc(r.designation)}</div>
+              </div>
+            </div>
+          </td>
+          <td><div class="small fw-semibold">${esc(r.dept)}</div></td>
+          <td>
+            <select class="form-select form-select-sm att-work" style="min-width:195px;">
+              ${workSelectHtml(assignedWork)}
+            </select>
+          </td>
+          <td>
+            <div class="input-group input-group-sm" style="width:105px;">
+              <input type="number" step="0.5" min="0" max="24" class="form-control form-control-sm att-duty-hours" value="${dHrs}">
+              <span class="input-group-text">h</span>
+            </div>
+          </td>
+          <td><input type="time" class="form-control form-control-sm att-in" style="width:105px;" value="${r.inTime && r.inTime !== '-' ? esc(r.inTime) : ''}"></td>
+          <td><input type="time" class="form-control form-control-sm att-out" style="width:105px;" value="${r.outTime && r.outTime !== '-' ? esc(r.outTime) : ''}"></td>
+          <td class="small fw-semibold tabular-nums">${dHrs.toFixed(1)}h <span class="text-success">(+${Number(r.otHours || 0).toFixed(1)}h OT)</span></td>
+          <td>
+            <select class="form-select form-select-sm att-status" style="width:115px;">
+              ${['Present', 'Half Day', 'Absent', 'Week Off', 'On Leave'].map(st => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+          </td>
+          <td class="small text-muted">${esc(r.source)}</td>
+          <td><button type="button" class="btn btn-xs btn-sm btn-primary att-save-btn">Save</button></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="11" class="text-center text-muted py-4">No matching employees found.</td></tr>';
+    }
+
+    function bindRowSaves(rowsRef) {
+      root.querySelectorAll('.att-save-btn').forEach(btn => {
+        btn.onclick = () => {
+          const tr = btn.closest('tr');
+          const code = tr.dataset.code;
+          const workSel = tr.querySelector('.att-work');
+          const selOpt = workSel.options[workSel.selectedIndex];
+          const workType = (selOpt && selOpt.dataset.wt) || (workSel.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+          const machineOrWork = workSel.value;
+          const dutyHours = Number(tr.querySelector('.att-duty-hours').value || 0);
+          const inTime = tr.querySelector('.att-in').value || '-';
+          const outTime = tr.querySelector('.att-out').value || '-';
+          const status = tr.querySelector('.att-status').value;
+          AlgoriseAttendance.markMuster(code, { workType, machineOrWork, dutyHours, inTime, outTime, status, source: 'Manual Muster Edit' }, selectedDate);
+          toast(`Saved ${code}: ${machineOrWork} (${dutyHours}h duty, ${status})`, 'success');
+          render();
+        };
+      });
+    }
+
     function render() {
       if (typeof window !== 'undefined') window._algPageRerender = render;
+      const workOpts = getLiveWorkOpts();
       const rosterMap = {};
       (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMap[e.code] = e; });
       const rows = AlgoriseAttendance.getDailyMuster(selectedDate);
-      const filtered = rows.filter(r =>
+      const getFiltered = () => rows.filter(r =>
         (deptFilter === 'ALL' || r.dept === deptFilter) &&
         (!searchQ || r.employee.toLowerCase().includes(searchQ) || r.code.toLowerCase().includes(searchQ) || r.dept.toLowerCase().includes(searchQ) || (r.machineOrWork || '').toLowerCase().includes(searchQ))
       );
+      const filtered = getFiltered();
       const presentCnt = rows.filter(r => r.status === 'Present').length;
       const absentCnt = rows.filter(r => r.status === 'Absent').length;
       const halfCnt = rows.filter(r => r.status === 'Half Day').length;
@@ -658,7 +788,7 @@ const AlgorisePages = (function() {
       root.innerHTML = `
         ${breadcrumbHtml('Daily Attendance & Manual Punching (Machine / Clerical Work & Duty Hours)')}
         ${kpiRowHtml([
-          { label: 'Present Operators', value: `${presentCnt} / ${rows.length} (Unit: 481 / 493)`, color: '#15803d', sub: 'Synced with Gate & Work Desk' },
+          { label: 'Present Operators', value: `${presentCnt} / ${rows.length}`, color: '#15803d', sub: 'Synced with Gate & Work Desk' },
           { label: 'Half Day / Short Duty', value: halfCnt, color: '#d97706', sub: 'Below 8.0h Duty Hours' },
           { label: 'Absent / Unmarked', value: absentCnt, color: '#dc2626', sub: 'Flagged for Supervisor Review' },
           { label: 'Total Duty / 2x OT', value: `${totalDutyHrs.toFixed(0)}h (${totalOt.toFixed(1)}h OT)`, color: '#0f766e', sub: 'Machine & Clerical Duty Logged' }
@@ -689,56 +819,17 @@ const AlgorisePages = (function() {
           </div>
         </div>
         <div class="card border-0 shadow-sm" style="border-radius:12px;">
-          <div class="table-responsive">
+          <div class="table-responsive alg-sticky-table" tabindex="0" role="region" aria-label="Daily Muster Table">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
                 <tr>
-                  <th>Employee Code</th><th>Photo &amp; Employee Name</th><th>Department</th><th>Machine Working On / Clerical Work</th>
-                  <th>Hours of Duty</th><th>Check-In</th><th>Check-Out</th><th>Duty / OT</th>
-                  <th>Status</th><th>Source</th><th>Action</th>
+                  <th scope="col">Employee Code</th><th scope="col">Photo &amp; Employee Name</th><th scope="col">Department</th><th scope="col">Machine Working On / Clerical Work</th>
+                  <th scope="col">Hours of Duty</th><th scope="col">Check-In</th><th scope="col">Check-Out</th><th scope="col">Duty / OT</th>
+                  <th scope="col">Status</th><th scope="col">Source</th><th scope="col">Action</th>
                 </tr>
               </thead>
-              <tbody>
-                ${filtered.map(r => {
-                  const assignedWork = r.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(r).machineOrWork : 'Folding Line 1');
-                  const dHrs = Number(r.dutyHours !== undefined ? r.dutyHours : (r.workedHours || 0));
-                  const rEmp = rosterMap[r.code] || r;
-                  return `
-                  <tr data-code="${esc(r.code)}">
-                    <td><span class="algorise-emp-code-pill" data-emp-code="${esc(r.code)}">${esc(r.code)}</span></td>
-                    <td>
-                      <div class="d-flex align-items-center gap-2">
-                        <a href="javascript:void(0)" data-emp-code="${esc(r.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 40)}</a>
-                        <div>
-                          <div class="fw-semibold">${esc(r.employee)}</div>
-                          <div class="text-muted small">${esc(r.designation)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td><div class="small fw-semibold">${esc(r.dept)}</div></td>
-                    <td>
-                      <select class="form-select form-select-sm att-work" style="min-width:195px;">
-                        ${workSelectHtml(assignedWork)}
-                      </select>
-                    </td>
-                    <td>
-                      <div class="input-group input-group-sm" style="width:105px;">
-                        <input type="number" step="0.5" min="0" max="24" class="form-control form-control-sm att-duty-hours" value="${dHrs}">
-                        <span class="input-group-text">h</span>
-                      </div>
-                    </td>
-                    <td><input type="time" class="form-control form-control-sm att-in" style="width:105px;" value="${r.inTime && r.inTime !== '-' ? esc(r.inTime) : ''}"></td>
-                    <td><input type="time" class="form-control form-control-sm att-out" style="width:105px;" value="${r.outTime && r.outTime !== '-' ? esc(r.outTime) : ''}"></td>
-                    <td class="small fw-semibold">${dHrs.toFixed(1)}h <span class="text-success">(+${Number(r.otHours || 0).toFixed(1)}h OT)</span></td>
-                    <td>
-                      <select class="form-select form-select-sm att-status" style="width:115px;">
-                        ${['Present', 'Half Day', 'Absent', 'Week Off', 'On Leave'].map(st => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-                      </select>
-                    </td>
-                    <td class="small text-muted">${esc(r.source)}</td>
-                    <td><button type="button" class="btn btn-xs btn-sm btn-primary att-save-btn">Save</button></td>
-                  </tr>`;
-                }).join('')}
+              <tbody id="attMusterTbody">
+                ${musterRowsHtml(filtered, rosterMap)}
               </tbody>
             </table>
           </div>
@@ -776,7 +867,10 @@ const AlgorisePages = (function() {
                   <select id="attManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label small fw-semibold">Machine / Clerical Work (Changeable)</label>
+                  <div class="d-flex justify-content-between align-items-center">
+                    <label class="form-label small fw-semibold mb-1">Machine / Clerical Work</label>
+                    <label class="small text-muted mb-1" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="attManAllMachinesChk" class="form-check-input me-1">All</label>
+                  </div>
                   <select id="attManWorkItemSel" class="form-select form-select-sm">
                     ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                   </select>
@@ -905,7 +999,14 @@ const AlgorisePages = (function() {
       root.querySelector('#attDeptSel').value = deptFilter;
       root.querySelector('#attDateIn').onchange = e => { selectedDate = e.target.value; render(); };
       root.querySelector('#attDeptSel').onchange = e => { deptFilter = e.target.value; render(); };
-      root.querySelector('#attSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#attSearchIn').oninput = debounce(e => {
+        searchQ = e.target.value.trim().toLowerCase();
+        const tb = root.querySelector('#attMusterTbody');
+        if (tb) {
+          tb.innerHTML = musterRowsHtml(getFiltered(), rosterMap);
+          bindRowSaves();
+        }
+      }, 120);
       const attAddState = {};
       root.querySelector('#btnOpenAttAddEmp').onclick = () => {
         Object.keys(attAddState).forEach(k => delete attAddState[k]);
@@ -999,12 +1100,21 @@ const AlgorisePages = (function() {
 
       const wtSel = root.querySelector('#attManWorkTypeSel');
       const wiSel = root.querySelector('#attManWorkItemSel');
-      if (wtSel && wiSel) {
-        wtSel.onchange = () => {
-          const list = wtSel.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
-          wiSel.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
-        };
+      const deptManSel = root.querySelector('#attManDeptSel');
+      const allMachChk = root.querySelector('#attManAllMachinesChk');
+      function refreshAttManMachines() {
+        if (!wiSel) return;
+        const curVal = wiSel.value;
+        wiSel.innerHTML = renderCascadedWorkOptions(
+          deptManSel ? deptManSel.value : 'ALL',
+          wtSel ? wtSel.value : 'Machine',
+          curVal,
+          allMachChk ? allMachChk.checked : false
+        );
       }
+      if (wtSel) wtSel.onchange = refreshAttManMachines;
+      if (deptManSel) deptManSel.onchange = refreshAttManMachines;
+      if (allMachChk) allMachChk.onchange = refreshAttManMachines;
       root.querySelectorAll('.att-hrs-preset').forEach(b => {
         b.onclick = () => { root.querySelector('#attManDutyHoursIn').value = b.dataset.hrs; };
       });
@@ -1041,23 +1151,7 @@ const AlgorisePages = (function() {
         const lines = filtered.map(r => `${selectedDate},${r.code},"${r.employee}","${r.dept}","${r.workType || 'Machine'}","${r.machineOrWork || ''}",${r.dutyHours ?? r.workedHours ?? 0},${r.inTime},${r.outTime},${r.otHours},${r.status},"${r.source}"`);
         downloadFile(`Daily_Muster_${selectedDate}.csv`, [hdr, ...lines].join('\n'));
       };
-      root.querySelectorAll('.att-save-btn').forEach(btn => {
-        btn.onclick = () => {
-          const tr = btn.closest('tr');
-          const code = tr.dataset.code;
-          const workSel = tr.querySelector('.att-work');
-          const selOpt = workSel.options[workSel.selectedIndex];
-          const workType = (selOpt && selOpt.dataset.wt) || (workSel.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
-          const machineOrWork = workSel.value;
-          const dutyHours = Number(tr.querySelector('.att-duty-hours').value || 0);
-          const inTime = tr.querySelector('.att-in').value || '-';
-          const outTime = tr.querySelector('.att-out').value || '-';
-          const status = tr.querySelector('.att-status').value;
-          AlgoriseAttendance.markMuster(code, { workType, machineOrWork, dutyHours, inTime, outTime, status, source: 'Manual Muster Edit' }, selectedDate);
-          toast(`Saved ${code}: ${machineOrWork} (${dutyHours}h duty, ${status})`, 'success');
-          render();
-        };
-      });
+      bindRowSaves();
     }
     render();
   }
@@ -1068,22 +1162,72 @@ const AlgorisePages = (function() {
     let shiftFilter = 'ALL';
     let dateFilter = new Date().toISOString().slice(0, 10);
     let searchQ = '';
-    const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
-      machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
-      clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
-    };
+    function getLiveWorkOpts() {
+      return AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : {
+        machines: ['Jet Dyeing #1', 'Jet Dyeing #2', 'RBC Dyeing Line A', 'Folding Line 1', 'RO Plant & Utility', 'Boiler Utility'],
+        clerical: ['Clerical Work — Office / Accounts', 'Clerical Work — Store / Dispatch', 'Clerical Work — HR / Timekeeper']
+      };
+    }
+
+    function logTableRowsHtml(filtered, rosterMapLogs) {
+      return filtered.map(p => {
+        const wt = p.workType || 'Machine';
+        const mName = p.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(p).machineOrWork : '-');
+        const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 12);
+        const rEmp = rosterMapLogs[p.code] || p;
+        return `
+        <tr class="alg-lazy-row">
+          <td class="small fw-bold text-primary">${esc(p.id)}</td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <a href="javascript:void(0)" data-emp-code="${esc(p.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 38)}</a>
+              <div>
+                <div class="fw-semibold">${esc(p.employee)}</div>
+                <span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span>
+              </div>
+            </div>
+          </td>
+          <td class="small">
+            <div class="fw-bold">${esc(p.date || '')}</div>
+            <div class="text-muted" style="font-size:11px;">${esc(p.shift || 'SHIFT-1')} &bull; ${esc(p.time)}</div>
+          </td>
+          <td class="small">
+            <div class="fw-semibold">${esc(p.dept)}</div>
+            <div class="text-muted" style="font-size:11px;">${esc(p.designation || 'Operator')}</div>
+          </td>
+          <td class="small">
+            <span class="badge ${wt === 'Clerical Work' ? 'bg-info text-dark' : 'bg-dark'} me-1">${esc(wt)}</span>
+            <span class="fw-semibold">${esc(mName)}</span>
+          </td>
+          <td class="small fw-bold text-primary tabular-nums">${dHrs.toFixed(1)} hrs</td>
+          <td class="small">
+            <span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span>
+            <div class="text-muted" style="font-size:11px;">${esc(p.method)}</div>
+          </td>
+          <td>
+            <div class="d-flex gap-1">
+              <button type="button" class="btn btn-xs btn-outline-info" data-emp-code="${esc(p.code)}">History</button>
+              <button type="button" class="btn btn-xs btn-outline-primary alg-edit-punch-btn" data-punch-id="${esc(p.id)}">Edit</button>
+              <button type="button" class="btn btn-xs btn-outline-danger alg-del-punch-btn" data-punch-id="${esc(p.id)}">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">No punches match this filter.</td></tr>';
+    }
 
     function render() {
       if (typeof window !== 'undefined') window._algPageRerender = render;
+      const workOpts = getLiveWorkOpts();
       const rosterMapLogs = {};
       (AlgoriseAttendance.getRoster ? AlgoriseAttendance.getRoster() : []).forEach(e => { rosterMapLogs[e.code] = e; });
       const punches = AlgoriseAttendance.getPunches();
-      const filtered = punches.filter(p =>
+      const getFiltered = () => punches.filter(p =>
         (!dateFilter || (p.date || '') === dateFilter) &&
         (shiftFilter === 'ALL' || (p.shift || '') === shiftFilter) &&
         (methodFilter === 'ALL' || (p.method || '').toLowerCase().includes(methodFilter.toLowerCase())) &&
         (!searchQ || (p.employee || '').toLowerCase().includes(searchQ) || (p.code || '').toLowerCase().includes(searchQ) || (p.machineOrWork || '').toLowerCase().includes(searchQ))
       );
+      const filtered = getFiltered();
 
       root.innerHTML = `
         ${breadcrumbHtml('Final Manual Punching & Attendance Logs (Date, Shift, Edit, Delete & History)')}
@@ -1119,7 +1263,10 @@ const AlgorisePages = (function() {
                     <select id="inlineManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">Machine Name / Clerical</label>
+                    <div class="d-flex justify-content-between align-items-center">
+                      <label class="form-label small fw-semibold mb-1">Machine Name / Clerical</label>
+                      <label class="small text-muted mb-1" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="inlineManAllMachinesChk" class="form-check-input me-1">All</label>
+                    </div>
                     <select id="inlineManWorkItem" class="form-select form-select-sm">
                       ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                     </select>
@@ -1162,7 +1309,9 @@ const AlgorisePages = (function() {
             </div>
           </div>
         </div>
-        ${punchedNameListCardHtml(filtered, rosterMapLogs, dateFilter || 'All Dates', shiftFilter)}
+        <div id="logPunchedCardsContainer">
+          ${punchedNameListCardHtml(filtered, rosterMapLogs, dateFilter || 'All Dates', shiftFilter)}
+        </div>
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body">
             <div class="row g-2 align-items-end">
@@ -1202,55 +1351,13 @@ const AlgorisePages = (function() {
           </div>
         </div>
         <div class="card border-0 shadow-sm" style="border-radius:12px;">
-          <div class="table-responsive">
+          <div class="table-responsive alg-sticky-table" tabindex="0" role="region" aria-label="Attendance Punch Logs">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Punch ID</th><th>Photo &amp; Employee</th><th>Date &amp; Shift</th><th>Department</th><th>Machine / Clerical Work</th><th>Hours</th><th>Type &amp; Method</th><th>Action</th></tr>
+                <tr><th scope="col">Punch ID</th><th scope="col">Photo &amp; Employee</th><th scope="col">Date &amp; Shift</th><th scope="col">Department</th><th scope="col">Machine / Clerical Work</th><th scope="col">Hours</th><th scope="col">Type &amp; Method</th><th scope="col">Action</th></tr>
               </thead>
-              <tbody>
-                ${filtered.map(p => {
-                  const wt = p.workType || 'Machine';
-                  const mName = p.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(p).machineOrWork : '-');
-                  const dHrs = Number(p.dutyHours !== undefined ? p.dutyHours : 12);
-                  const rEmp = rosterMapLogs[p.code] || p;
-                  return `
-                  <tr>
-                    <td class="small fw-bold text-primary">${esc(p.id)}</td>
-                    <td>
-                      <div class="d-flex align-items-center gap-2">
-                        <a href="javascript:void(0)" data-emp-code="${esc(p.code)}" class="text-decoration-none">${empPhotoAvatarHtml(rEmp, 38)}</a>
-                        <div>
-                          <div class="fw-semibold">${esc(p.employee)}</div>
-                          <span class="algorise-emp-code-pill mt-1" data-emp-code="${esc(p.code)}">${esc(p.code)}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td class="small">
-                      <div class="fw-bold">${esc(p.date || '')}</div>
-                      <div class="text-muted" style="font-size:11px;">${esc(p.shift || 'Day Shift A')} &bull; ${esc(p.time)}</div>
-                    </td>
-                    <td class="small">
-                      <div class="fw-semibold">${esc(p.dept)}</div>
-                      <div class="text-muted" style="font-size:11px;">${esc(p.designation || 'Operator')}</div>
-                    </td>
-                    <td class="small">
-                      <span class="badge ${wt === 'Clerical Work' ? 'bg-info text-dark' : 'bg-dark'} me-1">${esc(wt)}</span>
-                      <span class="fw-semibold">${esc(mName)}</span>
-                    </td>
-                    <td class="small fw-bold text-primary">${dHrs.toFixed(1)} hrs</td>
-                    <td class="small">
-                      <span class="badge ${p.type === 'CHECK_OUT' ? 'bg-secondary' : 'bg-success'}">${esc(p.type)}</span>
-                      <div class="text-muted" style="font-size:11px;">${esc(p.method)}</div>
-                    </td>
-                    <td>
-                      <div class="d-flex gap-1">
-                        <button type="button" class="btn btn-xs btn-outline-info" data-emp-code="${esc(p.code)}">History</button>
-                        <button type="button" class="btn btn-xs btn-outline-primary alg-edit-punch-btn" data-punch-id="${esc(p.id)}">Edit</button>
-                        <button type="button" class="btn btn-xs btn-outline-danger alg-del-punch-btn" data-punch-id="${esc(p.id)}">Delete</button>
-                      </div>
-                    </td>
-                  </tr>`;
-                }).join('')}
+              <tbody id="logTableBody">
+                ${logTableRowsHtml(filtered, rosterMapLogs)}
               </tbody>
             </table>
           </div>
@@ -1303,7 +1410,15 @@ const AlgorisePages = (function() {
       root.querySelector('#btnLogAllDates').onclick = () => { dateFilter = ''; render(); };
       root.querySelector('#logShiftSel').onchange = e => { shiftFilter = e.target.value; render(); };
       root.querySelector('#logMethodSel').onchange = e => { methodFilter = e.target.value; render(); };
-      root.querySelector('#logSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#logSearchIn').oninput = debounce(e => {
+        searchQ = e.target.value.trim().toLowerCase();
+        const nextList = getFiltered();
+        const tb = root.querySelector('#logTableBody');
+        const cards = root.querySelector('#logPunchedCardsContainer');
+        if (tb) tb.innerHTML = logTableRowsHtml(nextList, rosterMapLogs);
+        if (cards) cards.innerHTML = punchedNameListCardHtml(nextList, rosterMapLogs, dateFilter || 'All Dates', shiftFilter);
+        bindPunchListActions(root, render);
+      }, 120);
       root.querySelector('#btnAddManualLog').onclick = () => {
         syncEmployeePickerSelection(root.querySelector('#manEmpSel'));
         openModal('manualLogModal');
@@ -1311,12 +1426,20 @@ const AlgorisePages = (function() {
 
       const inWt = root.querySelector('#inlineManWorkType');
       const inWi = root.querySelector('#inlineManWorkItem');
-      if (inWt && inWi) {
-        inWt.onchange = () => {
-          const list = inWt.value === 'Clerical Work' ? workOpts.clerical : workOpts.machines;
-          inWi.innerHTML = list.map(item => `<option value="${esc(item)}">${esc(item)}</option>`).join('');
-        };
+      const inDept = root.querySelector('#inlineManDeptSel');
+      const inAllMach = root.querySelector('#inlineManAllMachinesChk');
+      function refreshInlineMachines() {
+        if (!inWi) return;
+        inWi.innerHTML = renderCascadedWorkOptions(
+          inDept ? inDept.value : 'ALL',
+          inWt ? inWt.value : 'Machine',
+          inWi.value,
+          inAllMach ? inAllMach.checked : false
+        );
       }
+      if (inWt) inWt.onchange = refreshInlineMachines;
+      if (inDept) inDept.onchange = refreshInlineMachines;
+      if (inAllMach) inAllMach.onchange = refreshInlineMachines;
       syncEmployeePickerSelection(root.querySelector('#inlineManEmpSel'));
       root.querySelectorAll('.inline-hrs-preset').forEach(b => {
         b.onclick = () => { root.querySelector('#inlineManDutyHours').value = b.dataset.hrs; };
@@ -2798,20 +2921,57 @@ const AlgorisePages = (function() {
     let searchQ = '';
     let uploadState = {};
 
+    function empRowsHtml(filtered) {
+      return filtered.map(e => {
+        const sBasis = e.salaryBasis || 'Per Day';
+        const sRate = Number(e.salaryRate || e.basic || 520);
+        const wName = e.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(e).machineOrWork : 'Folding Line 1');
+        return `
+        <tr class="alg-lazy-row">
+          <td>
+            <span class="algorise-emp-code-pill font-monospace" data-emp-code="${esc(e.code)}">${esc(e.code)}</span>
+          </td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <a href="javascript:void(0)" data-emp-code="${esc(e.code)}" class="text-decoration-none">${empPhotoAvatarHtml(e, 42)}</a>
+              <div>
+                <div class="fw-semibold">${esc(e.employee)}</div>
+                <div class="text-muted small">UAN: ${esc(e.uan || ('10123456' + String(e.code).slice(-4)))} ${e.faceEnrolled ? '<span class="badge bg-info text-dark ms-1" style="font-size:9px;">Face AI</span>' : ''}</div>
+              </div>
+            </div>
+          </td>
+          <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(wName)} &bull; ${esc(e.designation)}</div></td>
+          <td><div class="fw-bold text-success tabular-nums">${fmtInr(sRate)} <span class="badge bg-success bg-opacity-10 text-success">${esc(sBasis)}</span></div><div class="text-muted" style="font-size:11px;">Monthly Eq: ${fmtInr(e.basic)}</div></td>
+          <td class="font-monospace small">${e.aadhaarMasked ? `<span class="text-success fw-bold">${esc(e.aadhaarMasked)}</span>` : '<span class="text-warning fw-semibold">Not Linked</span>'}</td>
+          <td>
+            ${e.aadhaarVerified
+              ? `<button type="button" class="btn btn-xs btn-sm btn-outline-success view-aadhaar-btn" data-code="${esc(e.code)}">${e.aadhaarFileName ? 'View Card (' + esc(e.aadhaarFileName) + ')' : 'Aadhaar ID Linked'}</button>`
+              : `<span class="badge bg-warning text-dark">Upload Pending</span>`}
+          </td>
+          <td>
+            <button type="button" class="btn btn-xs btn-sm ${e.aadhaarVerified ? 'btn-outline-primary' : 'btn-primary'} upload-aadhaar-btn" data-code="${esc(e.code)}">
+              ${e.aadhaarVerified ? 'Update Aadhaar / Photo' : 'Upload Aadhaar & Assign ID'}
+            </button>
+          </td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">No employees match filter.</td></tr>';
+    }
+
     function render() {
       if (typeof window !== 'undefined') window._algPageRerender = render;
       const roster = AlgoriseAttendance.getRoster();
-      const filtered = roster.filter(e =>
+      const getFiltered = () => roster.filter(e =>
         (deptFilter === 'ALL' || e.dept === deptFilter) &&
-        (!searchQ || e.employee.toLowerCase().includes(searchQ) || e.code.toLowerCase().includes(searchQ) || e.dept.toLowerCase().includes(searchQ))
+        (!searchQ || e.employee.toLowerCase().includes(searchQ) || e.code.toLowerCase().includes(searchQ) || e.dept.toLowerCase().includes(searchQ) || (e.machineOrWork || '').toLowerCase().includes(searchQ))
       );
+      const filtered = getFiltered();
       const verifiedCnt = roster.filter(e => e.aadhaarVerified).length;
       const pendingCnt = roster.length - verifiedCnt;
 
       root.innerHTML = `
         ${breadcrumbHtml('Employee Directory & Mandatory Aadhaar KYC Registry')}
         ${kpiRowHtml([
-          { label: 'Active Staff Roster', value: `${roster.length} (Unit: 493)`, color: '#0f172a', sub: 'Synced Attendance + Payroll' },
+          { label: 'Active Staff Roster', value: roster.length, color: '#0f172a', sub: 'Synced Attendance + Payroll' },
           { label: 'Aadhaar KYC Verified', value: verifiedCnt, color: '#15803d', sub: 'Full 12-Digit Aadhaar ID' },
           { label: 'Pending Aadhaar Upload', value: pendingCnt, color: pendingCnt > 0 ? '#d97706' : '#15803d', sub: 'Upload Required per Policy' },
           { label: 'Employee ID Policy', value: 'Full 12-Digit Aadhaar', color: '#2563eb', sub: 'Zero Collision (5,000+ Staff)' }
@@ -2819,56 +2979,40 @@ const AlgorisePages = (function() {
         <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
           <div class="card-body row g-2 align-items-end">
             <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Department</label><select id="empDirDept" class="form-select form-select-sm">${deptOptionsHtml(true)}</select></div>
-            <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Search Name or Full Aadhaar Emp ID</label><input id="empDirSearch" class="form-control form-control-sm" placeholder="Search operator or 12-digit ID..." value="${esc(searchQ)}"></div>
-            <div class="col-md-5 d-flex justify-content-md-end gap-2 flex-wrap">
-              <button type="button" id="btnNewEmpModal" class="btn btn-sm btn-primary">+ Upload Aadhaar &amp; Add Employee</button>
-              <a href="employee-create.html" class="btn btn-sm btn-outline-success">Full Onboarding Form</a>
+            <div class="col-md-3"><label class="form-label small fw-semibold mb-1">Search Name or Full Aadhaar Emp ID</label><input id="empDirSearch" class="form-control form-control-sm" placeholder="Search operator or 12-digit ID..." value="${esc(searchQ)}"></div>
+            <div class="col-md-6 d-flex justify-content-md-end gap-2 flex-wrap">
+              <button type="button" id="btnEmpBulkExport" class="btn btn-sm btn-outline-primary">Export CSV</button>
+              <button type="button" id="btnEmpBulkImport" class="btn btn-sm btn-outline-dark">Bulk Import CSV</button>
+              <button type="button" id="btnNewEmpModal" class="btn btn-sm btn-primary">+ Add Employee</button>
+              <a href="employee-create.html" class="btn btn-sm btn-outline-success">Full Form</a>
             </div>
           </div>
         </div>
         <div class="card border-0 shadow-sm" style="border-radius:12px;">
-          <div class="table-responsive">
+          <div class="table-responsive alg-sticky-table" tabindex="0" role="region" aria-label="Employees Directory">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
-                <tr><th>Emp ID (Full Aadhaar)</th><th>Photo &amp; Employee Name</th><th>Dept &bull; Machine &bull; Designation</th><th>Salary Per (Master)</th><th>Masked Aadhaar</th><th>Aadhaar Document</th><th>Action</th></tr>
+                <tr><th scope="col">Emp ID (Full Aadhaar)</th><th scope="col">Photo &amp; Employee Name</th><th scope="col">Dept &bull; Machine &bull; Designation</th><th scope="col">Salary Per (Master)</th><th scope="col">Masked Aadhaar</th><th scope="col">Aadhaar Document</th><th scope="col">Action</th></tr>
               </thead>
-              <tbody>
-                ${filtered.map(e => {
-                  const sBasis = e.salaryBasis || 'Per Month';
-                  const sRate = Number(e.salaryRate || e.basic || 13500);
-                  const wName = e.machineOrWork || (AlgoriseAttendance.inferWorkAssignment ? AlgoriseAttendance.inferWorkAssignment(e).machineOrWork : 'Folding Line 1');
-                  return `
-                  <tr>
-                    <td>
-                      <span class="algorise-emp-code-pill font-monospace" data-emp-code="${esc(e.code)}">${esc(e.code)}</span>
-                    </td>
-                    <td>
-                      <div class="d-flex align-items-center gap-2">
-                        <a href="javascript:void(0)" data-emp-code="${esc(e.code)}" class="text-decoration-none">${empPhotoAvatarHtml(e, 42)}</a>
-                        <div>
-                          <div class="fw-semibold">${esc(e.employee)}</div>
-                          <div class="text-muted small">UAN: ${esc(e.uan)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td><div class="small fw-semibold">${esc(e.dept)}</div><div class="text-muted" style="font-size:11px;">${esc(wName)} &bull; ${esc(e.designation)}</div></td>
-                    <td><div class="fw-bold text-success">${fmtInr(sRate)} <span class="badge bg-success bg-opacity-10 text-success">${esc(sBasis)}</span></div><div class="text-muted" style="font-size:11px;">Monthly Eq: ${fmtInr(e.basic)}</div></td>
-                    <td class="font-monospace small">${e.aadhaarMasked ? `<span class="text-success fw-bold">${esc(e.aadhaarMasked)}</span>` : '<span class="text-warning fw-semibold">Not Linked</span>'}</td>
-                    <td>
-                      ${e.aadhaarVerified
-                        ? `<button type="button" class="btn btn-xs btn-sm btn-outline-success view-aadhaar-btn" data-code="${esc(e.code)}">View Card (${esc(e.aadhaarFileName)})</button>`
-                        : `<span class="badge bg-warning text-dark">Upload Pending</span>`}
-                    </td>
-                    <td>
-                      <button type="button" class="btn btn-xs btn-sm ${e.aadhaarVerified ? 'btn-outline-primary' : 'btn-primary'} upload-aadhaar-btn" data-code="${esc(e.code)}">
-                        ${e.aadhaarVerified ? 'Update Aadhaar / Photo' : 'Upload Aadhaar & Assign ID'}
-                      </button>
-                    </td>
-                  </tr>`;
-                }).join('')}
+              <tbody id="empDirTbody">
+                ${empRowsHtml(filtered)}
               </tbody>
             </table>
           </div>
+        </div>
+        <div class="modal fade" id="empBulkImportModal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title fw-bold">1-Click Bulk Import Employees (CSV / Excel Paste)</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('empBulkImportModal')"></button></div>
+            <div class="modal-body">
+              <p class="small text-muted mb-2">Upload a <code>.csv</code> file or paste rows with headers: <code>Code,Employee Name,Department,Machine / Clerical,Designation,Salary Basis,Salary Rate</code></p>
+              <input type="file" id="empBulkCsvFile" accept=".csv,.txt" class="form-control form-control-sm mb-2">
+              <textarea id="empBulkCsvText" rows="7" class="form-control form-control-sm font-monospace" placeholder="Code,Employee Name,Department,Machine / Clerical,Designation,Salary Basis,Salary Rate&#10;123456789012,RAMESH PATEL,FOLDING,FOLDING DRESS,HELPER,Per Day,440"></textarea>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('empBulkImportModal')">Cancel</button>
+              <button type="button" id="btnRunEmpBulkImport" class="btn btn-sm btn-primary fw-bold">Import &amp; Sync Roster</button>
+            </div>
+          </div></div>
         </div>
         <div class="modal fade" id="aadhaarOnboardModal" tabindex="-1">
           <div class="modal-dialog modal-lg"><div class="modal-content">
@@ -2949,9 +3093,65 @@ const AlgorisePages = (function() {
           </div></div>
         </div>`;
 
+      function bindEmpRowBtns() {
+        root.querySelectorAll('.upload-aadhaar-btn').forEach(b => {
+          b.onclick = () => openOnboardModal(roster.find(x => x.code === b.dataset.code));
+        });
+        root.querySelectorAll('.view-aadhaar-btn').forEach(b => {
+          b.onclick = () => {
+            const emp = roster.find(x => x.code === b.dataset.code);
+            if (!emp) return;
+            const body = root.querySelector('#aadhaarViewBody');
+            body.innerHTML = `
+              <div class="p-3 rounded border bg-light mb-3 small">
+                <div><strong>Employee ID (Full 12-Digit Aadhaar):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
+                <div class="mt-1"><strong>Name:</strong> ${esc(emp.employee)} &bull; <strong>Department:</strong> ${esc(emp.dept)}</div>
+                ${emp.dob || emp.gender ? `<div class="mt-1"><strong>DOB / Gender:</strong> ${esc(emp.dob || '-')} ${emp.gender ? '(' + esc(emp.gender) + ')' : ''} &bull; <strong>Age:</strong> ${emp.age || 30}</div>` : ''}
+                ${emp.fatherName || emp.address ? `<div class="mt-1"><strong>Guardian &amp; Address:</strong> ${esc(emp.fatherName || '')} ${emp.address ? '— ' + esc(emp.address) : ''}</div>` : ''}
+                <div class="mt-1"><strong>Masked Aadhaar Number:</strong> <span class="font-monospace fw-bold text-success">${esc(emp.aadhaarMasked)}</span></div>
+                <div class="mt-1"><strong>Uploaded Files:</strong> ${esc(emp.aadhaarFileName || 'Canonical KYC')}${emp.aadhaarBackFileName ? ' &amp; ' + esc(emp.aadhaarBackFileName) : ''}</div>
+                <div class="mt-1"><strong>Verification SHA-256:</strong> <span class="font-monospace text-muted">${esc(emp.aadhaarSha256 || 'JMFU2-SEED')}</span></div>
+              </div>
+              <div class="row g-3">
+                ${emp.aadhaarDataUrl && emp.aadhaarFileType && emp.aadhaarFileType.startsWith('image/')
+                  ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Front</div><img src="${emp.aadhaarDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Front"></div>` : ''}
+                ${emp.aadhaarBackDataUrl && emp.aadhaarBackFileType && emp.aadhaarBackFileType.startsWith('image/')
+                  ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Back</div><img src="${emp.aadhaarBackDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Back"></div>` : ''}
+                ${!emp.aadhaarDataUrl && !emp.aadhaarBackDataUrl
+                  ? `<div class="col-12"><div class="alert alert-secondary small mb-0">Verified KYC Profile stored safely (${esc(emp.aadhaarFileName || 'Canonical ID')}). Re-upload Front/Back images via Update Aadhaar to preview photos locally in this browser.</div></div>` : ''}
+              </div>`;
+            openModal('aadhaarViewModal');
+          };
+        });
+      }
+
       root.querySelector('#empDirDept').value = deptFilter;
       root.querySelector('#empDirDept').onchange = e => { deptFilter = e.target.value; render(); };
-      root.querySelector('#empDirSearch').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#empDirSearch').oninput = debounce(e => {
+        searchQ = e.target.value.trim().toLowerCase();
+        const tb = root.querySelector('#empDirTbody');
+        if (tb) {
+          tb.innerHTML = empRowsHtml(getFiltered());
+          bindEmpRowBtns();
+        }
+      }, 120);
+      root.querySelector('#btnEmpBulkExport').onclick = () => downloadFile('JMFU2_Employees_Roster.csv', AlgoriseAttendance.exportEmployeesCsv());
+      root.querySelector('#btnEmpBulkImport').onclick = () => openModal('empBulkImportModal');
+      root.querySelector('#empBulkCsvFile').onchange = e => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = ev => { root.querySelector('#empBulkCsvText').value = ev.target.result || ''; };
+        r.readAsText(f);
+      };
+      root.querySelector('#btnRunEmpBulkImport').onclick = () => {
+        const txt = root.querySelector('#empBulkCsvText').value;
+        const res = AlgoriseAttendance.bulkImportEmployeesCsv(txt);
+        if (res && res.error) { toast(res.message, 'danger'); return; }
+        closeModal('empBulkImportModal');
+        toast(`Imported ${res.added} new, updated ${res.updated} (Total: ${res.total})`, 'success');
+        render();
+      };
 
       function openOnboardModal(existingEmp) {
         uploadState = { existingCode: existingEmp ? existingEmp.code : '' };
@@ -2998,35 +3198,7 @@ const AlgorisePages = (function() {
       }
 
       root.querySelector('#btnNewEmpModal').onclick = () => openOnboardModal(null);
-      root.querySelectorAll('.upload-aadhaar-btn').forEach(b => {
-        b.onclick = () => openOnboardModal(roster.find(x => x.code === b.dataset.code));
-      });
-      root.querySelectorAll('.view-aadhaar-btn').forEach(b => {
-        b.onclick = () => {
-          const emp = roster.find(x => x.code === b.dataset.code);
-          if (!emp) return;
-          const body = root.querySelector('#aadhaarViewBody');
-          body.innerHTML = `
-            <div class="p-3 rounded border bg-light mb-3 small">
-              <div><strong>Employee ID (Full 12-Digit Aadhaar):</strong> <span class="badge bg-primary font-monospace">${esc(emp.code)}</span></div>
-              <div class="mt-1"><strong>Name:</strong> ${esc(emp.employee)} &bull; <strong>Department:</strong> ${esc(emp.dept)}</div>
-              ${emp.dob || emp.gender ? `<div class="mt-1"><strong>DOB / Gender:</strong> ${esc(emp.dob || '-')} ${emp.gender ? '(' + esc(emp.gender) + ')' : ''} &bull; <strong>Age:</strong> ${emp.age || 30}</div>` : ''}
-              ${emp.fatherName || emp.address ? `<div class="mt-1"><strong>Guardian &amp; Address:</strong> ${esc(emp.fatherName || '')} ${emp.address ? '— ' + esc(emp.address) : ''}</div>` : ''}
-              <div class="mt-1"><strong>Masked Aadhaar Number:</strong> <span class="font-monospace fw-bold text-success">${esc(emp.aadhaarMasked)}</span></div>
-              <div class="mt-1"><strong>Uploaded Files:</strong> ${esc(emp.aadhaarFileName)}${emp.aadhaarBackFileName ? ' &amp; ' + esc(emp.aadhaarBackFileName) : ''} (Verified on ${esc(emp.aadhaarUploadedAt)})</div>
-              <div class="mt-1"><strong>Verification SHA-256:</strong> <span class="font-monospace text-muted">${esc(emp.aadhaarSha256)}</span></div>
-            </div>
-            <div class="row g-3">
-              ${emp.aadhaarDataUrl && emp.aadhaarFileType && emp.aadhaarFileType.startsWith('image/')
-                ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Front</div><img src="${emp.aadhaarDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Front"></div>` : ''}
-              ${emp.aadhaarBackDataUrl && emp.aadhaarBackFileType && emp.aadhaarBackFileType.startsWith('image/')
-                ? `<div class="col-md-6 text-center"><div class="small fw-bold mb-1">Aadhaar Back</div><img src="${emp.aadhaarBackDataUrl}" class="img-fluid rounded border shadow-sm" style="max-height:280px;" alt="Aadhaar Back"></div>` : ''}
-              ${!emp.aadhaarDataUrl && !emp.aadhaarBackDataUrl
-                ? `<div class="col-12"><div class="alert alert-secondary small mb-0">Verified KYC Profile stored safely (${esc(emp.aadhaarFileName)}). Re-upload Front/Back images via Update Aadhaar to preview photos locally in this browser.</div></div>` : ''}
-            </div>`;
-          openModal('aadhaarViewModal');
-        };
-      });
+      bindEmpRowBtns();
 
       root.querySelector('#btnSaveAadhaarEmp').onclick = () => {
         const aoFullName = root.querySelector('#aoName').value.trim();
@@ -3286,13 +3458,13 @@ const AlgorisePages = (function() {
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
-          const maxW = 480;
+          const maxW = 180;
           const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
           const c = document.createElement('canvas');
-          c.width = Math.round((img.width || 320) * scale);
-          c.height = Math.round((img.height || 320) * scale);
+          c.width = Math.round((img.width || 180) * scale);
+          c.height = Math.round((img.height || 180) * scale);
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          cb(c.toDataURL('image/jpeg', 0.8));
+          cb(c.toDataURL('image/jpeg', 0.72));
         };
         img.src = ev.target.result;
       };
@@ -3510,11 +3682,12 @@ const AlgorisePages = (function() {
                   <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Date</label><input type="date" id="supManDateIn" class="form-control form-control-sm" value="${esc(today)}"></div>
                   <div class="col-6 col-sm-8"><label class="form-label small fw-semibold mb-0">Shift</label><select id="supManShiftSel" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select></div>
                   <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Department</label><select id="supManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select></div>
+                  <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Work Type</label><select id="supManWtSel" class="form-select form-select-sm"><option value="Machine">Machine</option><option value="Clerical Work">Clerical Work</option></select></div>
                   <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Machine / Clerical</label><select id="supManMachSel" class="form-select form-select-sm">${workSelectOptionsHtml('Folding Line 1')}</select></div>
                   <div class="col-6 col-sm-4"><label class="form-label small fw-semibold mb-0">Designation / Post</label><select id="supManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select></div>
-                  <div class="col-4"><label class="form-label small fw-semibold mb-0">Hours</label><input type="number" id="supManHrsIn" step="0.5" min="0.5" max="24" value="12" class="form-control form-control-sm"></div>
-                  <div class="col-4"><label class="form-label small fw-semibold mb-0">Type</label><select id="supManTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
-                  <div class="col-4 d-flex align-items-end"><button type="button" id="btnSupManSubmit" class="btn btn-sm btn-primary fw-bold w-100">Punch Now</button></div>
+                  <div class="col-4 col-sm-2"><label class="form-label small fw-semibold mb-0">Hours</label><input type="number" id="supManHrsIn" step="0.5" min="0.5" max="24" value="12" class="form-control form-control-sm"></div>
+                  <div class="col-4 col-sm-3"><label class="form-label small fw-semibold mb-0">Type</label><select id="supManTypeSel" class="form-select form-select-sm"><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></div>
+                  <div class="col-4 col-sm-3 d-flex align-items-end"><button type="button" id="btnSupManSubmit" class="btn btn-sm btn-primary fw-bold w-100">Punch Now</button></div>
                 </div>
               </div>
             </div>
@@ -3534,7 +3707,7 @@ const AlgorisePages = (function() {
                 const rEmp = roster.find(x => x.code === m.code) || {};
                 const badgeCls = m.status === 'Present' ? 'bg-success' : m.status === 'Half Day' ? 'bg-warning text-dark' : 'bg-danger';
                 return `
-                  <div class="card border-0 shadow-sm" style="border-radius:12px;">
+                  <div class="card border-0 shadow-sm alg-lazy-row" style="border-radius:12px;">
                     <div class="card-body p-3">
                       <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                         <div class="d-flex align-items-center gap-2">
@@ -3747,6 +3920,20 @@ const AlgorisePages = (function() {
       // Attendance tab listeners
       const supManSel = root.querySelector('#supManEmpSel');
       if (supManSel) syncEmployeePickerSelection(supManSel);
+      const supManWt = root.querySelector('#supManWtSel');
+      const supManMach = root.querySelector('#supManMachSel');
+      const supManDept = root.querySelector('#supManDeptSel');
+      function refreshSupMach() {
+        if (!supManMach) return;
+        supManMach.innerHTML = renderCascadedWorkOptions(
+          supManDept ? supManDept.value : 'ALL',
+          supManWt ? supManWt.value : 'Machine',
+          supManMach.value,
+          false
+        );
+      }
+      if (supManWt) supManWt.onchange = refreshSupMach;
+      if (supManDept) supManDept.onchange = refreshSupMach;
       const btnSupManSubmit = root.querySelector('#btnSupManSubmit');
       if (btnSupManSubmit) {
         btnSupManSubmit.onclick = () => {
@@ -3754,7 +3941,7 @@ const AlgorisePages = (function() {
           if (!code) { toast('Select an employee first.', 'warning'); return; }
           const machEl = root.querySelector('#supManMachSel');
           const mOpt = machEl && machEl.options[machEl.selectedIndex];
-          const workType = (mOpt && mOpt.dataset.wt) || (machEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
+          const workType = (supManWt && supManWt.value) || (mOpt && mOpt.dataset.wt) || (machEl.value.toLowerCase().includes('clerical') ? 'Clerical Work' : 'Machine');
           const dVal = root.querySelector('#supManDateIn').value || today;
           const shVal = root.querySelector('#supManShiftSel').value;
           AlgoriseAttendance.recordPunch({
@@ -3786,7 +3973,7 @@ const AlgorisePages = (function() {
         attDept.onchange = e => { deptFilter = e.target.value; render(); };
       }
       const attSearch = root.querySelector('#supAttSearch');
-      if (attSearch) attSearch.oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      if (attSearch) attSearch.oninput = e => { searchQ = e.target.value.trim().toLowerCase(); rerenderPreservingFocus(render); };
       bindPunchListActions(root, render);
 
       root.querySelectorAll('.sup-att-btn').forEach(b => {
@@ -3977,7 +4164,7 @@ const AlgorisePages = (function() {
 
       root.querySelector('#roleTierFilterSel').value = roleFilter;
       root.querySelector('#roleTierFilterSel').onchange = e => { roleFilter = e.target.value; render(); };
-      root.querySelector('#roleSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); render(); };
+      root.querySelector('#roleSearchIn').oninput = e => { searchQ = e.target.value.trim().toLowerCase(); rerenderPreservingFocus(render); };
 
       const createBtn = root.querySelector('#btnOpenCreateRoleAcc');
       if (createBtn) {
@@ -4062,6 +4249,247 @@ const AlgorisePages = (function() {
     render();
   }
 
+  function mountMastersManagerPage(root, initialTab) {
+    let activeTab = initialTab || 'company';
+    let searchQ = '';
+    const MASTER_TABS = [
+      { key: 'company', label: 'Companies', singular: 'Company', extra1Label: 'Owner / Head', extra1Key: 'owner', extra2Label: 'Phone', extra2Key: 'phone', extra3Label: 'Email', extra3Key: 'email' },
+      { key: 'branch', label: 'Branches / Units', singular: 'Branch', extra1Label: 'Company', extra1Key: 'company', extra2Label: 'Location / Address', extra2Key: 'location', extra3Label: 'Phone', extra3Key: 'phone' },
+      { key: 'department', label: 'Departments', singular: 'Department', extra1Label: 'Branch', extra1Key: 'branch', extra2Label: 'Department Head', extra2Key: 'head' },
+      { key: 'machine', label: 'Machines & Clerical', singular: 'Machine / Work', extra1Label: 'Work Type', extra1Key: 'workType', extra2Label: 'Department', extra2Key: 'dept', extra3Label: 'Rate / Day (INR)', extra3Key: 'ratePerDay' },
+      { key: 'designation', label: 'Designations / Posts', singular: 'Designation', extra1Label: 'Department Scope', extra1Key: 'dept' }
+    ];
+
+    function masterRowsHtml(filtered, spec) {
+      return filtered.map(item => `
+        <tr class="alg-lazy-row" data-master-id="${esc(item.id)}">
+          <td class="font-monospace small text-muted">${esc(item.id)}</td>
+          <td class="fw-bold">${esc(item.name)}</td>
+          <td>${esc(item[spec.extra1Key] || '-')}</td>
+          ${spec.extra2Label ? `<td>${esc(item[spec.extra2Key] || '-')}</td>` : ''}
+          ${spec.extra3Label ? `<td class="tabular-nums">${esc(item[spec.extra3Key] || '-')}</td>` : ''}
+          <td><span class="badge ${item.status === 'Inactive' ? 'bg-secondary' : 'bg-success'}">${esc(item.status || 'Active')}</span></td>
+          <td class="text-end text-nowrap">
+            <button type="button" class="btn btn-xs btn-outline-primary master-edit-btn me-1">Edit</button>
+            <button type="button" class="btn btn-xs btn-outline-danger master-del-btn">Delete</button>
+          </td>
+        </tr>
+      `).join('') || `<tr><td colspan="7" class="text-center text-muted py-4">No entries found. Click + Add ${esc(spec.singular)}.</td></tr>`;
+    }
+
+    function render() {
+      const spec = MASTER_TABS.find(t => t.key === activeTab) || MASTER_TABS[0];
+      const allItems = AlgoriseAttendance.getMasterList(spec.key);
+      const getFiltered = () => allItems.filter(x => !searchQ || JSON.stringify(x).toLowerCase().includes(searchQ));
+      const filtered = getFiltered();
+      const companies = AlgoriseAttendance.getCompanies ? AlgoriseAttendance.getCompanies().map(c => c.name) : ['Process House HRMS'];
+      const branches = AlgoriseAttendance.getBranches ? AlgoriseAttendance.getBranches().map(b => b.name) : ['JMFU2 (Tantithaiya)'];
+      const depts = AlgoriseAttendance.getDepartments ? AlgoriseAttendance.getDepartments().map(d => d.name) : ['FOLDING'];
+
+      root.innerHTML = `
+        ${breadcrumbHtml(`${spec.label} Master (Add / Edit / Delete • Auto-Synced)`)}
+        <ul class="nav nav-pills mb-3 gap-2">
+          ${MASTER_TABS.map(t => `
+            <li class="nav-item">
+              <button type="button" class="btn btn-sm ${t.key === activeTab ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" data-master-tab="${t.key}">
+                ${esc(t.label)} (${AlgoriseAttendance.getMasterList(t.key).length})
+              </button>
+            </li>
+          `).join('')}
+        </ul>
+        <div class="card border-0 shadow-sm mb-3" style="border-radius:12px;">
+          <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2 py-2.5">
+            <div class="input-group input-group-sm" style="max-width:340px;">
+              <span class="input-group-text bg-light">Search</span>
+              <input id="masterSearchIn" class="form-control" value="${esc(searchQ)}" placeholder="Search ${esc(spec.label.toLowerCase())}...">
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" id="btnMasterBulkExport" class="btn btn-sm btn-outline-primary">Export CSV</button>
+              <button type="button" id="btnMasterBulkImport" class="btn btn-sm btn-outline-dark">Bulk Import CSV</button>
+              <button type="button" id="btnMasterAdd" class="btn btn-sm btn-primary fw-bold">+ Add ${esc(spec.singular)}</button>
+            </div>
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+          <div class="table-responsive alg-sticky-table" tabindex="0" role="region" aria-label="${esc(spec.label)} Master Table">
+            <table class="table table-hover align-middle mb-0" style="font-size:13px;">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">${esc(spec.extra1Label)}</th>
+                  ${spec.extra2Label ? `<th scope="col">${esc(spec.extra2Label)}</th>` : ''}
+                  ${spec.extra3Label ? `<th scope="col">${esc(spec.extra3Label)}</th>` : ''}
+                  <th scope="col">Status</th>
+                  <th scope="col" class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="masterTbody">
+                ${masterRowsHtml(filtered, spec)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal fade" id="masterBulkImportModal" tabindex="-1">
+          <div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title fw-bold">Bulk Import ${esc(spec.label)} (CSV)</h5><button type="button" class="btn-close" onclick="AlgorisePages.closeModal('masterBulkImportModal')"></button></div>
+            <div class="modal-body">
+              <p class="small text-muted mb-2">Upload a <code>.csv</code> file or paste rows with headers: <code>ID,Name,Work Type / Owner / Branch,Department / Location,Rate Per Day,Status</code></p>
+              <input type="file" id="masterBulkCsvFile" accept=".csv,.txt" class="form-control form-control-sm mb-2">
+              <textarea id="masterBulkCsvText" rows="6" class="form-control form-control-sm font-monospace" placeholder="ID,Name,Work Type,Department,Rate Per Day,Status&#10;,STENTER-4,Machine,DYEING DEPT (Y),540,Active"></textarea>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('masterBulkImportModal')">Cancel</button>
+              <button type="button" id="btnRunMasterBulkImport" class="btn btn-sm btn-primary fw-bold">Import ${esc(spec.label)}</button>
+            </div>
+          </div></div>
+        </div>
+        <div class="modal fade" id="masterCrudModal" tabindex="-1">
+          <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title" id="masterModalTitle">Add ${esc(spec.singular)}</h5>
+              <button type="button" class="btn-close" onclick="AlgorisePages.closeModal('masterCrudModal')"></button>
+            </div>
+            <div class="modal-body">
+              <input type="hidden" id="mIdIn">
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">${esc(spec.singular)} Name *</label>
+                <input id="mNameIn" class="form-control form-control-sm" placeholder="Enter ${esc(spec.singular.toLowerCase())} name">
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">${esc(spec.extra1Label)}</label>
+                ${spec.key === 'machine'
+                  ? `<select id="mExtra1In" class="form-select form-select-sm"><option value="Machine">Machine</option><option value="Clerical Work">Clerical Work</option></select>`
+                  : spec.key === 'branch'
+                    ? `<select id="mExtra1In" class="form-select form-select-sm">${companies.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>`
+                    : spec.key === 'department'
+                      ? `<select id="mExtra1In" class="form-select form-select-sm">${branches.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('')}</select>`
+                      : `<input id="mExtra1In" class="form-control form-control-sm" placeholder="${esc(spec.extra1Label)}">`
+                }
+              </div>
+              ${spec.extra2Label ? `
+                <div class="mb-2">
+                  <label class="form-label small fw-semibold">${esc(spec.extra2Label)}</label>
+                  ${spec.key === 'machine'
+                    ? `<select id="mExtra2In" class="form-select form-select-sm">${depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select>`
+                    : `<input id="mExtra2In" class="form-control form-control-sm" placeholder="${esc(spec.extra2Label)}">`
+                  }
+                </div>` : ''}
+              ${spec.extra3Label ? `
+                <div class="mb-2">
+                  <label class="form-label small fw-semibold">${esc(spec.extra3Label)}</label>
+                  <input id="mExtra3In" class="form-control form-control-sm" placeholder="${esc(spec.extra3Label)}">
+                </div>` : ''}
+              <div class="mb-1">
+                <label class="form-label small fw-semibold">Status</label>
+                <select id="mStatusIn" class="form-select form-select-sm">
+                  <option value="Active">Active (Shown in Manual Punch &amp; Forms)</option>
+                  <option value="Inactive">Inactive (Hidden)</option>
+                </select>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="AlgorisePages.closeModal('masterCrudModal')">Cancel</button>
+              <button type="button" id="btnSaveMasterItem" class="btn btn-sm btn-primary fw-bold">Save &amp; Sync</button>
+            </div>
+          </div></div>
+        </div>`;
+
+      function bindMasterRowActions() {
+        root.querySelectorAll('.master-edit-btn').forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.closest('tr').dataset.masterId;
+            const item = allItems.find(x => x.id === id);
+            if (!item) return;
+            root.querySelector('#masterModalTitle').textContent = `Edit ${spec.singular}: ${item.name}`;
+            root.querySelector('#mIdIn').value = item.id;
+            root.querySelector('#mNameIn').value = item.name || '';
+            const e1 = root.querySelector('#mExtra1In');
+            if (e1) e1.value = item[spec.extra1Key] || '';
+            const e2 = root.querySelector('#mExtra2In');
+            if (e2 && spec.extra2Key) e2.value = item[spec.extra2Key] || '';
+            const e3 = root.querySelector('#mExtra3In');
+            if (e3 && spec.extra3Key) e3.value = item[spec.extra3Key] || '';
+            root.querySelector('#mStatusIn').value = item.status || 'Active';
+            openModal('masterCrudModal');
+          };
+        });
+        root.querySelectorAll('.master-del-btn').forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.closest('tr').dataset.masterId;
+            const item = allItems.find(x => x.id === id);
+            if (!confirm(`Delete "${item ? item.name : id}" across all devices?`)) return;
+            AlgoriseAttendance.deleteMasterItem(spec.key, id);
+            toast(`Deleted "${item ? item.name : id}" — syncing across devices.`, 'info');
+            render();
+          };
+        });
+      }
+
+      window._algPageRerender = render;
+      root.querySelectorAll('[data-master-tab]').forEach(btn => {
+        btn.onclick = () => { activeTab = btn.dataset.masterTab; searchQ = ''; render(); };
+      });
+      root.querySelector('#masterSearchIn').oninput = debounce(e => {
+        searchQ = e.target.value.trim().toLowerCase();
+        const tb = root.querySelector('#masterTbody');
+        if (tb) {
+          tb.innerHTML = masterRowsHtml(getFiltered(), spec);
+          bindMasterRowActions();
+        }
+      }, 120);
+      root.querySelector('#btnMasterBulkExport').onclick = () => downloadFile(`JMFU2_${spec.key}_Master.csv`, AlgoriseAttendance.exportMastersCsv(spec.key));
+      root.querySelector('#btnMasterBulkImport').onclick = () => openModal('masterBulkImportModal');
+      root.querySelector('#masterBulkCsvFile').onchange = e => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = ev => { root.querySelector('#masterBulkCsvText').value = ev.target.result || ''; };
+        r.readAsText(f);
+      };
+      root.querySelector('#btnRunMasterBulkImport').onclick = () => {
+        const res = AlgoriseAttendance.bulkImportMastersCsv(spec.key, root.querySelector('#masterBulkCsvText').value);
+        if (res && res.error) { toast(res.message, 'danger'); return; }
+        closeModal('masterBulkImportModal');
+        toast(`Imported ${res.imported} ${spec.label} item(s).`, 'success');
+        render();
+      };
+      root.querySelector('#btnMasterAdd').onclick = () => {
+        root.querySelector('#masterModalTitle').textContent = `+ Add ${spec.singular}`;
+        root.querySelector('#mIdIn').value = '';
+        root.querySelector('#mNameIn').value = '';
+        const e1 = root.querySelector('#mExtra1In');
+        if (e1 && e1.tagName === 'INPUT') e1.value = '';
+        const e2 = root.querySelector('#mExtra2In');
+        if (e2 && e2.tagName === 'INPUT') e2.value = '';
+        const e3 = root.querySelector('#mExtra3In');
+        if (e3) e3.value = '';
+        root.querySelector('#mStatusIn').value = 'Active';
+        openModal('masterCrudModal');
+      };
+      bindMasterRowActions();
+      root.querySelector('#btnSaveMasterItem').onclick = () => {
+        const payload = {
+          id: root.querySelector('#mIdIn').value || undefined,
+          name: root.querySelector('#mNameIn').value,
+          status: root.querySelector('#mStatusIn').value || 'Active'
+        };
+        const e1 = root.querySelector('#mExtra1In');
+        if (e1) payload[spec.extra1Key] = e1.value;
+        const e2 = root.querySelector('#mExtra2In');
+        if (e2 && spec.extra2Key) payload[spec.extra2Key] = e2.value;
+        const e3 = root.querySelector('#mExtra3In');
+        if (e3 && spec.extra3Key) payload[spec.extra3Key] = e3.value;
+        const res = AlgoriseAttendance.upsertMasterItem(spec.key, payload);
+        if (res && res.error) { toast(res.message, 'danger'); return; }
+        closeModal('masterCrudModal');
+        toast(`Saved ${res.name} (auto-syncing to all devices)!`, 'success');
+        render();
+      };
+    }
+    render();
+  }
+
   function autoMount() {
     bindGlobalEmployeePickerEvents();
     if (window.AlgoriseRBAC && typeof window.AlgoriseRBAC.canAccessCurrentPage === 'function' && !window.AlgoriseRBAC.canAccessCurrentPage()) {
@@ -4100,7 +4528,14 @@ const AlgorisePages = (function() {
       'supervisor.html': mountSupervisorPhoneView,
       'users.html': mountTeamRolesPage,
       'user-management.html': mountTeamRolesPage,
-      'roles.html': mountTeamRolesPage
+      'roles.html': mountTeamRolesPage,
+      'companies.html': r => mountMastersManagerPage(r, 'company'),
+      'company.html': r => mountMastersManagerPage(r, 'company'),
+      'company-management.html': r => mountMastersManagerPage(r, 'company'),
+      'branches.html': r => mountMastersManagerPage(r, 'branch'),
+      'departments.html': r => mountMastersManagerPage(r, 'department'),
+      'machines.html': r => mountMastersManagerPage(r, 'machine'),
+      'posts.html': r => mountMastersManagerPage(r, 'designation')
     };
     const fn = map[page];
     if (fn) {
