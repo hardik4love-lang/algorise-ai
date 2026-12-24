@@ -140,6 +140,7 @@
 /api/v1/bots/execute
 /api/v1/bots/list
 /api/v1/client/{client_id}/brand
+/api/v1/client/{client_id}/conversations
 /api/v1/client/{client_id}/groups-and-reel
 /api/v1/client/{client_id}/hero-bots
 /api/v1/client/{client_id}/hero-bots/execute
@@ -190,6 +191,7 @@
 /api/v1/field/public/track/{tracking_token}
 /api/v1/field/public/track/{tracking_token}/approve-quote
 /api/v1/field/public/track/{tracking_token}/csat
+/api/v1/field/public/track/{tracking_token}/reveal-otp
 /api/v1/field/reps
 /api/v1/field/reps/ta-da-summary
 /api/v1/field/reps/{rep_code}
@@ -198,12 +200,14 @@
 /api/v1/field/service-products/generate-due-pm
 /api/v1/field/service-products/{asset_id}
 /api/v1/field/team
+/api/v1/field/team/enroll-preset
 /api/v1/field/team/{user_code}
 /api/v1/field/workspace/backup
 /api/v1/field/workspace/change-pin
 /api/v1/field/workspace/login
 /api/v1/field/workspace/logout
 /api/v1/field/workspace/register
+/api/v1/field/workspace/restore
 /api/v1/field/workspace/settings
 /api/v1/graphrag/query
 /api/v1/graphrag/stats
@@ -232,8 +236,12 @@
 /api/v1/hrms/employees
 /api/v1/hrms/leaves
 /api/v1/hrms/leaves/{leave_id}
+/api/v1/hrms/masters
+/api/v1/hrms/masters/{kind}/{item_id}
 /api/v1/hrms/payroll/run
 /api/v1/hrms/payroll/runs
+/api/v1/hrms/portal-auth
+/api/v1/hrms/portal-sync
 /api/v1/hrms/stock/items
 /api/v1/hrms/stock/movement
 /api/v1/hrms/stock/movements
@@ -255,6 +263,7 @@
 /api/v1/rate-limit/status
 /api/v1/roi-defense/calculate
 /api/v1/safety/audit
+/api/v1/seed/angel-infotech
 /api/v1/seed/demo-pro
 /api/v1/subscribe
 /api/v1/supervisor/status

@@ -1,16 +1,24 @@
 /* Algorise FieldCRM Offline App-Shell Service Worker (Network-First, Zero API Interference) */
-const CRM_CACHE = "algorise-fieldcrm-shell-v2";
+const CRM_CACHE = "algorise-fieldcrm-shell-v3";
 const CRM_ASSETS = [
   "/crm.html",
+  "/crm/",
+  "/crm/index.html",
+  "/crm-manifest.webmanifest",
   "/app.css?v=3.5.0",
   "/assets/algorise-shell.js",
+  "/algorise-accounting/qr.js",
+  "/assets/icon-192.png",
+  "/assets/icon-512.png",
   "/assets/logo.jpg",
   "/config.js"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CRM_CACHE).then((cache) => cache.addAll(CRM_ASSETS).catch(() => {}))
+    caches.open(CRM_CACHE).then((cache) =>
+      Promise.allSettled(CRM_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
@@ -33,7 +41,9 @@ self.addEventListener("fetch", (event) => {
 
   const isCrmResource =
     url.pathname === "/crm.html" ||
-    url.pathname === "/crm" ||
+    url.pathname.startsWith("/crm") ||
+    url.pathname === "/crm-manifest.webmanifest" ||
+    url.pathname === "/algorise-accounting/qr.js" ||
     url.pathname.startsWith("/assets/") ||
     url.pathname === "/app.css" ||
     url.pathname === "/config.js";

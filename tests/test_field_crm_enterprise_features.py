@@ -241,9 +241,16 @@ def test_items_visit_otp_signature_books_push_and_public_portal(isolated_crm):
     assert pub_get.json()["ticket_no"] == comp["ticket_no"]
     assert len(pub_get.json()["items"]) == 2
 
+    # Blank phone_last4 must be rejected (403) when customer has phone number; valid last-4 succeeds
+    pub_bad = client.post(
+        f"/api/v1/field/public/track/{tok}/approve-quote",
+        json={"action": "APPROVE", "customer_name": "Dr. Mehta", "phone_last4": ""},
+    )
+    assert pub_bad.status_code == 403
+
     pub_app = client.post(
         f"/api/v1/field/public/track/{tok}/approve-quote",
-        json={"action": "APPROVE", "customer_name": "Dr. Mehta"},
+        json={"action": "APPROVE", "customer_name": "Dr. Mehta", "phone_last4": "7889"},
     )
     assert pub_app.status_code == 200
     assert pub_app.json()["status"] == "IN_SERVICE"
@@ -798,4 +805,135 @@ def test_team_roster_and_three_tier_admin_office_engineer_rbac(isolated_crm):
     bkp_team = bkp.json()["team_members"]
     assert len(bkp_team) == 4 and all("pin_hash" not in tm and "pin_salt" not in tm for tm in bkp_team)
     assert client.delete(f"/api/v1/field/complaints/{c_arch}?workspace_id={ws}&hard_delete=true", headers=adm_hdr).status_code == 200
+
+
+def test_mobile_hardening_otp_mask_rbac_idempotency_restore(isolated_crm):
+    client, _, _ = isolated_crm
+
+    # 1. Demo Sandbox must seed ENG-01 Shivam (TKT-1016) & ENG-02 Hardik (TKT-1017)
+    demo_ov = client.get("/api/v1/field/overview?workspace_id=demo_field_team").json()
+    demo_tickets = {c["ticket_no"]: c for c in demo_ov["complaints"]}
+    assert demo_tickets["TKT-1016"]["assigned_rep_code"] == "ENG-01"
+    assert demo_tickets["TKT-1017"]["assigned_rep_code"] == "ENG-02"
+
+    # 2. Register live workspace + atomic enroll-preset
+    ws = "live_hardening_ws"
+    adm_tok = _register_live_ws(client, ws, "9090")
+    adm_hdr = {"X-Algorise-Key": adm_tok}
+    preset = client.post(
+        "/api/v1/field/team/enroll-preset",
+        headers=adm_hdr,
+        json={
+            "workspace_id": ws,
+            "members": [
+                {"workspace_id": ws, "user_code": "ADM-01", "full_name": "Ritesh Desai", "role": "ADMIN", "pin": "1111"},
+                {"workspace_id": ws, "user_code": "OFF-01", "full_name": "Yash Sharma", "role": "OFFICE", "pin": "2222"},
+                {"workspace_id": ws, "user_code": "ENG-01", "full_name": "Shivam", "role": "ENGINEER", "pin": "3333"},
+                {"workspace_id": ws, "user_code": "ENG-02", "full_name": "Hardik", "role": "ENGINEER", "pin": "4444"},
+            ],
+        },
+    )
+    assert preset.status_code == 200
+    assert preset.json()["enrolled_count"] == 4
+
+    eng1_tok = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "pin": "3333", "rep_code": "ENG-01"}).json()["session_key"]
+    off_tok = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "pin": "2222", "rep_code": "OFF-01"}).json()["session_key"]
+    eng1_hdr = {"X-Algorise-Key": eng1_tok}
+    off_hdr = {"X-Algorise-Key": off_tok}
+
+    # 3. Split-brain PIN sync & active session revocation on PIN change or disable
+    pin_sync = client.patch("/api/v1/field/reps/ENG-01", headers=adm_hdr, json={"workspace_id": ws, "pin": "7777"})
+    assert pin_sync.status_code == 200
+    assert client.get(f"/api/v1/field/overview?workspace_id={ws}", headers=eng1_hdr).status_code == 401
+    assert client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "pin": "3333", "rep_code": "ENG-01"}).status_code == 401
+    eng1_new_tok = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "pin": "7777", "rep_code": "ENG-01"}).json()["session_key"]
+    eng1_hdr = {"X-Algorise-Key": eng1_new_tok}
+
+    # Disabling OFF-01 revokes session immediately, re-enable restores login ability
+    assert client.patch("/api/v1/field/team/OFF-01", headers=adm_hdr, json={"workspace_id": ws, "is_active": False}).status_code == 200
+    assert client.get(f"/api/v1/field/overview?workspace_id={ws}", headers=off_hdr).status_code == 401
+    assert client.patch("/api/v1/field/team/OFF-01", headers=adm_hdr, json={"workspace_id": ws, "is_active": True}).status_code == 200
+    off_hdr = {"X-Algorise-Key": client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "pin": "2222", "rep_code": "OFF-01"}).json()["session_key"]}
+
+    # 4. Idempotency-Key deduplicates complaint POST & creates 2 assigned jobs
+    idem_hdr = {**off_hdr, "X-Idempotency-Key": "idem-cmp-001"}
+    r_dup1 = client.post("/api/v1/field/complaints", headers=idem_hdr, json={"workspace_id": ws, "customer_name": "Kiran Tex", "customer_phone": "9825012345", "product_name": "UPS 5kVA", "issue_summary": "Trip", "priority": "HIGH", "assigned_rep_code": "ENG-01", "customer_lat": 21.1702, "customer_lng": 72.8311, "quotation_amount_inr": 1180.0})
+    r_dup2 = client.post("/api/v1/field/complaints", headers=idem_hdr, json={"workspace_id": ws, "customer_name": "Kiran Tex", "customer_phone": "9825012345", "product_name": "UPS 5kVA", "issue_summary": "Trip", "priority": "HIGH", "assigned_rep_code": "ENG-01", "customer_lat": 21.1702, "customer_lng": 72.8311, "quotation_amount_inr": 1180.0})
+    assert r_dup1.status_code == 200 and r_dup2.status_code == 200
+    assert r_dup1.json()["complaint"]["complaint_id"] == r_dup2.json()["complaint"]["complaint_id"]
+    c1 = r_dup1.json()["complaint"]["complaint_id"]
+    tok1 = r_dup1.json()["complaint"]["tracking_token"]
+    c2 = client.post("/api/v1/field/complaints", headers=off_hdr, json={"workspace_id": ws, "customer_name": "Peer Job", "product_name": "Printer", "issue_summary": "Other", "assigned_rep_code": "ENG-02"}).json()["complaint"]["complaint_id"]
+
+    # 5. Engineer RBAC boundaries, overview scoping & PATCH field allowlist
+    ov_eng = client.get(f"/api/v1/field/overview?workspace_id={ws}", headers=eng1_hdr).json()
+    assert [c["complaint_id"] for c in ov_eng["complaints"]] == [c1]
+    assert ov_eng["leads"] == [] and ov_eng["team_members"] == []
+    assert ov_eng["kpis"]["receivables_due_inr"] == "0.00" and ov_eng["kpis"]["billed_total_inr"] == "0.00"
+    assert ov_eng["complaints"][0]["closure_otp"] == ""
+    assert client.get(f"/api/v1/field/customers?workspace_id={ws}", headers=eng1_hdr).status_code == 403
+    assert client.post("/api/v1/field/service-products", headers=eng1_hdr, json={"workspace_id": ws, "customer_name": "Test Customer", "product_name": "Test Product", "serial_no": "SN-BLOCK-01"}).status_code == 403
+    assert client.post("/api/v1/field/complaints/bulk-import", headers=eng1_hdr, json={"workspace_id": ws, "items": [{"customer_name": "Test Cust", "product_name": "Test Prod", "issue_summary": "Blocked check"}]}).status_code == 403
+    assert client.post("/api/v1/field/attendance/ping", headers=eng1_hdr, json={"workspace_id": ws, "rep_code": "ENG-02", "event_type": "GPS_PING", "lat": 21.17, "lng": 72.83}).status_code == 403
+    # Attempt by engineer to alter restricted Admin/Office fields (priority, assigned_rep_code) fails 403; allowed fields succeed 200
+    assert client.patch(f"/api/v1/field/complaints/{c1}", headers=eng1_hdr, json={"workspace_id": ws, "priority": "LOW", "assigned_rep_code": "ENG-02", "status": "VISIT"}).status_code == 403
+    patch_ok = client.patch(f"/api/v1/field/complaints/{c1}", headers=eng1_hdr, json={"workspace_id": ws, "status": "VISIT", "resolution_notes": "Checked site"})
+    assert patch_ok.status_code == 200
+    assert patch_ok.json()["complaint"]["priority"] == "HIGH" and patch_ok.json()["complaint"]["assigned_rep_code"] == "ENG-01"
+
+    # 6. OTP masking for engineer + customer reveal-otp + EN_ROUTE -> CHECK_IN (geofence) -> CHECK_OUT -> COMPLETE
+    gen_eng = client.post(f"/api/v1/field/complaints/{c1}/generate-otp?workspace_id={ws}", headers=eng1_hdr).json()
+    assert gen_eng["generated"] is True and gen_eng["otp_active"] is True and gen_eng["closure_otp"] == ""
+    assert client.post(f"/api/v1/field/public/track/{tok1}/reveal-otp", json={"phone_last4": "9999"}).status_code == 403
+    rev = client.post(f"/api/v1/field/public/track/{tok1}/reveal-otp", json={"phone_last4": "2345"})
+    assert rev.status_code == 200
+    real_otp = rev.json()["closure_otp"]
+    assert len(real_otp) == 4
+
+    assert client.post(f"/api/v1/field/complaints/{c1}/visit-event", headers=eng1_hdr, json={"workspace_id": ws, "event_action": "EN_ROUTE"}).status_code == 200
+    ci = client.post(f"/api/v1/field/complaints/{c1}/visit-event", headers=eng1_hdr, json={"workspace_id": ws, "event_action": "CHECK_IN", "lat": 21.1705, "lng": 72.8312}).json()
+    assert ci["gps_captured"] is True and ci["geofence_status"] == "ON_SITE_VERIFIED"
+    assert client.post(f"/api/v1/field/complaints/{c1}/visit-event", headers=eng1_hdr, json={"workspace_id": ws, "event_action": "CHECK_OUT", "lat": 21.1706, "lng": 72.8313}).status_code == 200
+
+    # 7. SVG attachment rejected (XSS guard), PAYMENT_PROOF PNG allowed
+    assert client.post(f"/api/v1/field/complaints/{c1}/attachments", headers=eng1_hdr, json={"workspace_id": ws, "tag": "BEFORE", "filename": "x.svg", "data_url": "data:image/svg+xml;base64,PHN2Zz4="}).status_code == 400
+    assert client.post(f"/api/v1/field/complaints/{c1}/attachments", headers=eng1_hdr, json={"workspace_id": ws, "tag": "PAYMENT_PROOF", "filename": "upi.png", "data_url": "data:image/png;base64,iVBORw0KGgo="}).status_code == 200
+
+    # 8. WA +91 link normalization & positive payment receipt validation
+    assert client.post(f"/api/v1/field/complaints/{c1}/notify", headers=off_hdr, json={"workspace_id": ws, "template_key": "PAYMENT_RECEIPT", "channel": "WHATSAPP_LINK"}).status_code == 400
+    done = client.post(
+        f"/api/v1/field/complaints/{c1}/visit-event",
+        headers=eng1_hdr,
+        json={
+            "workspace_id": ws,
+            "event_action": "COMPLETE",
+            "closure_otp": real_otp,
+            "checklist_json": '{"load_tested": true}',
+            "signed_by_name": "Kiran Patel",
+            "signature_data": "data:image/png;base64,iVBORw0KGgo=",
+            "payment_status": "PAID",
+            "payment_mode": "UPI",
+            "paid_amount_inr": 1180.0,
+        },
+    ).json()
+    assert done["complaint"]["status"] == "RESOLVED" and done["complaint"]["closure_otp"] == ""
+    wa_rcp = client.post(f"/api/v1/field/complaints/{c1}/notify", headers=off_hdr, json={"workspace_id": ws, "template_key": "PAYMENT_RECEIPT", "channel": "WHATSAPP_LINK"}).json()
+    assert "wa.me/919825012345" in wa_rcp["whatsapp_ready_url"]
+
+    # 9. BooksOS GST-inclusive fallback when quotation=1180 has no line items (must equal 1180.00, NOT 1392.40)
+    books_res = client.post(f"/api/v1/field/complaints/{c1}/push-to-books", headers=off_hdr, json={"workspace_id": ws, "books_company_id": "demo_company", "gst_rate": 18.0})
+    assert books_res.status_code == 200, books_res.text
+    assert Decimal(books_res.json()["gross_total"]) == Decimal("1180.00")
+
+    # 10. Workspace Backup -> Restore round-trip (Admin only; Office blocked 403)
+    bkp_json = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=adm_hdr).json()
+    ws_b = "live_restore_target"
+    adm_b_hdr = {"X-Algorise-Key": _register_live_ws(client, ws_b, "8080")}
+    assert client.post("/api/v1/field/workspace/restore", headers=off_hdr, json={"workspace_id": ws, "backup": bkp_json}).status_code == 403
+    rst = client.post("/api/v1/field/workspace/restore", headers=adm_b_hdr, json={"workspace_id": ws_b, "backup": bkp_json})
+    assert rst.status_code == 200
+    assert rst.json()["counts"]["complaints"] == 2
+    ov_b = client.get(f"/api/v1/field/overview?workspace_id={ws_b}", headers=adm_b_hdr).json()
+    assert ov_b["complaint_counts"]["ALL_COMPLAINS"] == 2
+
 

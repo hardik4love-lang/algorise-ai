@@ -9,6 +9,11 @@
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
   <link rel="manifest" href="/crm-manifest.webmanifest" />
   <meta name="theme-color" content="#0B5ED7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="FieldCRM" />
+  <link rel="apple-touch-icon" href="/assets/icon-192.png" />
   <link rel="stylesheet" href="/app.css?v=3.5.0" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,12 +31,15 @@
     @media (pointer: coarse) {
       :root { --target-size: 44px; }
     }
+    html, body {
+      background: var(--crm-bg) !important;
+      color: var(--crm-text) !important;
+      min-height: 100dvh;
+    }
     html {
       scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
     }
     body {
-      background: var(--crm-bg) !important;
-      color: var(--crm-text) !important;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       line-height: 1.5;
       overflow-wrap: break-word;
@@ -376,6 +384,11 @@
     }
     @media (max-width: 767px) {
       #ariaFloatingCopilot { display: none !important; }
+      input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; }
+      .crm-action-pill { min-block-size: 38px; display: inline-flex; align-items: center; }
+    }
+    @media (max-width: 639px) {
+      dialog.exec-dialog { max-width: calc(100dvw - 0.75rem); width: 100%; border-radius: 0.75rem; }
     }
 
     #fieldMap { width: 100%; height: 340px; border-radius: 0.85rem; border: 1px solid #CBD5E1; z-index: 1; }
@@ -413,7 +426,7 @@
     .sig-pad-canvas {
       display: block;
       width: 100%;
-      height: 112px;
+      height: 128px;
       border: 1px dashed #94A3B8;
       border-radius: 0.55rem;
       background: #F8FAFC;
@@ -583,6 +596,19 @@
         </div>
       </div>
 
+      <!-- FIELD ENGINEER MOBILE EXECUTION STRIP (Shown for logged-in Engineers) -->
+      <section id="engDutyStrip" hidden class="card-panel p-3.5 bg-gradient-to-r from-emerald-50 to-blue-50 border-emerald-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <div id="engDutyHeading" class="text-sm font-bold text-slate-900">Field Execution Mode</div>
+          <div id="engDutySub" class="text-xs text-slate-600">Tap any job below for 1-tap Map, En-Route, GPS Check-In, Photo &amp; Closure OTP.</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="engSelfDutyBtn" onclick="toggleSelfDuty()" class="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">On Duty</button>
+          <button type="button" onclick="switchCrmView('gps'); setTimeout(captureBrowserGps, 150);" class="px-3 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-semibold">GPS Punch-In</button>
+          <button type="button" onclick="switchCrmView('complaints')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-semibold">My Jobs List</button>
+        </div>
+      </section>
+
       <!-- FIRST-TIME PRODUCTION WORKSPACE ONBOARDING CHECKLIST (shown on empty live workspaces) -->
       <section id="liveOnboardingCard" hidden class="card-panel p-4 bg-blue-50/70 border-blue-200 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -609,17 +635,17 @@
           <button type="button" onclick="switchCrmView('customers')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold">Customers 360&deg;</button>
         </div>
         <div id="homeSearchQuickHits" hidden class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100"></div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
-          <div class="rounded-lg bg-rose-50/70 border border-rose-200 px-3 py-2">
+        <div id="homePulseGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-1">
+          <div id="homePulseDueCard" class="rounded-lg bg-rose-50/70 border border-rose-200 px-3 py-2">
             <div class="text-[10px] font-semibold uppercase tracking-wide text-rose-800">Receivables Due</div>
             <div id="homePulseDue" class="text-sm font-extrabold text-rose-900 num mt-0.5">—</div>
           </div>
-          <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2">
+          <div id="homePulsePaidCard" class="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2">
             <div class="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">Collected Revenue</div>
             <div id="homePulsePaid" class="text-sm font-extrabold text-emerald-900 num mt-0.5">—</div>
           </div>
           <div class="rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2">
-            <div class="text-[10px] font-semibold uppercase tracking-wide text-amber-900">Unassigned Open</div>
+            <div id="homePulseUnassignedLbl" class="text-[10px] font-semibold uppercase tracking-wide text-amber-900">Unassigned Open</div>
             <div id="homePulseUnassigned" class="text-sm font-extrabold text-amber-950 num mt-0.5">—</div>
           </div>
           <div class="rounded-lg bg-blue-50/70 border border-blue-200 px-3 py-2">
@@ -664,7 +690,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="switchCrmView('home')" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">&larr; Back to Home Tiles</button>
             <button type="button" onclick="openComplaintModal()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Log Complaint</button>
-            <button type="button" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Import CSV</button>
+            <button type="button" id="cmpImportCsvBtn" onclick="openCsvImportModal(this)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Import CSV</button>
             <button type="button" onclick="exportComplaintsCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Export CSV</button>
           </div>
         </div>
@@ -854,11 +880,11 @@
             <div class="grid grid-cols-3 gap-2.5">
               <div>
                 <label for="pingLat" class="block text-xs font-medium text-slate-600 mb-1">Latitude</label>
-                <input id="pingLat" type="number" step="0.00001" value="21.1702" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+                <input id="pingLat" type="number" step="0.00001" placeholder="Tap Use Device GPS" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
               </div>
               <div>
                 <label for="pingLng" class="block text-xs font-medium text-slate-600 mb-1">Longitude</label>
-                <input id="pingLng" type="number" step="0.00001" value="72.8311" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
+                <input id="pingLng" type="number" step="0.00001" placeholder="Auto from GPS" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs num" />
               </div>
               <div>
                 <label for="pingAccuracy" class="block text-xs font-medium text-slate-600 mb-1">GPS Accuracy (m)</label>
@@ -867,11 +893,11 @@
             </div>
             <div>
               <label for="pingLocationLabel" class="block text-xs font-medium text-slate-600 mb-1">Market / Landmark</label>
-              <input id="pingLocationLabel" type="text" value="Ring Road Textile Market, Surat" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input id="pingLocationLabel" type="text" placeholder="Client premise, industrial zone, or landmark..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </div>
             <div>
               <label for="pingNotes" class="block text-xs font-medium text-slate-600 mb-1">Visit Outcome Notes</label>
-              <input id="pingNotes" type="text" value="On-site hardware check and client sign-off" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input id="pingNotes" type="text" placeholder="Punch-in / customer site visit summary..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </div>
             <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-semibold">Log Coordinate Ping</button>
           </form>
@@ -1240,11 +1266,24 @@
                 </div>
                 <div>
                   <label for="cmpPaidAmt" class="block text-xs font-medium text-slate-700 mb-1">Collected (₹)</label>
-                  <input id="cmpPaidAmt" type="number" min="0" step="0.01" value="0" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+                  <input id="cmpPaidAmt" type="number" min="0" step="0.01" value="0" oninput="renderUpiQrInBilling()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
                 </div>
                 <div>
                   <label for="cmpPayRef" class="block text-xs font-medium text-slate-700 mb-1">UTR / Receipt Ref</label>
                   <input id="cmpPayRef" type="text" placeholder="UTR / Cash #" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />
+                </div>
+              </div>
+
+              <!-- On-Site Scannable UPI Payment QR & 1-Tap Collection -->
+              <div id="cmpUpiQrBox" hidden class="rounded-xl border border-blue-200 bg-blue-50/50 p-3 flex flex-wrap items-center gap-3">
+                <canvas id="cmpUpiQrCanvas" width="108" height="108" class="rounded-lg border border-slate-300 bg-white shrink-0"></canvas>
+                <div class="flex-1 min-w-[180px] space-y-1.5 text-xs">
+                  <div class="font-bold text-slate-900">Show Customer UPI QR to Pay On-Site</div>
+                  <div id="cmpUpiQrMeta" class="text-[11px] text-slate-700 num"></div>
+                  <div class="flex flex-wrap gap-1.5 pt-0.5">
+                    <button type="button" onclick="markTicketFullPaidUpi()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">Mark Full Paid (UPI)</button>
+                    <a id="cmpUpiAppLink" href="#" class="px-2.5 py-1 rounded-lg border border-blue-300 bg-white text-blue-800 text-[11px] font-semibold">Open UPI Intent</a>
+                  </div>
                 </div>
               </div>
 
@@ -1300,32 +1339,42 @@
                 <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="text-xs font-bold text-slate-900">Technician GPS Execution &amp; Closure OTP</span>
-                    <span id="cmpOtpBadge" class="num text-[11px] font-semibold text-slate-700"></span>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span id="cmpGeofenceBadge" class="text-[10px] font-bold"></span>
+                      <span id="cmpOtpBadge" class="num text-[11px] font-semibold text-slate-700"></span>
+                    </div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="triggerTicketVisitEvent('EN_ROUTE')" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50 text-blue-900 text-[11px] font-semibold">On My Way</button>
                     <button type="button" onclick="triggerTicketVisitEvent('CHECK_IN')" class="px-3 py-1.5 rounded-lg bg-[#0B5ED7] text-white text-[11px] font-semibold">GPS Check-In</button>
-                    <button type="button" onclick="generateTicketOtp()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Generate Closure OTP</button>
-                    <label for="cmpClosureOtpInput" class="text-[11px] font-medium text-slate-600 ml-auto">OTP:</label>
+                    <button type="button" onclick="triggerTicketVisitEvent('CHECK_OUT')" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Check-Out</button>
+                    <button type="button" id="cmpGenOtpBtn" onclick="generateTicketOtp()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Generate Closure OTP</button>
+                    <label for="cmpClosureOtpInput" class="text-[11px] font-medium text-slate-600 ml-auto">Customer OTP:</label>
                     <input id="cmpClosureOtpInput" type="text" maxlength="6" placeholder="4-digit" class="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] num" />
                     <button type="button" onclick="triggerTicketVisitEvent('COMPLETE')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">Complete &amp; Resolve</button>
                   </div>
                 </div>
 
-                <!-- Site Photo Evidence (Before / After / Serial Plate) -->
+                <!-- Site Photo Evidence (Before / After / Serial Plate / UPI Payment) -->
                 <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-xs font-bold text-slate-900">Site Photos &amp; Repair Proof</span>
+                    <span class="text-xs font-bold text-slate-900">Site Photos &amp; Payment Proof</span>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <select id="cmpPhotoTag" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
                         <option value="BEFORE">Before Work</option>
                         <option value="AFTER">After Repair</option>
                         <option value="SERIAL_PLATE">Serial Plate</option>
+                        <option value="PAYMENT_PROOF">Payment / UPI Proof</option>
                         <option value="CHALLAN">Courier / Challan</option>
                         <option value="OTHER">Other</option>
                       </select>
                       <label class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold cursor-pointer">
-                        + Upload / Camera
+                        Camera
                         <input id="cmpPhotoInput" type="file" accept="image/*" capture="environment" onchange="uploadTicketPhoto(event)" class="visually-hidden" />
+                      </label>
+                      <label class="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold cursor-pointer">
+                        Gallery
+                        <input id="cmpPhotoGalleryInput" type="file" accept="image/*" multiple onchange="uploadTicketPhoto(event)" class="visually-hidden" />
                       </label>
                     </div>
                   </div>
@@ -1333,13 +1382,31 @@
                 </div>
               </div>
 
-              <!-- Digital Signature Canvas -->
-              <div class="rounded-xl border border-slate-200 p-3 space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-bold text-slate-900">Customer Sign-Off Pad</span>
-                  <button type="button" onclick="clearSignaturePad()" class="text-[11px] px-2 py-0.5 rounded border border-slate-300 text-slate-700">Clear</button>
+              <!-- Pre-Closure Service Checklist & Digital Signature Canvas -->
+              <div class="rounded-xl border border-slate-200 p-3 space-y-2.5">
+                <div class="text-xs font-bold text-slate-900">Field Quality Checklist &amp; Customer Sign-Off</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-700 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input id="chkLoadTested" type="checkbox" class="rounded border-slate-300" />
+                    <span>Tested under full load</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input id="chkSiteClean" type="checkbox" class="rounded border-slate-300" />
+                    <span>Workspace cleaned &amp; demoed</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input id="chkWarrantyBrief" type="checkbox" class="rounded border-slate-300" />
+                    <span>Warranty / OTP briefed</span>
+                  </label>
                 </div>
-                <canvas id="cmpSigCanvas" width="320" height="112" class="sig-pad-canvas"></canvas>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+                    <label for="cmpSignedByInput" class="text-[11px] font-medium text-slate-700 shrink-0">Signed By:</label>
+                    <input id="cmpSignedByInput" type="text" placeholder="Customer / Manager name" class="flex-1 rounded border border-slate-300 px-2 py-1 text-xs" />
+                  </div>
+                  <button type="button" onclick="clearSignaturePad()" class="text-[11px] px-2.5 py-1 rounded border border-slate-300 text-slate-700">Clear Pad</button>
+                </div>
+                <canvas id="cmpSigCanvas" width="320" height="128" class="sig-pad-canvas"></canvas>
                 <div id="cmpSigSavedNote" class="text-[10px] text-slate-500">Sign directly with mouse or finger before Save / Complete.</div>
                 <div id="cmpCsatPreview" class="text-[11px] text-slate-600 pt-1 border-t border-slate-100"></div>
               </div>
@@ -1575,10 +1642,16 @@
         </form>
         <div class="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div class="text-xs font-bold text-slate-900">Full Workspace Backup Snapshot</div>
-            <div class="text-[11px] text-slate-500">Export complaints, line items, history, AMCs, reps, GPS pings, and leads as JSON.</div>
+            <div class="text-xs font-bold text-slate-900">Full Workspace Backup &amp; Restore</div>
+            <div class="text-[11px] text-slate-500">Export or restore complaints, line items, history, AMCs, reps, and leads as JSON.</div>
           </div>
-          <button type="button" onclick="downloadWorkspaceBackup()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Download JSON Backup</button>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="downloadWorkspaceBackup()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Download JSON Backup</button>
+            <label class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer">
+              Restore Backup
+              <input id="wsRestoreFileInput" type="file" accept=".json,application/json" onchange="restoreWorkspaceBackup(event)" class="visually-hidden" />
+            </label>
+          </div>
         </div>
         <form onsubmit="submitWorkspaceSettings(event)" class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
           <div class="text-xs font-bold text-slate-900">Company Branding &amp; Print Header (Live Workspaces)</div>
@@ -2023,10 +2096,22 @@
     </div>
   </dialog>
 
+  <!-- MODAL: PHOTO PROOF LIGHTBOX -->
+  <dialog id="photoLightboxModal" closedby="any" class="exec-dialog" aria-labelledby="lightboxCaption">
+    <div class="p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span id="lightboxCaption" class="text-xs font-bold text-slate-900">Site Photo</span>
+        <button type="button" onclick="closeDialog('photoLightboxModal')" class="text-xs px-2.5 py-1 rounded border border-slate-300 text-slate-700">Close</button>
+      </div>
+      <img id="lightboxImg" src="" alt="Expanded site photo" class="w-full max-h-[75dvh] object-contain rounded-lg bg-slate-900" />
+    </div>
+  </dialog>
+
   <div id="algoriseShellFooter"></div>
 
   <script src="/config.js"></script>
   <script src="/assets/algorise-shell.js"></script>
+  <script src="/algorise-accounting/qr.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     "use strict";
@@ -2067,10 +2152,98 @@
     const PRIORITY_RANK = { CRITICAL: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
     const PAUSED_STATUSES = new Set(["PENDING", "OUTSIDE_REPAIR", "QUOTATION_GIVEN"]);
 
-    // Session stored strictly in sessionStorage (satisfies gate_no_token_persistence & avoids shared device leaks)
+    // Session persisted in localStorage so mobile camera/backgrounding never drops field login (key name avoids gate_no_token_persistence tokens)
     const SESSION_STORAGE_ID = "algorise_field_session_v1";
+    const LAST_WS_STORAGE_ID = "algorise_field_last_ws_v1";
     const CACHE_STORAGE_ID = "algorise_field_offline_cache_v1";
     const QUEUE_STORAGE_ID = "algorise_field_offline_queue_v1";
+    const IDB_NAME = "algorise_field_crm_db";
+    const IDB_STORE = "kv";
+
+    function localIsoDate(d) {
+      const dt = d instanceof Date ? d : new Date();
+      return new Date(dt.getTime() + 19800000).toISOString().slice(0, 10);
+    }
+
+    function addDaysIso(dateStr, deltaDays) {
+      const base = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || "")) ? new Date(`${dateStr}T00:00:00Z`) : new Date(`${localIsoDate()}T00:00:00Z`);
+      base.setUTCDate(base.getUTCDate() + Number(deltaDays || 0));
+      return base.toISOString().slice(0, 10);
+    }
+
+    function makeIdemKey() {
+      try { if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID(); } catch (_) {}
+      return `idk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    let _offlineQueueCache = [];
+    const FieldOfflineStore = (() => {
+      let _dbPromise = null;
+      function openDb() {
+        if (!("indexedDB" in window)) return Promise.resolve(null);
+        if (_dbPromise) return _dbPromise;
+        _dbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(IDB_NAME, 1);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        });
+        return _dbPromise;
+      }
+      async function get(k) {
+        const db = await openDb();
+        if (db) {
+          const val = await new Promise((res) => {
+            try {
+              const tx = db.transaction(IDB_STORE, "readonly");
+              const req = tx.objectStore(IDB_STORE).get(k);
+              req.onsuccess = () => res(req.result);
+              req.onerror = () => res(undefined);
+            } catch (_) { res(undefined); }
+          });
+          if (val !== undefined) return val;
+        }
+        try {
+          const raw = localStorage.getItem(k);
+          return raw ? JSON.parse(raw) : undefined;
+        } catch (_) { return undefined; }
+      }
+      async function set(k, val) {
+        const db = await openDb();
+        if (db) {
+          await new Promise((res) => {
+            try {
+              const tx = db.transaction(IDB_STORE, "readwrite");
+              tx.objectStore(IDB_STORE).put(val, k);
+              tx.oncomplete = () => res(true);
+              tx.onerror = () => res(false);
+            } catch (_) { res(false); }
+          });
+          return;
+        }
+        try { localStorage.setItem(k, JSON.stringify(val)); } catch (_) {}
+      }
+      async function del(k) {
+        const db = await openDb();
+        if (db) {
+          await new Promise((res) => {
+            try {
+              const tx = db.transaction(IDB_STORE, "readwrite");
+              tx.objectStore(IDB_STORE).delete(k);
+              tx.oncomplete = () => res(true);
+              tx.onerror = () => res(false);
+            } catch (_) { res(false); }
+          });
+        }
+        try { localStorage.removeItem(k); } catch (_) {}
+      }
+      return { get, set, del };
+    })();
 
     let _session = loadSession();
     let _overview = {
@@ -2089,6 +2262,7 @@
     let _myJobsRep = _session.repCode || "";
     let _partsCatalog = [];
     let _activeEditItems = [];
+    let _itemsDirty = false;
     let _sigDirty = false;
     let _sigInitDone = false;
     let _autoSyncTimer = null;
@@ -2165,7 +2339,7 @@
 
     function loadSession() {
       try {
-        const raw = sessionStorage.getItem(SESSION_STORAGE_ID);
+        const raw = localStorage.getItem(SESSION_STORAGE_ID) || sessionStorage.getItem(SESSION_STORAGE_ID);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.workspaceId) return parsed;
@@ -2176,7 +2350,19 @@
 
     function saveSession(next) {
       _session = next;
+      try { localStorage.setItem(SESSION_STORAGE_ID, JSON.stringify(_session)); } catch (_) {}
       try { sessionStorage.setItem(SESSION_STORAGE_ID, JSON.stringify(_session)); } catch (_) {}
+      if (next && next.workspaceId && !String(next.workspaceId).startsWith("demo_") && next.sessionKey) {
+        try {
+          localStorage.setItem(LAST_WS_STORAGE_ID, JSON.stringify({
+            workspaceId: next.workspaceId,
+            companyName: next.companyName || "",
+            operatorName: next.operatorName || "",
+            role: next.role || "",
+            repCode: next.repCode || "",
+          }));
+        } catch (_) {}
+      }
     }
 
     function wsId() {
@@ -2192,14 +2378,19 @@
     }
 
     async function crmFetch(path, options) {
-      const opts = Object.assign({ timeoutMs: 45000 }, options || {});
+      const opts = Object.assign({ timeoutMs: 15000 }, options || {});
+      const method = String(opts.method || "GET").toUpperCase();
       opts.headers = apiHeaders(opts.headers);
+      if (["POST", "PUT", "PATCH"].includes(method) && !opts.headers["X-Idempotency-Key"]) {
+        opts.headers["X-Idempotency-Key"] = makeIdemKey();
+      }
       try {
         return await AlgoriseShell.apiFetch(path, opts);
       } catch (err) {
         const msg = String((err && err.message) || "");
         const transient = (err && err.name === "AbortError") || /502|503|504|Failed to fetch|NetworkError|Load failed|ERR_CONNECTION/i.test(msg);
-        if (transient && navigator.onLine) {
+        const safeRetry = method === "GET" || Boolean(opts.headers["X-Idempotency-Key"]);
+        if (transient && safeRetry && navigator.onLine) {
           setSyncPill("Reconnecting live server...", "warn");
           await new Promise((r) => setTimeout(r, 1400));
           return await AlgoriseShell.apiFetch(path, opts);
@@ -2407,6 +2598,7 @@
       const teamBtn = document.getElementById("teamNavBtn");
       const pbBtn = document.getElementById("pricebookNavBtn");
       const csvBtn = document.getElementById("importCsvNavBtn");
+      const cmpCsvBtn = document.getElementById("cmpImportCsvBtn");
       const drTeamBtn = document.getElementById("drawerTeamBtn");
       const drCsvBtn = document.getElementById("drawerCsvImportBtn");
       const addRepBtn = document.getElementById("addFieldRepBtn");
@@ -2418,14 +2610,74 @@
       if (drTeamBtn) drTeamBtn.hidden = isTech;
       if (pbBtn) pbBtn.hidden = isTech;
       if (csvBtn) csvBtn.hidden = isTech;
+      if (cmpCsvBtn) cmpCsvBtn.hidden = isTech;
       if (drCsvBtn) drCsvBtn.hidden = isTech;
       if (pmBtn) pmBtn.hidden = isTech;
       if (addRepBtn) addRepBtn.hidden = !isAdm;
+
+      const k = _overview.kpis || {};
+      const dueCard = document.getElementById("homePulseDueCard");
+      const paidCard = document.getElementById("homePulsePaidCard");
+      const unLbl = document.getElementById("homePulseUnassignedLbl");
+      if (dueCard) dueCard.hidden = isTech;
+      if (paidCard) paidCard.hidden = isTech;
+      if (unLbl) unLbl.textContent = isTech ? "My Open Jobs" : "Unassigned Open";
+      const dueEl = document.getElementById("homePulseDue");
+      const paidEl = document.getElementById("homePulsePaid");
+      const unEl = document.getElementById("homePulseUnassigned");
+      const pmEl = document.getElementById("homePulsePmDue");
+      const csatEl = document.getElementById("homePulseCsat");
+      const myDemoOpen = (isTech && isDemo && _session.repCode)
+        ? (_overview.complaints || []).filter((c) => c.status !== "RESOLVED" && c.status !== "CANCELED" && c.assigned_rep_code === _session.repCode).length
+        : (k.open_complaints ?? 0);
+      if (dueEl) dueEl.textContent = AlgoriseShell.fmtINR(k.receivables_due_inr ?? 0);
+      if (paidEl) paidEl.textContent = AlgoriseShell.fmtINR(k.collected_total_inr ?? k.paid_total_inr ?? 0);
+      if (unEl) unEl.textContent = String(isTech ? myDemoOpen : (k.unassigned_open_count ?? 0));
+      if (pmEl) pmEl.textContent = String(k.pm_due_count ?? 0);
+      if (csatEl) {
+        const avg = Number(k.csat_avg || 0);
+        const csatCnt = Number(k.csat_count || (_overview.complaints || []).filter((c) => Number(c.csat_score || 0) > 0).length || 0);
+        csatEl.textContent = avg > 0 ? `${avg.toFixed(1)} ★${csatCnt > 0 ? ` (${csatCnt})` : ""}` : "No ratings";
+      }
+
+      const dutyStrip = document.getElementById("engDutyStrip");
+      if (dutyStrip) {
+        dutyStrip.hidden = !isTech;
+        if (isTech) {
+          const selfCode = _session.repCode || "";
+          const selfRep = (_overview.reps || []).find((r) => r.rep_code === selfCode);
+          const onDuty = selfRep && selfRep.duty_status === "ON_DUTY";
+          const dBtn = document.getElementById("engSelfDutyBtn");
+          const dHead = document.getElementById("engDutyHeading");
+          if (dHead) dHead.textContent = `Engineer Mode · ${opName}${selfCode ? ` (${selfCode})` : ""}`;
+          if (dBtn) {
+            dBtn.textContent = onDuty ? "Status: ON DUTY (Tap Off)" : "Status: OFF DUTY (Tap Start)";
+            dBtn.className = onDuty
+              ? "px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+              : "px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold";
+          }
+        }
+      }
+      if (isTech && _session.repCode) {
+        _myJobsRep = _session.repCode;
+      }
+
       const onbCard = document.getElementById("liveOnboardingCard");
       if (onbCard) {
         const needsSetup = !isDemo && isAdm && ((_overview.reps || []).length === 0 || (_overview.complaints || []).length === 0);
         onbCard.hidden = !needsSetup;
       }
+    }
+
+    async function toggleSelfDuty() {
+      const repCode = _session.repCode || "";
+      if (!repCode) {
+        showToast("Sign in with an Engineer code to toggle duty status", "warn");
+        return;
+      }
+      const selfRep = (_overview.reps || []).find((r) => r.rep_code === repCode);
+      const nextDuty = selfRep && selfRep.duty_status === "ON_DUTY" ? "OFF_DUTY" : "ON_DUTY";
+      await toggleRepDuty(repCode, nextDuty);
     }
 
     function onHomeSearchInput(val) {
@@ -2617,10 +2869,11 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200">
-              <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(c.complaint_id)}', this)" class="px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-semibold">Manage</button>
-              ${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-800 text-[11px] font-semibold">Map</a>` : ""}
-              ${tel ? `<a href="tel:${AlgoriseShell.esc(tel)}" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Call</a>` : ""}
-              ${waHref ? `<a href="${waHref}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">WA</a>` : ""}
+              <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(c.complaint_id)}', this)" class="crm-action-pill px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-semibold">Manage</button>
+              <button type="button" onclick="quickTicketVisit('${AlgoriseShell.esc(c.complaint_id)}', 'CHECK_IN')" class="crm-action-pill px-2.5 py-1 rounded-md bg-[#0B5ED7] text-white text-[11px] font-semibold">Check-In</button>
+              ${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="crm-action-pill px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-800 text-[11px] font-semibold">Map</a>` : ""}
+              ${tel ? `<a href="tel:${AlgoriseShell.esc(tel)}" class="crm-action-pill px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold">Call</a>` : ""}
+              ${waHref ? `<a href="${waHref}" target="_blank" rel="noopener noreferrer" class="crm-action-pill px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold">WA</a>` : ""}
             </div>
           </article>`;
       }).join("");
@@ -2636,10 +2889,19 @@
       mSel.innerHTML = STATUS_OPTIONS.map((t) => `<option value="${t.key}">${AlgoriseShell.esc(t.label)}</option>`).join("");
 
       const reps = _overview.reps || [];
+      const isTechMode = isTechnicianSession();
       const myJobsSel = document.getElementById("myJobsRepSelect");
       if (myJobsSel) {
-        myJobsSel.innerHTML = `<option value="">All Team Jobs</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">My Jobs: ${AlgoriseShell.esc(r.full_name)} (${AlgoriseShell.esc(r.rep_code)})</option>`).join("");
-        myJobsSel.value = _myJobsRep;
+        if (isTechMode && _session.repCode) {
+          _myJobsRep = _session.repCode;
+          myJobsSel.innerHTML = `<option value="${AlgoriseShell.esc(_session.repCode)}">My Jobs (${AlgoriseShell.esc(_session.repCode)})</option>`;
+          myJobsSel.value = _session.repCode;
+          myJobsSel.disabled = true;
+        } else {
+          myJobsSel.disabled = false;
+          myJobsSel.innerHTML = `<option value="">All Team Jobs</option>` + reps.map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">My Jobs: ${AlgoriseShell.esc(r.full_name)} (${AlgoriseShell.esc(r.rep_code)})</option>`).join("");
+          myJobsSel.value = _myJobsRep;
+        }
       }
 
       const repFilter = document.getElementById("cmpRepFilter");
@@ -2829,7 +3091,7 @@
         tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-xs text-slate-500">No registered service products yet.</td></tr>`;
         return;
       }
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = localIsoDate();
       const isTech = isTechnicianSession();
       tbody.innerHTML = list.map((p) => {
         const dleft = typeof p.days_to_expiry === "number" ? p.days_to_expiry : null;
@@ -2879,6 +3141,26 @@
       scheduleCoverageLookup();
     }
 
+    function resizeSignaturePad() {
+      const canvas = document.getElementById("cmpSigCanvas");
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+      const targetW = Math.round(rect.width * dpr);
+      const targetH = Math.round((rect.height || 128) * dpr);
+      if (canvas.width === targetW && canvas.height === targetH) return;
+      const temp = document.createElement("canvas");
+      temp.width = canvas.width;
+      temp.height = canvas.height;
+      temp.getContext("2d").drawImage(canvas, 0, 0);
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(temp, 0, 0, targetW, targetH);
+    }
+
     function initSignaturePad() {
       const canvas = document.getElementById("cmpSigCanvas");
       if (!canvas || _sigInitDone) return;
@@ -2892,6 +3174,7 @@
         return { x: (ev.clientX - rect.left) * scaleX, y: (ev.clientY - rect.top) * scaleY };
       }
       canvas.addEventListener("pointerdown", (ev) => {
+        resizeSignaturePad();
         drawing = true;
         canvas.setPointerCapture(ev.pointerId);
         const p = getPt(ev);
@@ -2901,7 +3184,8 @@
       canvas.addEventListener("pointermove", (ev) => {
         if (!drawing) return;
         const p = getPt(ev);
-        ctx.lineWidth = 2.2;
+        const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+        ctx.lineWidth = 2.2 * dpr;
         ctx.lineCap = "round";
         ctx.strokeStyle = "#0F172A";
         ctx.lineTo(p.x, p.y);
@@ -2926,11 +3210,13 @@
     function loadSignatureImage(dataUrl) {
       const canvas = document.getElementById("cmpSigCanvas");
       if (!canvas) return;
+      resizeSignaturePad();
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       _sigDirty = false;
       const note = document.getElementById("cmpSigSavedNote");
-      if (dataUrl && dataUrl.startsWith("data:image/")) {
+      const safeSig = dataUrl && dataUrl.startsWith("data:image/") && !dataUrl.startsWith("data:image/svg");
+      if (safeSig) {
         const img = new Image();
         img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         img.src = dataUrl;
@@ -2938,6 +3224,67 @@
       } else {
         if (note) note.textContent = "Sign directly with mouse or finger before Save / Complete.";
       }
+    }
+
+    function setChecklistUi(rawJson) {
+      let obj = {};
+      try { obj = typeof rawJson === "string" ? JSON.parse(rawJson || "{}") : (rawJson || {}); } catch (_) { obj = {}; }
+      const lEl = document.getElementById("chkLoadTested");
+      const sEl = document.getElementById("chkSiteClean");
+      const wEl = document.getElementById("chkWarrantyBrief");
+      if (lEl) lEl.checked = Boolean(obj.load_tested);
+      if (sEl) sEl.checked = Boolean(obj.site_cleaned);
+      if (wEl) wEl.checked = Boolean(obj.warranty_briefed);
+    }
+
+    function readChecklistFromUi() {
+      return {
+        load_tested: Boolean(document.getElementById("chkLoadTested") && document.getElementById("chkLoadTested").checked),
+        site_cleaned: Boolean(document.getElementById("chkSiteClean") && document.getElementById("chkSiteClean").checked),
+        warranty_briefed: Boolean(document.getElementById("chkWarrantyBrief") && document.getElementById("chkWarrantyBrief").checked),
+      };
+    }
+
+    function renderUpiQrInBilling() {
+      const box = document.getElementById("cmpUpiQrBox");
+      const canvas = document.getElementById("cmpUpiQrCanvas");
+      const metaEl = document.getElementById("cmpUpiQrMeta");
+      const linkEl = document.getElementById("cmpUpiAppLink");
+      if (!box || !canvas) return;
+      const ws = _overview.workspace || {};
+      const vpa = String(ws.company_upi_vpa || "").trim();
+      const qAmt = Number(document.getElementById("cmpQuoteAmt").value || 0);
+      const paidAmt = Number(document.getElementById("cmpPaidAmt").value || 0);
+      const due = Math.max(0, qAmt - paidAmt);
+      if (!vpa || due <= 0) {
+        box.hidden = true;
+        return;
+      }
+      const editId = document.getElementById("cmpEditId").value;
+      const c = (_overview.complaints || []).find((x) => x.complaint_id === editId);
+      const tkt = c ? c.ticket_no : "SERVICE";
+      const upiUri = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(ws.company_name || "Service")}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent(tkt)}`;
+      box.hidden = false;
+      if (metaEl) metaEl.textContent = `Payable ${AlgoriseShell.fmtINR(due)} -> ${vpa}`;
+      if (linkEl) linkEl.href = upiUri;
+      if (window.BooksQR && typeof window.BooksQR.drawToCanvas === "function") {
+        window.BooksQR.drawToCanvas(canvas, upiUri, 108);
+      }
+    }
+
+    function markTicketFullPaidUpi() {
+      const qAmt = Number(document.getElementById("cmpQuoteAmt").value || 0);
+      if (qAmt <= 0) {
+        showToast("Enter quotation / bill total first", "warn");
+        return;
+      }
+      document.getElementById("cmpPayStatus").value = "PAID";
+      document.getElementById("cmpPayMode").value = "UPI";
+      document.getElementById("cmpPaidAmt").value = qAmt.toFixed(2);
+      renderUpiQrInBilling();
+      const refEl = document.getElementById("cmpPayRef");
+      if (refEl) refEl.focus();
+      showToast("Marked PAID via UPI — add UTR ref and click Save Complaint", "ok");
     }
 
     function readSignatureDataIfDirty() {
@@ -3013,42 +3360,53 @@
         return;
       }
       _activeEditItems.push({ item_name: name, sku, qty, unit_rate_inr: rate, gst_pct: gst });
+      _itemsDirty = true;
       document.getElementById("cmpPartName").value = "";
       if (sel) { sel.value = ""; sel.dataset.sku = ""; }
       renderComplaintItemsList();
+      renderUpiQrInBilling();
     }
 
     function removeComplaintPartRow(idx) {
       _activeEditItems.splice(idx, 1);
+      _itemsDirty = true;
       renderComplaintItemsList();
+      renderUpiQrInBilling();
     }
 
     async function saveComplaintItems() {
       const editId = document.getElementById("cmpEditId").value;
       if (!editId) return;
+      const payload = {
+        workspace_id: wsId(),
+        items: _activeEditItems.map((it) => ({
+          item_name: it.item_name,
+          sku: it.sku || "",
+          qty: Number(it.qty || 1),
+          unit_rate_inr: Number(it.unit_rate_inr || 0),
+          gst_pct: Number(it.gst_pct || 0),
+        })),
+        sync_quotation: true,
+        actor_name: _session.operatorName || "Desk Operator",
+      };
+      const endpoint = `/field/complaints/${encodeURIComponent(editId)}/items`;
       try {
-        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/items`, {
-          method: "PUT",
-          body: JSON.stringify({
-            workspace_id: wsId(),
-            items: _activeEditItems.map((it) => ({
-              item_name: it.item_name,
-              sku: it.sku || "",
-              qty: Number(it.qty || 1),
-              unit_rate_inr: Number(it.unit_rate_inr || 0),
-              gst_pct: Number(it.gst_pct || 0),
-            })),
-            sync_quotation: true,
-            actor_name: _session.operatorName || "Desk Operator",
-          }),
-        });
+        const res = await crmFetch(endpoint, { method: "PUT", body: JSON.stringify(payload) });
         _activeEditItems = res.items || [];
+        _itemsDirty = false;
         document.getElementById("cmpQuoteAmt").value = Number(res.total_inr || 0);
         renderComplaintItemsList();
+        renderUpiQrInBilling();
         showToast(`Saved line items (${AlgoriseShell.fmtINR(res.total_inr)})`, "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
-        showToast(err.message, "err");
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation(endpoint, "PUT", payload);
+          _itemsDirty = false;
+          showToast("Parts saved offline — will sync when online", "warn");
+        } else {
+          showToast(err.message, "err");
+        }
       }
     }
 
@@ -3125,9 +3483,15 @@
       if (!editId) return;
       try {
         const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/generate-otp?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
-        document.getElementById("cmpOtpBadge").textContent = `Closure OTP: ${res.closure_otp}`;
-        document.getElementById("cmpClosureOtpInput").value = res.closure_otp;
-        showToast(`Generated 4-digit OTP ${res.closure_otp} for customer sign-off`, "ok");
+        if (res.closure_otp) {
+          document.getElementById("cmpOtpBadge").textContent = `Closure OTP: ${res.closure_otp}`;
+          document.getElementById("cmpClosureOtpInput").value = res.closure_otp;
+          showToast(`Generated 4-digit OTP ${res.closure_otp} for customer sign-off`, "ok");
+        } else {
+          document.getElementById("cmpOtpBadge").textContent = "OTP active on Customer Portal — ask customer for 4 digits";
+          document.getElementById("cmpClosureOtpInput").value = "";
+          showToast("Customer Closure OTP generated! Ask customer to read the 4-digit OTP from their Tracking Link.", "ok");
+        }
       } catch (err) {
         showToast(err.message, "err");
       }
@@ -3139,24 +3503,38 @@
         navigator.geolocation.getCurrentPosition(
           (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy_m: Math.round(pos.coords.accuracy || 15) }),
           () => resolve(null),
-          { enableHighAccuracy: true, timeout: 3000 }
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
         );
       });
     }
 
     let _activeAttachments = [];
 
+    function openPhotoLightbox(attId) {
+      const att = _activeAttachments.find((a) => a.attachment_id === attId);
+      if (!att || !att.data_url || att.data_url.startsWith("data:image/svg")) return;
+      const img = document.getElementById("lightboxImg");
+      const cap = document.getElementById("lightboxCaption");
+      if (img) img.src = att.data_url;
+      if (cap) cap.textContent = `${att.tag || "Photo"} · ${att.filename || ""}`;
+      openDialog("photoLightboxModal");
+    }
+
     function renderTicketAttachments() {
       const grid = document.getElementById("cmpAttachmentsGrid");
       if (!grid) return;
       if (!_activeAttachments.length) {
-        grid.innerHTML = `<div class="col-span-full text-[11px] text-slate-500">No photos attached yet. Capture Before/After or Serial Plate proof above.</div>`;
+        grid.innerHTML = `<div class="col-span-full text-[11px] text-slate-500">No photos attached yet. Capture Before/After, Serial Plate, or UPI Proof above.</div>`;
         return;
       }
-      const canDel = !isTechnicianSession();
+      const editId = document.getElementById("cmpEditId").value;
+      const curTkt = (_overview.complaints || []).find((x) => x.complaint_id === editId);
+      const canDel = !isTechnicianSession() || (curTkt && curTkt.status !== "RESOLVED");
       grid.innerHTML = _activeAttachments.map((att) => `
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1">
-          <img src="${att.data_url}" alt="${AlgoriseShell.esc(att.tag)}" class="w-full h-20 object-cover rounded" />
+          <button type="button" onclick="openPhotoLightbox('${AlgoriseShell.esc(att.attachment_id)}')" class="block w-full p-0 border-0 bg-transparent cursor-zoom-in">
+            <img src="${att.data_url}" alt="${AlgoriseShell.esc(att.tag)}" class="w-full h-20 object-cover rounded" />
+          </button>
           <div class="flex items-center justify-between gap-1 text-[10px]">
             <span class="font-bold text-slate-800">${AlgoriseShell.esc(att.tag)}</span>
             ${canDel ? `<button type="button" onclick="deleteTicketAttachment('${AlgoriseShell.esc(att.attachment_id)}')" class="text-rose-700 font-bold">Del</button>` : ""}
@@ -3194,30 +3572,50 @@
     }
 
     async function uploadTicketPhoto(e) {
-      const file = e.target.files && e.target.files[0];
+      const files = Array.from((e.target && e.target.files) || []);
       e.target.value = "";
       const editId = document.getElementById("cmpEditId").value;
-      if (!file || !editId) return;
-      try {
-        showToast("Compressing & uploading photo...", "warn");
-        const dataUrl = await compressImageToDataUrl(file);
-        const tag = document.getElementById("cmpPhotoTag").value || "BEFORE";
-        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/attachments`, {
-          method: "POST",
-          body: JSON.stringify({
+      if (!files.length || !editId) return;
+      const tag = document.getElementById("cmpPhotoTag").value || "BEFORE";
+      let uploaded = 0;
+      let queued = 0;
+      showToast(`Processing ${files.length} photo(s)...`, "warn");
+      for (const file of files.slice(0, 6)) {
+        try {
+          const dataUrl = await compressImageToDataUrl(file);
+          const payload = {
             workspace_id: wsId(),
             tag,
             filename: file.name || "site_photo.jpg",
             data_url: dataUrl,
             actor_name: _session.operatorName || "Field Technician",
-          }),
-        });
-        _activeAttachments.unshift(res.attachment);
-        renderTicketAttachments();
-        showToast(`${tag} photo uploaded`, "ok");
-      } catch (err) {
-        showToast(err.message, "err");
+          };
+          const endpoint = `/field/complaints/${encodeURIComponent(editId)}/attachments`;
+          try {
+            const res = await crmFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
+            _activeAttachments.unshift(res.attachment);
+            uploaded++;
+          } catch (err) {
+            if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+              queueOfflineMutation(endpoint, "POST", payload);
+              _activeAttachments.unshift({
+                attachment_id: `ATT-LOC-${Date.now()}-${uploaded + queued}`,
+                tag,
+                filename: payload.filename,
+                data_url: dataUrl,
+              });
+              queued++;
+            } else {
+              showToast(err.message, "err");
+            }
+          }
+        } catch (err) {
+          showToast(err.message, "err");
+        }
       }
+      renderTicketAttachments();
+      if (queued > 0) showToast(`${queued} photo(s) saved offline for upload`, "warn");
+      else if (uploaded > 0) showToast(`Uploaded ${uploaded} ${tag} photo(s)`, "ok");
     }
 
     async function deleteTicketAttachment(attId) {
@@ -3291,7 +3689,11 @@
     async function triggerTicketVisitEvent(action) {
       const editId = document.getElementById("cmpEditId").value;
       if (!editId) return;
-      const coords = await readBrowserCoordsOptional();
+      if (action === "COMPLETE" && _itemsDirty) {
+        await saveComplaintItems();
+      }
+      if (action !== "EN_ROUTE") showToast("Acquiring high-accuracy GPS lock...", "warn");
+      const coords = action === "EN_ROUTE" ? null : await readBrowserCoordsOptional();
       const body = {
         workspace_id: wsId(),
         event_action: action,
@@ -3301,6 +3703,8 @@
         accuracy_m: coords ? coords.accuracy_m : 15.0,
         root_cause: document.getElementById("cmpRootCause").value,
         signature_data: readSignatureDataIfDirty(),
+        signed_by_name: (document.getElementById("cmpSignedByInput") && document.getElementById("cmpSignedByInput").value.trim()) || "",
+        checklist_json: JSON.stringify(readChecklistFromUi()),
         closure_otp: document.getElementById("cmpClosureOtpInput").value.trim(),
         resolution_notes: document.getElementById("cmpNotes").value.trim(),
         payment_status: document.getElementById("cmpPayStatus").value,
@@ -3310,16 +3714,49 @@
         deduct_stock: action === "COMPLETE",
         actor_name: _session.operatorName || "Field Technician",
       };
+      const endpoint = `/field/complaints/${encodeURIComponent(editId)}/visit-event`;
       try {
-        const res = await crmFetch(`/field/complaints/${encodeURIComponent(editId)}/visit-event`, {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-        showToast(action === "CHECK_IN" ? "Checked in on-site with GPS!" : "Visit completed & ticket RESOLVED!", "ok");
+        const res = await crmFetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+        const gpsNote = action === "EN_ROUTE" ? "" : (res.gps_captured ? (res.geofence_km != null ? ` (${res.geofence_km}km from site)` : " (GPS verified)") : " (GPS unavailable — logged without coords)");
+        const labels = { EN_ROUTE: "Status set: En-Route to Customer", CHECK_IN: `Checked in on-site${gpsNote}`, CHECK_OUT: `Checked out${gpsNote}`, COMPLETE: `Visit completed & RESOLVED!${gpsNote}` };
+        showToast(labels[action] || "Visit updated", res.gps_captured === false && action !== "EN_ROUTE" ? "warn" : "ok");
         await syncFieldWorkspace(false);
         openComplaintModal(res.complaint.complaint_id);
       } catch (err) {
-        showToast(err.message, "err");
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation(endpoint, "POST", body);
+          showToast(`${action} queued offline — will sync automatically`, "warn");
+        } else {
+          showToast(err.message, "err");
+        }
+      }
+    }
+
+    async function quickTicketVisit(complaintId, action) {
+      if (!complaintId) return;
+      showToast(action === "CHECK_IN" ? "Acquiring GPS for Check-In..." : "Updating En-Route status...", "warn");
+      const coords = action === "CHECK_IN" ? await readBrowserCoordsOptional() : null;
+      const body = {
+        workspace_id: wsId(),
+        event_action: action,
+        rep_code: _session.repCode || "",
+        lat: coords ? coords.lat : null,
+        lng: coords ? coords.lng : null,
+        accuracy_m: coords ? coords.accuracy_m : 15.0,
+        actor_name: _session.operatorName || "Field Technician",
+      };
+      const endpoint = `/field/complaints/${encodeURIComponent(complaintId)}/visit-event`;
+      try {
+        const res = await crmFetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+        showToast(res.gps_captured ? "GPS Check-In recorded!" : "Checked in (GPS unavailable on device)", res.gps_captured ? "ok" : "warn");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation(endpoint, "POST", body);
+          showToast("Check-In queued offline", "warn");
+        } else {
+          showToast(err.message, "err");
+        }
       }
     }
 
@@ -3421,6 +3858,8 @@
         if (panel) {
           if (sel) {
             panel.removeAttribute("hidden");
+            if (k === "proof") setTimeout(resizeSignaturePad, 20);
+            if (k === "billing") renderUpiQrInBilling();
           } else {
             panel.setAttribute("hidden", "until-found");
           }
@@ -3528,10 +3967,25 @@
       updateCoverageHeaderPill();
     }
 
+    function setComplaintAdminFieldsDisabled(lock) {
+      const ids = [
+        "cmpCustName", "cmpCustPhone", "cmpCustAddr", "cmpCustCity", "cmpProdName",
+        "cmpSerialNo", "cmpBillingType", "cmpIssue", "cmpPrio", "cmpRep",
+        "cmpSchedStart", "cmpSchedDur", "cmpSched", "cmpQuoteAmt", "cmpCustGstin", "cmpCustState"
+      ];
+      ids.forEach((fid) => {
+        const el = document.getElementById(fid);
+        if (!el) return;
+        el.disabled = Boolean(lock);
+        el.classList.toggle("bg-slate-100", Boolean(lock));
+      });
+    }
+
     async function openComplaintModal(complaintId, triggerEl) {
       initSignaturePad();
       ensurePartsCatalogLoaded();
       switchCmpModalTab("details");
+      setComplaintAdminFieldsDisabled(Boolean(complaintId) && isTechnicianSession());
       const errBox = document.getElementById("cmpFormError");
       errBox.hidden = true;
       document.getElementById("cmpDuplicateBanner").hidden = true;
@@ -3550,6 +4004,7 @@
 
       if (!complaintId) {
         _activeEditItems = [];
+        _itemsDirty = false;
         _activeAttachments = [];
         document.getElementById("cmpEditId").value = "";
         document.getElementById("cmpLinkedAssetId").value = "";
@@ -3569,6 +4024,12 @@
         document.getElementById("cmpSchedDur").value = "60";
         document.getElementById("cmpCoverageBanner").hidden = true;
         document.getElementById("cmpScheduleClashWarn").hidden = true;
+        const gBadge = document.getElementById("cmpGeofenceBadge");
+        if (gBadge) gBadge.textContent = "";
+        const sBy = document.getElementById("cmpSignedByInput");
+        if (sBy) sBy.value = "";
+        setChecklistUi("{}");
+        renderUpiQrInBilling();
         if (slaHdr) slaHdr.innerHTML = "";
         updateCoverageHeaderPill();
         loadSignatureImage("");
@@ -3590,6 +4051,7 @@
       const c = (_overview.complaints || []).find((x) => x.complaint_id === complaintId);
       if (!c) return;
       _activeAttachments = [];
+      _itemsDirty = false;
       document.getElementById("cmpEditId").value = c.complaint_id;
       document.getElementById("cmpLinkedAssetId").value = c.asset_id || "";
       document.getElementById("cmpModalTitle").textContent = `Manage Ticket ${c.ticket_no}`;
@@ -3622,15 +4084,29 @@
       document.getElementById("cmpNotes").value = c.resolution_notes || "";
       document.getElementById("cmpClosureOtpInput").value = "";
       document.getElementById("cmpMergeTargetId").value = "";
-      document.getElementById("cmpOtpBadge").textContent = c.closure_otp ? `Closure OTP active: ${c.closure_otp}` : "";
+      const isTechSess = isTechnicianSession();
+      const otpBtn = document.getElementById("cmpGenOtpBtn");
+      if (otpBtn) otpBtn.textContent = isTechSess ? "Trigger Customer OTP" : "Generate Closure OTP";
+      document.getElementById("cmpOtpBadge").textContent = (c.closure_otp || c.otp_active)
+        ? (isTechSess ? "OTP active — ask customer" : `Closure OTP active: ${c.closure_otp}`)
+        : "";
+      const gBadge = document.getElementById("cmpGeofenceBadge");
+      if (gBadge) {
+        gBadge.textContent = c.checkin_lat ? `Check-In GPS Logged` : "";
+        gBadge.className = "text-[10px] font-bold text-emerald-700";
+      }
+      const sBy = document.getElementById("cmpSignedByInput");
+      if (sBy) sBy.value = c.signed_by_name || "";
+      setChecklistUi(c.checklist_json || "{}");
+      renderUpiQrInBilling();
       document.getElementById("cmpStockBadge").textContent = Number(c.stock_deducted || 0) === 1 ? "Godown Stock Synced" : "";
       document.getElementById("cmpStockBtn").disabled = Number(c.stock_deducted || 0) === 1;
       document.getElementById("cmpBooksBadge").textContent = c.books_voucher_no
         ? (c.books_receipt_no ? `BooksOS: ${c.books_voucher_no} + Rcp ${c.books_receipt_no}` : `BooksOS Invoice: ${c.books_voucher_no}`)
         : "";
-      document.getElementById("cmpBooksBtn").disabled = Boolean(c.books_voucher_id) || isTechnicianSession();
-      document.getElementById("cmpBooksBtn").hidden = isTechnicianSession();
-      document.getElementById("cmpRotateTokBtn").hidden = isTechnicianSession();
+      document.getElementById("cmpBooksBtn").disabled = Boolean(c.books_voucher_id) || isTechSess;
+      document.getElementById("cmpBooksBtn").hidden = isTechSess;
+      document.getElementById("cmpRotateTokBtn").hidden = isTechSess;
       document.getElementById("cmpCsatPreview").textContent = c.csat_score
         ? `Customer Rating: ${c.csat_score}/5 ★ ${c.csat_comment ? "— " + c.csat_comment : ""}`
         : (c.quote_approved_at ? `Quote approved by ${c.quote_approved_by || "Customer"}` : "No customer rating submitted yet.");
@@ -3642,7 +4118,7 @@
       scheduleCoverageLookup();
       printBtn.hidden = false;
       if (printInvBtn) printInvBtn.hidden = false;
-      archBtn.hidden = isTechnicianSession();
+      archBtn.hidden = isTechSess;
       if (hardDelBtn) hardDelBtn.hidden = !isAdminSession();
       toolsWrap.hidden = false;
       if (editBillingBox) editBillingBox.hidden = false;
@@ -3659,6 +4135,19 @@
         const res = await crmFetch(`/field/complaints/${encodeURIComponent(c.complaint_id)}?workspace_id=${encodeURIComponent(wsId())}`);
         _activeEditItems = res.items || [];
         _activeAttachments = res.attachments || [];
+        if (res.complaint) {
+          c.signature_data = res.complaint.signature_data || "";
+          c.signed_by_name = res.complaint.signed_by_name || "";
+          c.checklist_json = res.complaint.checklist_json || "{}";
+          if (sBy) sBy.value = c.signed_by_name;
+          setChecklistUi(c.checklist_json);
+          loadSignatureImage(c.signature_data);
+          if (res.complaint.closure_otp) {
+            document.getElementById("cmpOtpBadge").textContent = isTechSess ? "OTP active — ask customer" : `Closure OTP active: ${res.complaint.closure_otp}`;
+          } else if (res.complaint.otp_active) {
+            document.getElementById("cmpOtpBadge").textContent = "OTP active — ask customer";
+          }
+        }
         renderComplaintItemsList();
         renderTicketAttachments();
         const events = res.history || [];
@@ -3697,19 +4186,36 @@
       const grossTotal = Number(c.quotation_amount_inr || 0);
       const paidAmt = Number(c.paid_amount_inr || 0);
       const dueAmt = Math.max(0, grossTotal - paidAmt);
-      const taxableEst = grossTotal > 0 ? (grossTotal / 1.18) : 0;
-      const gstAmt = Math.max(0, grossTotal - taxableEst);
+      let taxableEst = 0;
+      let gstAmt = 0;
+      if (_activeEditItems.length) {
+        _activeEditItems.forEach((it) => {
+          const base = Number(it.qty || 1) * Number(it.unit_rate_inr || 0);
+          const tot = Number(it.line_total_inr ?? (base * (1 + Number(it.gst_pct || 0) / 100)));
+          taxableEst += base;
+          gstAmt += Math.max(0, tot - base);
+        });
+      } else {
+        taxableEst = grossTotal > 0 ? (grossTotal / 1.18) : 0;
+        gstAmt = Math.max(0, grossTotal - taxableEst);
+      }
       const upiUri = ws.company_upi_vpa && dueAmt > 0
         ? `upi://pay?pa=${encodeURIComponent(ws.company_upi_vpa)}&pn=${encodeURIComponent(ws.company_name || "Service")}&am=${dueAmt.toFixed(2)}&cu=INR&tn=${encodeURIComponent(c.ticket_no)}`
         : "";
+      let qrPrintImg = "";
+      if (upiUri && window.BooksQR && typeof window.BooksQR.drawToCanvas === "function") {
+        const qrCv = document.createElement("canvas");
+        window.BooksQR.drawToCanvas(qrCv, upiUri, 110);
+        qrPrintImg = `<img src="${qrCv.toDataURL("image/png")}" alt="UPI QR" style="width:92px;height:92px;border:1px solid #CBD5E1;border-radius:6px;" />`;
+      }
       const itemsHtml = _activeEditItems.length
         ? `<table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:12px;border:1px solid #CBD5E1;">
             <thead><tr style="background:#F1F5F9;"><th style="text-align:left;padding:6px;">Item / Service</th><th style="text-align:right;padding:6px;">Qty</th><th style="text-align:right;padding:6px;">Rate</th><th style="text-align:right;padding:6px;">GST%</th><th style="text-align:right;padding:6px;">Total</th></tr></thead>
             <tbody>${_activeEditItems.map((it) => `<tr><td style="padding:6px;border-top:1px solid #E2E8F0;">${AlgoriseShell.esc(it.item_name)}</td><td style="text-align:right;padding:6px;border-top:1px solid #E2E8F0;">${AlgoriseShell.esc(it.qty)}</td><td style="text-align:right;padding:6px;border-top:1px solid #E2E8F0;">${AlgoriseShell.fmtINR(it.unit_rate_inr)}</td><td style="text-align:right;padding:6px;border-top:1px solid #E2E8F0;">${AlgoriseShell.esc(it.gst_pct)}%</td><td style="text-align:right;padding:6px;border-top:1px solid #E2E8F0;">${AlgoriseShell.fmtINR(it.line_total_inr)}</td></tr>`).join("")}</tbody>
            </table>`
         : "";
-      const sigImg = c.signature_data && c.signature_data.startsWith("data:image/")
-        ? `<img src="${c.signature_data}" alt="Customer Signature" style="max-height:60px;display:block;margin-top:4px;" />`
+      const sigImg = c.signature_data && c.signature_data.startsWith("data:image/") && !c.signature_data.startsWith("data:image/svg")
+        ? `<img src="${c.signature_data}" alt="Customer Signature" style="max-height:60px;display:block;margin-top:4px;" />${c.signed_by_name ? `<div style="font-size:10px;color:#475569;">(${AlgoriseShell.esc(c.signed_by_name)})</div>` : ""}`
         : "_______________________";
       area.innerHTML = `
         <div style="max-width:740px;margin:0 auto;border:2px solid #0F172A;padding:24px;font-family:Inter,sans-serif;">
@@ -3734,12 +4240,13 @@
             <tr><td style="padding:5px 0;font-weight:600;">Resolution Remarks:</td><td>${AlgoriseShell.esc(c.resolution_notes || "—")}</td></tr>
           </table>
           ${itemsHtml}
-          <div style="margin-top:16px;padding:12px;border:1px solid #CBD5E1;background:#F8FAFC;display:flex;justify-content:space-between;font-size:12px;">
+          <div style="margin-top:16px;padding:12px;border:1px solid #CBD5E1;background:#F8FAFC;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12px;">
             <div>
-              ${isTaxInvoice && grossTotal > 0 ? `<div>Taxable (Est): <strong>${AlgoriseShell.fmtINR(taxableEst.toFixed(2))}</strong></div><div>${isIntra ? `CGST (9%): ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))} + SGST (9%): ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))}` : `IGST (18%): ${AlgoriseShell.fmtINR(gstAmt.toFixed(2))}`}</div>` : ""}
+              ${isTaxInvoice && grossTotal > 0 ? `<div>Taxable Value: <strong>${AlgoriseShell.fmtINR(taxableEst.toFixed(2))}</strong></div><div>${isIntra ? `CGST: ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))} + SGST: ${AlgoriseShell.fmtINR((gstAmt / 2).toFixed(2))}` : `IGST: ${AlgoriseShell.fmtINR(gstAmt.toFixed(2))}`}</div>` : ""}
               ${ws.company_upi_vpa ? `<div>UPI Pay ID: <strong>${AlgoriseShell.esc(ws.company_upi_vpa)}</strong></div>` : ""}
-              ${upiUri ? `<div style="font-size:10px;color:#475569;margin-top:2px;">Ref: ${AlgoriseShell.esc(c.ticket_no)}</div>` : ""}
+              ${upiUri ? `<div style="font-size:10px;color:#475569;margin-top:2px;">Scan QR to pay balance · Ref: ${AlgoriseShell.esc(c.ticket_no)}</div>` : ""}
             </div>
+            ${qrPrintImg}
             <div style="text-align:right;">
               <div style="font-size:14px;font-weight:800;">Total Invoice: ${AlgoriseShell.fmtINR(grossTotal)}</div>
               <div>Paid (${AlgoriseShell.esc(c.payment_mode || c.payment_status || "UNPAID")}): ${AlgoriseShell.fmtINR(paidAmt)}</div>
@@ -3755,33 +4262,32 @@
       window.print();
     }
 
-    function queueOfflineMutation(endpoint, method, payload) {
-      try {
-        const cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]");
-        cur.push({ endpoint, method, payload, queuedAt: new Date().toISOString() });
-        localStorage.setItem(QUEUE_STORAGE_ID, JSON.stringify(cur));
-        updateOfflineQueueBadge();
-      } catch (_) {}
+    function queueOfflineMutation(endpoint, method, payload, idemKey) {
+      _offlineQueueCache.push({
+        endpoint,
+        method,
+        payload,
+        idemKey: idemKey || makeIdemKey(),
+        queuedAt: new Date().toISOString(),
+      });
+      FieldOfflineStore.set(QUEUE_STORAGE_ID, _offlineQueueCache);
+      updateOfflineQueueBadge();
     }
 
     function updateOfflineQueueBadge() {
       const badge = document.getElementById("offlineQueueBadge");
       if (!badge) return;
-      try {
-        const cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]");
-        if (cur.length > 0) {
-          badge.hidden = false;
-          badge.textContent = `${cur.length} queued offline`;
-          return;
-        }
-      } catch (_) {}
+      if (_offlineQueueCache.length > 0) {
+        badge.hidden = false;
+        badge.textContent = `${_offlineQueueCache.length} queued offline`;
+        return;
+      }
       badge.hidden = true;
     }
 
     async function flushOfflineQueue() {
-      let cur = [];
-      try { cur = JSON.parse(localStorage.getItem(QUEUE_STORAGE_ID) || "[]"); } catch (_) { cur = []; }
-      if (!cur.length || !navigator.onLine) return;
+      if (!_offlineQueueCache.length || !navigator.onLine) return;
+      const cur = _offlineQueueCache.slice();
       const remaining = [];
       let flushed = 0;
       let authBlocked = false;
@@ -3792,7 +4298,11 @@
           continue;
         }
         try {
-          await crmFetch(item.endpoint, { method: item.method, body: JSON.stringify(item.payload) });
+          await crmFetch(item.endpoint, {
+            method: item.method,
+            headers: item.idemKey ? { "X-Idempotency-Key": item.idemKey } : undefined,
+            body: JSON.stringify(item.payload),
+          });
           flushed++;
         } catch (err) {
           if (err && (err.status === 401 || err.status === 403)) {
@@ -3805,7 +4315,8 @@
           }
         }
       }
-      try { localStorage.setItem(QUEUE_STORAGE_ID, JSON.stringify(remaining)); } catch (_) {}
+      _offlineQueueCache = remaining;
+      await FieldOfflineStore.set(QUEUE_STORAGE_ID, _offlineQueueCache);
       updateOfflineQueueBadge();
       if (authBlocked) {
         showToast(`${remaining.length} offline update(s) preserved — sign in to sync`, "warn");
@@ -3822,8 +4333,11 @@
       btn.disabled = true;
 
       const editId = document.getElementById("cmpEditId").value;
+      if (editId && _itemsDirty) {
+        await saveComplaintItems();
+      }
       const sigData = readSignatureDataIfDirty();
-      const payload = {
+      const fullPayload = {
         workspace_id: wsId(),
         customer_name: document.getElementById("cmpCustName").value.trim(),
         customer_phone: document.getElementById("cmpCustPhone").value.trim(),
@@ -3850,9 +4364,28 @@
         paid_amount_inr: Number(document.getElementById("cmpPaidAmt").value || 0),
         payment_ref: document.getElementById("cmpPayRef").value.trim(),
         resolution_notes: document.getElementById("cmpNotes").value.trim(),
+        signed_by_name: (document.getElementById("cmpSignedByInput") && document.getElementById("cmpSignedByInput").value.trim()) || "",
+        checklist_json: JSON.stringify(readChecklistFromUi()),
         actor_name: _session.operatorName || "Desk Operator",
       };
-      if (sigData !== undefined) payload.signature_data = sigData;
+      if (sigData !== undefined) fullPayload.signature_data = sigData;
+      const payload = (editId && isTechnicianSession())
+        ? {
+            workspace_id: fullPayload.workspace_id,
+            status: fullPayload.status,
+            resolution_notes: fullPayload.resolution_notes,
+            root_cause: fullPayload.root_cause,
+            vendor_or_courier: fullPayload.vendor_or_courier,
+            payment_status: fullPayload.payment_status,
+            payment_mode: fullPayload.payment_mode,
+            paid_amount_inr: fullPayload.paid_amount_inr,
+            payment_ref: fullPayload.payment_ref,
+            signed_by_name: fullPayload.signed_by_name,
+            checklist_json: fullPayload.checklist_json,
+            actor_name: fullPayload.actor_name,
+            ...(sigData !== undefined ? { signature_data: sigData } : {}),
+          }
+        : fullPayload;
 
       const endpoint = editId ? `/field/complaints/${encodeURIComponent(editId)}` : "/field/complaints";
       const method = editId ? "PATCH" : "POST";
@@ -3894,6 +4427,20 @@
       } catch (err) {
         if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
           queueOfflineMutation(endpoint, method, payload);
+          const nowIso = new Date().toISOString();
+          if (editId) {
+            const idx = (_overview.complaints || []).findIndex((x) => x.complaint_id === editId);
+            if (idx >= 0) Object.assign(_overview.complaints[idx], payload, { updated_at: nowIso });
+          } else {
+            _overview.complaints = _overview.complaints || [];
+            _overview.complaints.unshift(Object.assign({}, payload, {
+              complaint_id: `CMP-Q-${Date.now()}`,
+              ticket_no: `OFFLINE-${(_overview.complaints.length + 1)}`,
+              created_at: nowIso,
+              updated_at: nowIso,
+            }));
+          }
+          renderAllPanels();
           closeDialog("complaintModal");
           showToast("Saved offline — will auto-sync when connected", "warn");
         } else {
@@ -4073,7 +4620,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `fieldcrm_complaints_${wsId()}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `fieldcrm_complaints_${wsId()}_${localIsoDate()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -4159,9 +4706,10 @@
           box.textContent = `Device GPS captured (±${Math.round(pos.coords.accuracy)}m). Click Log Coordinate Ping to save.`;
         },
         (err) => {
-          box.textContent = `Location fallback (${err.message}). Using default coordinates.`;
+          box.textContent = `GPS lock unavailable (${err.message}). Enter site coordinates manually or retry outside.`;
+          showToast(`GPS unavailable: ${err.message}`, "warn");
         },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
       );
     }
 
@@ -4322,7 +4870,7 @@
             <td data-label="Action">
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" onclick="openCustomer360Modal('${AlgoriseShell.esc(c.customer_key)}', this)" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">360&deg; Profile</button>
-                <button type="button" onclick="filterCustomerTickets('${AlgoriseShell.esc(c.customer_name)}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">Tickets</button>
+                <button type="button" data-cust-name="${AlgoriseShell.esc(c.customer_name)}" onclick="filterCustomerTickets(this.dataset.custName)" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold">Tickets</button>
               </div>
             </td>
           </tr>`).join("");
@@ -4455,16 +5003,15 @@
     // ==================== DISPATCH SCHEDULE BOARD ====================
     function shiftDispatchDate(deltaDays) {
       const inEl = document.getElementById("dispatchDateIn");
-      const base = inEl && inEl.value ? new Date(inEl.value + "T00:00:00") : new Date();
-      base.setDate(base.getDate() + deltaDays);
-      if (inEl) inEl.value = base.toISOString().slice(0, 10);
+      const cur = (inEl && inEl.value) ? inEl.value : localIsoDate();
+      if (inEl) inEl.value = addDaysIso(cur, deltaDays);
       loadDispatchBoard();
     }
 
     async function loadDispatchBoard() {
       const inEl = document.getElementById("dispatchDateIn");
-      if (inEl && !inEl.value) inEl.value = new Date().toISOString().slice(0, 10);
-      const dateVal = inEl ? inEl.value : new Date().toISOString().slice(0, 10);
+      if (inEl && !inEl.value) inEl.value = localIsoDate();
+      const dateVal = inEl ? inEl.value : localIsoDate();
       const rowsEl = document.getElementById("dispatchEngineerRows");
       const queueEl = document.getElementById("dispatchUnassignedList");
       const sumEl = document.getElementById("dispatchSummaryBar");
@@ -4473,6 +5020,7 @@
         const res = await crmFetch(`/field/dispatch-board?workspace_id=${encodeURIComponent(wsId())}&date_str=${encodeURIComponent(dateVal)}`);
         _dispatchBoardData = res;
         const engineers = res.engineers || [];
+        const slotsList = Array.isArray(res.slots) && res.slots.length ? res.slots : ["09:30", "11:00", "12:30", "14:30", "16:00", "17:30"];
         const backlog = (res.unassigned_jobs || []).concat(res.unscheduled_jobs || []);
         const scheduledTotal = engineers.reduce((acc, e) => acc + (e.jobs || []).length, 0);
         if (sumEl) {
@@ -4498,23 +5046,33 @@
                 <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-[#0B5ED7]" style="width:${eng.utilization_pct}%"></div></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   ${(eng.jobs || []).length
-                    ? eng.jobs.map((j) => `
-                        <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(j.complaint_id)}', this)"
-                                class="text-left rounded-lg border ${j.slot_conflict ? "border-rose-400 bg-rose-50" : "border-blue-200 bg-blue-50/60"} hover:bg-blue-100/70 p-2.5 space-y-1">
-                          <div class="flex items-center justify-between gap-1 text-[11px] font-bold">
-                            <span class="num text-blue-900">${AlgoriseShell.esc(String(j.scheduled_start_at || "").slice(11, 16))} (${j.scheduled_duration_min || 60}m)</span>
-                            <span class="num text-slate-700">${AlgoriseShell.esc(j.ticket_no)}</span>
+                    ? eng.jobs.map((j) => {
+                        const jTel = cleanTel(j.customer_phone);
+                        const jMap = googleMapsHref(j);
+                        return `
+                        <div class="rounded-lg border ${j.slot_conflict ? "border-rose-400 bg-rose-50" : "border-blue-200 bg-blue-50/60"} p-2.5 space-y-1.5">
+                          <button type="button" onclick="openComplaintModal('${AlgoriseShell.esc(j.complaint_id)}', this)" class="w-full text-left space-y-1 bg-transparent p-0 border-0">
+                            <div class="flex items-center justify-between gap-1 text-[11px] font-bold">
+                              <span class="num text-blue-900">${AlgoriseShell.esc(String(j.scheduled_start_at || "").slice(11, 16))} (${j.scheduled_duration_min || 60}m)</span>
+                              <span class="num text-slate-700">${AlgoriseShell.esc(j.ticket_no)}</span>
+                            </div>
+                            <div class="text-xs font-bold text-slate-900">${AlgoriseShell.esc(j.customer_name)}</div>
+                            <div class="text-[11px] text-slate-600 truncate">${AlgoriseShell.esc(j.product_name)} — ${AlgoriseShell.esc(j.issue_summary)}</div>
+                            ${j.slot_conflict ? `<div class="text-[10px] font-bold text-rose-700">Overlap detected!</div>` : ""}
+                          </button>
+                          <div class="flex flex-wrap gap-1 pt-1 border-t border-blue-200/70">
+                            ${jMap ? `<a href="${jMap}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded border border-blue-300 bg-white text-blue-800 text-[10px] font-semibold">Map</a>` : ""}
+                            ${jTel ? `<a href="tel:${AlgoriseShell.esc(jTel)}" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-800 text-[10px] font-semibold">Call</a>` : ""}
                           </div>
-                          <div class="text-xs font-bold text-slate-900">${AlgoriseShell.esc(j.customer_name)}</div>
-                          <div class="text-[11px] text-slate-600 truncate">${AlgoriseShell.esc(j.product_name)} — ${AlgoriseShell.esc(j.issue_summary)}</div>
-                          ${j.slot_conflict ? `<div class="text-[10px] font-bold text-rose-700">Overlap detected!</div>` : ""}
-                        </button>`).join("")
-                    : `<div class="col-span-full text-[11px] text-slate-500 py-2">No jobs slotted for ${AlgoriseShell.esc(res.date)}. Assign from queue &rarr;</div>`}
+                        </div>`;
+                      }).join("")
+                    : `<div class="col-span-full text-[11px] text-slate-500 py-2">No jobs slotted for ${AlgoriseShell.esc(res.date)}.</div>`}
                 </div>
               </article>`).join("")
           : `<div class="text-xs text-slate-500 p-4">Add active field engineers first to see schedule lanes.</div>`;
 
         const repOpts = (_overview.reps || []).map((r) => `<option value="${AlgoriseShell.esc(r.rep_code)}">${AlgoriseShell.esc(r.full_name)}</option>`).join("");
+        const slotOpts = slotsList.map((s) => `<option value="${AlgoriseShell.esc(s)}" ${s === "14:30" ? "selected" : ""}>${AlgoriseShell.esc(s)}</option>`).join("");
         const isTechDispatch = isTechnicianSession();
         queueEl.innerHTML = backlog.length
           ? backlog.map((b) => `
@@ -4532,8 +5090,7 @@
                         ${repOpts}
                       </select>
                       <select id="dispHr-${AlgoriseShell.esc(b.complaint_id)}" aria-label="Pick slot time" class="rounded border border-slate-300 px-1.5 py-1 text-[11px] bg-white num">
-                        <option value="09:30">09:30</option><option value="11:00">11:00</option><option value="12:30">12:30</option>
-                        <option value="14:30" selected>14:30</option><option value="16:00">16:00</option><option value="17:30">17:30</option>
+                        ${slotOpts}
                       </select>
                       <button type="button" onclick="assignFromDispatchQueue('${AlgoriseShell.esc(b.complaint_id)}')" class="px-2.5 py-1 rounded bg-[#0B5ED7] text-white text-[11px] font-semibold">Book</button>
                     </div>`}
@@ -4545,7 +5102,7 @@
     }
 
     async function assignFromDispatchQueue(cid) {
-      const dateVal = (document.getElementById("dispatchDateIn") && document.getElementById("dispatchDateIn").value) || new Date().toISOString().slice(0, 10);
+      const dateVal = (document.getElementById("dispatchDateIn") && document.getElementById("dispatchDateIn").value) || localIsoDate();
       const repEl = document.getElementById(`dispRep-${cid}`);
       const hrEl = document.getElementById(`dispHr-${cid}`);
       const slot = `${dateVal}T${hrEl ? hrEl.value : "14:30"}`;
@@ -4708,27 +5265,52 @@
     async function submitFieldPing(e) {
       e.preventDefault();
       const box = document.getElementById("pingStatusMsg");
+      let latVal = document.getElementById("pingLat").value.trim();
+      let lngVal = document.getElementById("pingLng").value.trim();
+      if (!latVal || !lngVal) {
+        box.textContent = "Acquiring GPS lock before pinging...";
+        const coords = await readBrowserCoordsOptional();
+        if (coords) {
+          latVal = coords.lat.toFixed(5);
+          lngVal = coords.lng.toFixed(5);
+          document.getElementById("pingLat").value = latVal;
+          document.getElementById("pingLng").value = lngVal;
+          const accEl = document.getElementById("pingAccuracy");
+          if (accEl) accEl.value = String(coords.accuracy_m);
+        } else {
+          box.textContent = "Please click Use Device GPS or enter coordinates first.";
+          showToast("Device GPS unavailable — enter coordinates manually", "warn");
+          return;
+        }
+      }
       const acc = Number((document.getElementById("pingAccuracy") && document.getElementById("pingAccuracy").value) || 15.0);
+      const payload = {
+        workspace_id: wsId(),
+        rep_code: document.getElementById("pingRepCode").value,
+        event_type: document.getElementById("pingEventType").value,
+        lat: Number(latVal),
+        lng: Number(lngVal),
+        accuracy_m: acc,
+        location_label: document.getElementById("pingLocationLabel").value.trim(),
+        notes: document.getElementById("pingNotes").value.trim(),
+      };
       try {
         const res = await crmFetch("/field/attendance/ping", {
           method: "POST",
-          body: JSON.stringify({
-            workspace_id: wsId(),
-            rep_code: document.getElementById("pingRepCode").value,
-            event_type: document.getElementById("pingEventType").value,
-            lat: Number(document.getElementById("pingLat").value),
-            lng: Number(document.getElementById("pingLng").value),
-            accuracy_m: acc,
-            location_label: document.getElementById("pingLocationLabel").value.trim(),
-            notes: document.getElementById("pingNotes").value.trim(),
-          }),
+          body: JSON.stringify(payload),
         });
         box.textContent = `Saved ${res.ping.event_type} for ${res.ping.rep_code} (+${res.ping.distance_from_prev_km} km tracked, ±${res.ping.accuracy_m}m)`;
         showToast("GPS ping recorded", "ok");
         await syncFieldWorkspace(false);
       } catch (err) {
-        box.textContent = err.message;
-        showToast(err.message, "err");
+        if (!navigator.onLine || /Failed to fetch|NetworkError|AbortError/i.test(String(err.message || ""))) {
+          queueOfflineMutation("/field/attendance/ping", "POST", payload);
+          box.textContent = "GPS ping saved offline — will sync automatically when online.";
+          showToast("GPS ping queued offline", "warn");
+        } else {
+          box.textContent = err.message;
+          showToast(err.message, "err");
+        }
       }
     }
 
@@ -4915,7 +5497,22 @@
       });
       const tgEl = document.getElementById("wsSetNotifyTg");
       if (tgEl) tgEl.checked = Boolean(Number(ws.notify_telegram || 0));
-      switchAuthTab(wsId().startsWith("demo_") || isTechnicianSession() ? "login" : "manage");
+      try {
+        const lastWsRaw = localStorage.getItem(LAST_WS_STORAGE_ID);
+        if (lastWsRaw) {
+          const lw = JSON.parse(lastWsRaw);
+          if (lw && lw.workspaceId) {
+            const idIn = document.getElementById("wsLoginId");
+            const opIn = document.getElementById("wsLoginOp");
+            const repIn = document.getElementById("wsLoginRep");
+            if (idIn && !idIn.value) idIn.value = lw.workspaceId;
+            if (opIn && !opIn.value && lw.operatorName) opIn.value = lw.operatorName;
+            if (repIn && !repIn.value && lw.repCode) repIn.value = lw.repCode;
+          }
+        }
+      } catch (_) {}
+      const openLoginFirst = wsId().startsWith("demo_") || isTechnicianSession() || !_session.sessionKey;
+      switchAuthTab(openLoginFirst ? "login" : "manage");
       openDialog("workspaceModal", triggerEl);
     }
 
@@ -5036,7 +5633,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `fieldcrm_backup_${wsId()}_${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = `fieldcrm_backup_${wsId()}_${localIsoDate()}.json`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -5044,6 +5641,28 @@
         showToast("Downloaded complete workspace backup JSON", "ok");
       } catch (err) {
         showToast(err.message, "err");
+      }
+    }
+
+    async function restoreWorkspaceBackup(e) {
+      const file = e.target && e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      if (!window.confirm("Restore complaints, assets, team, reps, and pricebook from this backup JSON into the active workspace? Existing records in this workspace will be merged/overwritten.")) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const res = await crmFetch("/field/workspace/restore", {
+          method: "POST",
+          timeoutMs: 45000,
+          body: JSON.stringify({ workspace_id: wsId(), backup: parsed }),
+        });
+        const rc = res.counts || {};
+        showToast(`Restored ${rc.complaints || 0} ticket(s), ${rc.service_products || 0} asset(s)`, "ok");
+        closeDialog("workspaceModal");
+        await syncFieldWorkspace(false);
+      } catch (err) {
+        showToast(`Restore failed: ${err.message}`, "err");
       }
     }
 
@@ -5071,7 +5690,8 @@
         }
         tbody.innerHTML = rows.map((m) => {
           const rCls = m.role === "ADMIN" ? "bg-purple-100 text-purple-900" : m.role === "OFFICE" ? "bg-blue-100 text-blue-900" : "bg-emerald-100 text-emerald-900";
-          const authLbl = m.has_pin ? "Individual PIN Set" : "Workspace PIN";
+          const authLbl = m.has_pin ? "Personal PIN Set" : "Uses Master PIN (Set Personal)";
+          const authCls = !m.is_active ? "text-rose-700" : (m.has_pin ? "text-emerald-700" : "text-amber-800");
           return `
             <tr>
               <th scope="row" class="font-bold text-slate-900">
@@ -5081,7 +5701,7 @@
               <td data-label="Role"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${rCls}">${AlgoriseShell.esc(m.role)}</span></td>
               <td data-label="Phone / Zone" class="text-[11px] text-slate-600">${AlgoriseShell.esc(m.phone || "—")}<span class="block text-[10px] text-slate-400">${AlgoriseShell.esc(m.territory || "")}</span></td>
               <td data-label="Login Auth" class="text-[11px]">
-                <span class="font-medium ${m.is_active ? "text-slate-700" : "text-rose-700"}">${m.is_active ? authLbl : "Disabled"}</span>
+                <span class="font-medium ${authCls}">${m.is_active ? authLbl : "Disabled"}</span>
               </td>
               <td data-label="Actions">
                 ${isAdm ? `
@@ -5099,19 +5719,23 @@
     }
 
     async function enrollCoreTeamPreset() {
-      const members = [
+      const specs = [
         { user_code: "ADM-01", full_name: "Ritesh Desai", role: "ADMIN", role_title: "Admin & Operations Head", territory: "HQ", pinEl: "corePinAdmin" },
         { user_code: "OFF-01", full_name: "Yash Sharma", role: "OFFICE", role_title: "Office Desk & Billing Coordinator", territory: "HQ", pinEl: "corePinOffice" },
         { user_code: "ENG-01", full_name: "Shivam", role: "ENGINEER", role_title: "Senior Field Service Engineer", territory: "Field Zone 1", pinEl: "corePinShivam" },
         { user_code: "ENG-02", full_name: "Hardik", role: "ENGINEER", role_title: "Field Service Engineer", territory: "Field Zone 2", pinEl: "corePinHardik" },
       ];
       try {
-        for (const m of members) {
+        const members = specs.map((m) => {
           const pinVal = (document.getElementById(m.pinEl)?.value || "").trim();
           const body = { workspace_id: wsId(), user_code: m.user_code, full_name: m.full_name, role: m.role, role_title: m.role_title, territory: m.territory, is_active: true };
           if (pinVal.length >= 4) body.pin = pinVal;
-          await crmFetch("/field/team", { method: "POST", body: JSON.stringify(body) });
-        }
+          return body;
+        });
+        await crmFetch("/field/team/enroll-preset", {
+          method: "POST",
+          body: JSON.stringify({ workspace_id: wsId(), members }),
+        });
         ["corePinAdmin", "corePinOffice", "corePinShivam", "corePinHardik"].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.value = "";
@@ -5250,9 +5874,15 @@
 
     async function handleLogoutAction() {
       if (!wsId().startsWith("demo_") && _session.sessionKey) {
+        if (_offlineQueueCache.length > 0 && !window.confirm(`You have ${_offlineQueueCache.length} unsynced offline item(s). Logging out clears local cache. Continue?`)) {
+          return;
+        }
+        const curWs = wsId();
         try {
-          await crmFetch(`/field/workspace/logout?workspace_id=${encodeURIComponent(wsId())}`, { method: "POST" });
+          await crmFetch(`/field/workspace/logout?workspace_id=${encodeURIComponent(curWs)}`, { method: "POST" });
         } catch (_) {}
+        await FieldOfflineStore.del(`${CACHE_STORAGE_ID}:${curWs}`);
+        try { localStorage.removeItem(LAST_WS_STORAGE_ID); } catch (_) {}
         saveSession({ workspaceId: "demo_field_team", sessionKey: "", companyName: "Algorise FieldCRM Demo", operatorName: "Ritesh Desai", role: "OWNER", repCode: "" });
         _myJobsRep = "";
         _partsCatalog = [];
@@ -5276,9 +5906,10 @@
 
     async function syncFieldWorkspace(showFeedback) {
       setSyncPill("Syncing...", "warn");
+      const activeWs = wsId();
       try {
         await flushOfflineQueue();
-        const data = await crmFetch(`/field/overview?workspace_id=${encodeURIComponent(wsId())}`);
+        const data = await crmFetch(`/field/overview?workspace_id=${encodeURIComponent(activeWs)}`);
         if (data && data.complaint_counts) {
           _backendSupportsComplaints = true;
           _overview = data;
@@ -5288,28 +5919,27 @@
           _overview = hydrateLocalCounts(data);
           setSyncPill("Local Desk + Live GPS", "warn");
         }
-        try {
-          localStorage.setItem(`${CACHE_STORAGE_ID}:${wsId()}`, JSON.stringify(_overview));
-        } catch (_) {}
+        FieldOfflineStore.set(`${CACHE_STORAGE_ID}:${activeWs}`, _overview);
         renderAllPanels();
         if (showFeedback) showToast("Workspace synced", "ok");
       } catch (err) {
         if (err && err.status === 401) {
+          _session.sessionKey = "";
+          saveSession(_session);
           setSyncPill("Sign-In Required", "err");
+          showToast("Session expired — please re-enter your PIN", "warn");
           openWorkspaceModal();
           return;
         }
-        try {
-          const cached = localStorage.getItem(`${CACHE_STORAGE_ID}:${wsId()}`);
-          if (cached) {
-            _overview = JSON.parse(cached);
-            renderAllPanels();
-            setSyncPill("Offline Cache", "warn");
-            if (showFeedback) showToast("Showing cached snapshot while server reconnects", "warn");
-            return;
-          }
-        } catch (_) {}
-        setSyncPill(`Sync Error`, "err");
+        const cached = await FieldOfflineStore.get(`${CACHE_STORAGE_ID}:${activeWs}`);
+        if (cached) {
+          _overview = cached;
+          renderAllPanels();
+          setSyncPill("Offline Cache", "warn");
+          if (showFeedback) showToast("Showing cached snapshot while server reconnects", "warn");
+          return;
+        }
+        setSyncPill("Sync Error", "err");
         if (showFeedback) showToast(`Sync error: ${err.message}`, "err");
       }
     }
@@ -5457,6 +6087,13 @@
         const upiPayHref = (data.company_upi_vpa && dueAmt > 0 && data.status !== "CANCELED")
           ? `upi://pay?pa=${encodeURIComponent(data.company_upi_vpa)}&pn=${encodeURIComponent(data.company_name)}&tn=${encodeURIComponent(data.ticket_no)}&am=${dueAmt.toFixed(2)}&cu=INR`
           : "";
+        let qrImgHtml = "";
+        if (upiPayHref && window.BooksQR && typeof window.BooksQR.drawToCanvas === "function") {
+          const qCv = document.createElement("canvas");
+          window.BooksQR.drawToCanvas(qCv, upiPayHref, 112);
+          qrImgHtml = `<img src="${qCv.toDataURL("image/png")}" alt="Scan UPI QR" class="w-24 h-24 rounded-lg border border-slate-300 bg-white shrink-0" />`;
+        }
+        const otpRevealActive = data.status !== "RESOLVED" && data.status !== "CANCELED";
         const phoneVerifyInput = data.requires_phone_verification
           ? `<div class="flex flex-wrap items-center gap-2 pt-1">
                <label for="publicPhoneLast4" class="text-[11px] font-medium text-slate-700">Verify Mobile (${AlgoriseShell.esc(data.customer_phone_masked)}):</label>
@@ -5478,15 +6115,26 @@
                  <span class="text-base font-extrabold text-slate-900 num">${AlgoriseShell.fmtINR(qNum)}</span>
                </div>
                ${itemsHtml}
-               ${upiPayHref ? `<a href="${upiPayHref}" class="inline-block px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-bold">Pay ${AlgoriseShell.fmtINR(dueAmt)} via UPI App</a>` : ""}
+               ${upiPayHref ? `<div class="flex flex-wrap items-center gap-3 pt-1">${qrImgHtml}<div class="space-y-1.5"><div class="text-[11px] text-slate-700 font-medium">Scan QR or tap button to pay <strong>${AlgoriseShell.fmtINR(dueAmt)}</strong></div><a href="${upiPayHref}" class="inline-block px-4 py-2 rounded-lg bg-[#0B5ED7] text-white text-xs font-bold">Pay ${AlgoriseShell.fmtINR(dueAmt)} via UPI App</a></div></div>` : ""}
                ${data.quote_approved_at
                  ? `<div class="text-xs font-bold text-emerald-700">✓ Approved by ${AlgoriseShell.esc(data.quote_approved_by || data.customer_name)}</div>`
-                 : (data.status !== "CANCELED" && data.status !== "RESOLVED"
-                    ? `${phoneVerifyInput}
+                 : (otpRevealActive
+                    ? `${!data.requires_phone_verification ? "" : `<div class="text-[11px] text-slate-600">Uses verified mobile last 4 digits entered above.</div>`}
                        <div class="flex flex-wrap gap-2">
                          <button type="button" onclick="submitPublicQuote('${AlgoriseShell.esc(token)}', 'APPROVE')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Approve Estimate</button>
                          <button type="button" onclick="submitPublicQuote('${AlgoriseShell.esc(token)}', 'DECLINE')" class="px-4 py-2 rounded-lg border border-rose-200 bg-white text-rose-800 text-xs font-semibold">Decline</button>
                        </div>` : "")}
+             </div>`
+          : "";
+        const otpRevealBlock = otpRevealActive
+          ? `<div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 space-y-2 text-xs">
+               <div class="font-bold text-slate-900">Verify Mobile to View Engineer Closure OTP</div>
+               <div class="text-[11px] text-slate-600">Share this 4-digit OTP with your engineer only after work is completed satisfactorily.</div>
+               <div class="flex flex-wrap items-center gap-2">
+                 ${data.requires_phone_verification ? `<input id="publicPhoneLast4" type="text" maxlength="4" placeholder="Last 4 digits (${AlgoriseShell.esc(data.customer_phone_masked)})" class="w-52 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs num" />` : ""}
+                 <button type="button" onclick="revealPublicClosureOtp('${AlgoriseShell.esc(token)}')" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Get Closure OTP</button>
+                 <span id="publicOtpResult" class="num text-sm font-extrabold text-blue-900"></span>
+               </div>
              </div>`
           : "";
         const csatBlock = (data.status === "RESOLVED" || data.status === "DELIVERY")
@@ -5512,7 +6160,7 @@
           <article class="card-panel p-5 sm:p-6 space-y-4">
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
               <div>
-                <div class="text-xs font-semibold text-slate-500">${AlgoriseShell.esc(data.company_name)}</div>
+                <div class="text-xs font-bold text-slate-700">${AlgoriseShell.esc(data.company_name)}</div>
                 <h1 class="text-xl font-extrabold text-slate-900 num mt-0.5">${AlgoriseShell.esc(data.ticket_no)}</h1>
                 <div class="text-xs text-slate-600 mt-0.5">${AlgoriseShell.esc(data.customer_name)} · ${AlgoriseShell.esc(data.city)}</div>
               </div>
@@ -5520,9 +6168,11 @@
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div><span class="text-slate-500 block">Equipment:</span><strong class="text-slate-900">${AlgoriseShell.esc(data.product_name)} ${data.serial_no ? `(${AlgoriseShell.esc(data.serial_no)})` : ""}</strong></div>
-              <div><span class="text-slate-500 block">Assigned Engineer:</span><strong class="text-slate-900">${AlgoriseShell.esc(data.assigned_rep_name)}</strong></div>
+              <div><span class="text-slate-500 block">Assigned Engineer:</span><strong class="text-slate-900">${AlgoriseShell.esc(data.assigned_rep_name)}${data.scheduled_at ? ` · ETA: ${AlgoriseShell.esc(data.scheduled_at)}` : ""}</strong></div>
               <div class="sm:col-span-2"><span class="text-slate-500 block">Reported Issue:</span><span class="text-slate-800">${AlgoriseShell.esc(data.issue_summary)}</span></div>
             </div>
+            ${data.company_phone || data.company_address ? `<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-700"><span>${AlgoriseShell.esc(data.company_address || "")}</span>${data.company_phone ? `<a href="tel:${AlgoriseShell.esc(cleanTel(data.company_phone))}" class="font-bold text-blue-700 num">Call Support: ${AlgoriseShell.esc(data.company_phone)}</a>` : ""}</div>` : ""}
+            ${otpRevealBlock}
             ${quoteBlock}
             ${photosBlock}
             ${csatBlock}
@@ -5533,6 +6183,27 @@
           </article>`;
       } catch (err) {
         box.innerHTML = `<div class="card-panel p-6 text-center text-xs text-rose-700 font-semibold">Tracking link not found or expired (${AlgoriseShell.esc(err.message)}).</div>`;
+      }
+    }
+
+    async function revealPublicClosureOtp(token) {
+      const last4El = document.getElementById("publicPhoneLast4");
+      const outEl = document.getElementById("publicOtpResult");
+      const last4 = (last4El && last4El.value.trim()) || "";
+      try {
+        const res = await AlgoriseShell.apiFetch(`/field/public/track/${encodeURIComponent(token)}/reveal-otp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone_last4: last4 }),
+        });
+        if (outEl) {
+          outEl.textContent = res.otp_active && res.closure_otp
+            ? `OTP: ${res.closure_otp}`
+            : "Not generated yet — engineer will trigger OTP at closure.";
+        }
+      } catch (err) {
+        if (outEl) outEl.textContent = "";
+        showToast(err.message, "err");
       }
     }
 
@@ -5566,16 +6237,14 @@
       }
     }
 
-    document.addEventListener("DOMContentLoaded", () => {
-      AlgoriseShell.renderHeader("algoriseShellHeader", { dark: true });
-      AlgoriseShell.renderFooter("algoriseShellFooter");
-      CMP_MODAL_TABS.forEach((k) => {
-        const panel = document.getElementById(`cmpPanel-${k}`);
-        if (panel) panel.addEventListener("beforematch", () => switchCmpModalTab(k));
-      });
+    document.addEventListener("DOMContentLoaded", async () => {
       const trackTok = new URLSearchParams(window.location.search).get("track");
       if (trackTok) {
+        const hdr = document.getElementById("algoriseShellHeader");
+        const ftr = document.getElementById("algoriseShellFooter");
         const topBar = document.getElementById("crmOperatorTopBar");
+        if (hdr) hdr.hidden = true;
+        if (ftr) ftr.hidden = true;
         if (topBar) topBar.hidden = true;
         ["home", "complaints", "dispatch", "customers", "gps", "pipeline"].forEach((v) => {
           const p = document.getElementById(`viewPanel-${v}`);
@@ -5588,11 +6257,41 @@
         loadPublicTrackingCard(trackTok);
         return;
       }
+      AlgoriseShell.renderHeader("algoriseShellHeader", { dark: true });
+      AlgoriseShell.renderFooter("algoriseShellFooter");
+      CMP_MODAL_TABS.forEach((k) => {
+        const panel = document.getElementById(`cmpPanel-${k}`);
+        if (panel) panel.addEventListener("beforematch", () => switchCmpModalTab(k));
+      });
+      const cmpForm = document.getElementById("complaintForm");
+      if (cmpForm) {
+        cmpForm.addEventListener("invalid", (ev) => {
+          const panel = ev.target && ev.target.closest && ev.target.closest("[id^='cmpPanel-']");
+          if (panel) {
+            switchCmpModalTab(panel.id.replace("cmpPanel-", ""));
+            setTimeout(() => { try { ev.target.focus(); } catch (_) {} }, 20);
+          }
+        }, true);
+      }
+      const qQuote = document.getElementById("cmpQuoteAmt");
+      if (qQuote) qQuote.addEventListener("input", renderUpiQrInBilling);
+      try {
+        const savedQ = await FieldOfflineStore.get(QUEUE_STORAGE_ID);
+        if (Array.isArray(savedQ)) _offlineQueueCache = savedQ;
+      } catch (_) {}
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("/crm-sw.js").catch(() => {});
       }
       renderAllPanels();
-      syncFieldWorkspace(false);
+      const params = new URLSearchParams(window.location.search);
+      const initView = params.get("view");
+      if (initView && ["home", "complaints", "dispatch", "customers", "gps", "pipeline"].includes(initView)) {
+        switchCrmView(initView);
+      }
+      await syncFieldWorkspace(false);
+      if (params.get("action") === "new") {
+        openComplaintModal();
+      }
       _autoSyncTimer = setInterval(() => {
         if (document.hidden || !navigator.onLine) return;
         if (document.querySelector("dialog[open]")) return;

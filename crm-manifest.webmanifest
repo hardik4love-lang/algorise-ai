@@ -1,4 +1,5 @@
 {
+  "id": "/crm.html",
   "name": "Algorise FieldCRM & Service Desk",
   "short_name": "FieldCRM",
   "description": "15-category service complaint hub, technician GPS tracking, itemized GST quotes & offline field dispatch.",
@@ -18,10 +19,42 @@
       "purpose": "any"
     },
     {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Complaints & Jobs",
+      "short_name": "Jobs",
+      "url": "/crm.html?view=complaints",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Log Complaint",
+      "short_name": "+ Complaint",
+      "url": "/crm.html?action=new",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Field GPS Check-In",
+      "short_name": "GPS",
+      "url": "/crm.html?view=gps",
+      "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }
