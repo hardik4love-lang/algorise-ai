@@ -56,22 +56,34 @@
     });
   }
 
+  let outboxCountHint = null;
+  let lastSnapshotTimer = null;
+
   async function saveSnapshot(companyId, payload) {
     if (!companyId || !payload) return;
+    const compactBoot = payload.boot ? { ...payload.boot } : undefined;
+    if (compactBoot && compactBoot.plans) delete compactBoot.plans;
     const record = {
       companyId,
-      boot: payload.boot,
+      boot: compactBoot,
       auditBlocks: payload.auditBlocks || [],
       savedAt: new Date().toISOString(),
     };
-    try {
-      const done = await idbTx(STORE_SNAPSHOTS, "readwrite", (s) => s.put(record));
-      if (done) return;
-    } catch (_err) {}
-    try {
-      localStorage.setItem(SNAPSHOT_FALLBACK_PREFIX + companyId, JSON.stringify(record));
-    } catch (_err) {}
+    const writeFn = async () => {
+      try {
+        const done = await idbTx(STORE_SNAPSHOTS, "readwrite", (s) => s.put(record));
+        if (done) return;
+      } catch (_err) {}
+      try {
+        localStorage.setItem(SNAPSHOT_FALLBACK_KEY_SAFE(companyId), JSON.stringify(record));
+      } catch (_err) {}
+    };
+    if (lastSnapshotTimer) clearTimeout(lastSnapshotTimer);
+    return new Promise((resolve) => {
+      lastSnapshotTimer = setTimeout(() => { lastSnapshotTimer = null; writeFn().then(resolve); }, 180);
+    });
   }
+  function SNAPSHOT_FALLBACK_KEY_SAFE(cid) { return SNAPSHOT_FALLBACK_PREFIX + cid; }
 
   async function loadSnapshot(companyId) {
     if (!companyId) return null;
@@ -91,12 +103,14 @@
     try {
       const rows = await idbTx(STORE_OUTBOX, "readonly", (s) => s.getAll());
       if (Array.isArray(rows)) {
+        outboxCountHint = rows.length;
         return rows.sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
       }
     } catch (_err) {}
     try {
       const raw = localStorage.getItem(OUTBOX_FALLBACK_KEY);
       const rows = raw ? JSON.parse(raw) : [];
+      outboxCountHint = rows.length;
       return rows.sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
     } catch (_err) {
       return [];
@@ -122,9 +136,11 @@
     if (!saved) {
       throw new Error("Offline browser storage is unavailable or full (exit Private/Incognito mode or connect to save safely).");
     }
+    outboxCountHint = (outboxCountHint || 0) + 1;
   }
 
   async function deleteOutboxItem(id) {
+    if (outboxCountHint && outboxCountHint > 0) outboxCountHint -= 1;
     try {
       const done = await idbTx(STORE_OUTBOX, "readwrite", (s) => s.delete(id));
       if (done) return;
@@ -605,7 +621,7 @@
     }
   });
   setInterval(() => {
-    if (navigator.onLine === false || isFlushing) return;
+    if (navigator.onLine === false || isFlushing || outboxCountHint === 0) return;
     listOutbox().then((rows) => {
       if (rows && rows.length > 0) flushOutbox(false);
     });

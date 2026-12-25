@@ -72,12 +72,40 @@
     ENTERPRISE: { name: "Multi-GST & CA Enterprise", annual_fee_inr: "30000.00", billing_cycle: "lifetime", badge: "Up to 25 GSTINs · Lifetime", features: ["Up to 25 GSTINs · Multi-Branch/User", "AlgoBridge Tally Port 9000 Sync", "CA Super-Console & Batch Rule 11(g)", "25% Lifetime Partner Rev-Share"] },
   };
 
+  const THEME_STORAGE_KEY = "booksos_theme_v1";
   const THEMES = [
     { cls: "theme-light", label: "Light" },
     { cls: "theme-dark", label: "Dark" },
-    { cls: "theme-tally", label: "Tally" },
+    { cls: "theme-tally", label: "Tally Blue" },
+    { cls: "theme-tally-green", label: "Tally Green" },
   ];
   let themeIdx = 0;
+
+  function applyThemeByIdx(idx, persist = false) {
+    themeIdx = ((idx % THEMES.length) + THEMES.length) % THEMES.length;
+    document.body.classList.remove("theme-light", "theme-dark", "theme-tally", "theme-tally-green");
+    document.body.classList.add(THEMES[themeIdx].cls);
+    const lbl = document.getElementById("themeToggleLabel");
+    if (lbl) lbl.textContent = THEMES[themeIdx].label;
+    if (persist) {
+      try { localStorage.setItem(THEME_STORAGE_KEY, THEMES[themeIdx].cls); } catch (_e) {}
+    }
+  }
+
+  function debounce(fn, waitMs = 130) {
+    let timer = null;
+    return function (...args) {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), waitMs);
+    };
+  }
+
+  const _dirtyViews = new Set();
+  let _lastSelectLedgerEpoch = -1;
+  let _tbMemo = { key: "", value: null };
+  let _settleMemo = { key: "", value: null };
+  let _msmeMemo = { key: "", value: null };
+  let _hideChecklistCached = null;
 
   let session = loadSession();
   let state = createEmptyState();
@@ -269,14 +297,34 @@
   };
 
   window.BooksUI = {
+    positionPopoverAnchor(pop, btn) {
+      if (!pop || !btn || typeof btn.getBoundingClientRect !== "function") return;
+      const r = btn.getBoundingClientRect();
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      const popW = Math.min(360, vw - 16);
+      const rightOffset = Math.max(8, Math.round(vw - r.right));
+      pop.style.top = `${Math.round(r.bottom + 8)}px`;
+      pop.style.right = `${Math.min(rightOffset, Math.max(8, vw - popW - 8))}px`;
+      pop.style.left = "auto";
+    },
     togglePopoverById(id, btn) {
       const pop = document.getElementById(id);
       if (!pop) return;
+      const otherId = id === "notificationsPopover" ? "workspaceUtilityPopover" : "notificationsPopover";
+      const otherPop = document.getElementById(otherId);
+      if (otherPop) {
+        try { if (typeof otherPop.hidePopover === "function" && otherPop.matches(":popover-open")) otherPop.hidePopover(); } catch (_e) {}
+        otherPop.classList.remove(":popover-open");
+      }
+      this.positionPopoverAnchor(pop, btn);
       if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
         const openNow = pop.classList.toggle(":popover-open");
         if (btn) btn.setAttribute("aria-expanded", String(openNow));
       } else if (btn) {
-        setTimeout(() => btn.setAttribute("aria-expanded", String(pop.matches(":popover-open"))), 0);
+        setTimeout(() => {
+          if (pop.matches(":popover-open")) this.positionPopoverAnchor(pop, btn);
+          btn.setAttribute("aria-expanded", String(pop.matches(":popover-open")));
+        }, 0);
       }
     },
     toggleUtilityPopover(btn) {
@@ -436,11 +484,25 @@
     try { if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session)); else localStorage.removeItem(SESSION_KEY); } catch (_e) {}
   }
 
+  let _stateEpochCounter = 0;
+
   function normalizeBootstrap(b) {
     const comp = b.company || {};
     const lic = b.license || {};
     if (b.plans) plansCatalog = b.plans;
+    _stateEpochCounter += 1;
+    const ledgers = (b.ledgers || []).map((l) => ({
+      name: l.name, parentGroup: l.parent_group, nature: l.nature || GROUP_NATURE[l.parent_group] || "ASSET",
+      gstin: l.gstin || "", msmeCategory: l.msme_category || "NONE", udyamNo: l.udyam_no || "",
+      phone: l.phone || "",
+      openingPaise: toPaise(l.opening_balance), openingDrCr: l.opening_dr_cr || "DR",
+    }));
+    const ledgerMap = new Map();
+    for (const l of ledgers) ledgerMap.set(l.name, l);
     return {
+      _dataEpoch: _stateEpochCounter,
+      _ledgerEpoch: _stateEpochCounter,
+      _ledgerMap: ledgerMap,
       company: {
         id: comp.company_id || "demo_booksos_01",
         name: lic.business_name || comp.name || "Business Workspace",
@@ -450,17 +512,13 @@
         bankDetails: lic.bank_details || {},
       },
       license: lic,
-      ledgers: (b.ledgers || []).map((l) => ({
-        name: l.name, parentGroup: l.parent_group, nature: l.nature || GROUP_NATURE[l.parent_group] || "ASSET",
-        gstin: l.gstin || "", msmeCategory: l.msme_category || "NONE", udyamNo: l.udyam_no || "",
-        phone: l.phone || "",
-        openingPaise: toPaise(l.opening_balance), openingDrCr: l.opening_dr_cr || "DR",
-      })),
+      ledgers,
       stockItems: b.stock_items || [],
       vouchers: (b.vouchers || []).map((v) => ({
         id: v.voucher_id, voucherType: v.voucher_type, voucherNo: v.voucher_no, date: v.voucher_date,
         narration: v.narration || "", status: v.status || "POSTED", isPdc: Boolean(v.is_pdc),
-        pdcDate: v.pdc_date || "", hasWrittenAgreement: Boolean(v.has_written_agreement), agreedCreditDays: Number(v.agreed_credit_days || 15),
+        pdcDate: v.pdc_date || "", isOptional: Boolean(v.is_optional), isMemorandum: Boolean(v.is_memorandum),
+        isReversing: Boolean(v.is_reversing), hasWrittenAgreement: Boolean(v.has_written_agreement), agreedCreditDays: Number(v.agreed_credit_days || 15),
         entries: (v.entries || []).map((e) => ({ ledgerName: e.ledger_name, drCr: e.dr_cr, amountPaise: toPaise(e.amount), billRef: e.bill_ref || "" })),
       })),
       auditBlocks: state.auditBlocks || [],
@@ -520,16 +578,16 @@
     try {
       const boot = await apiFetch(`/accounting/companies/${session.activeCompanyId}/bootstrap`);
       state = normalizeBootstrap(boot);
-      await syncAuditTrailFromBackend();
       if (window.BooksOffline) {
-        await window.BooksOffline.saveSnapshot(session.activeCompanyId, { boot, auditBlocks: state.auditBlocks });
         await window.BooksOffline.mergeQueuedVouchersIntoState(session.activeCompanyId, state);
+        window.BooksOffline.saveSnapshot(session.activeCompanyId, { boot, auditBlocks: state.auditBlocks });
         window.BooksOffline.refreshStatusUi();
       }
       badge.textContent = session.mode === "tenant" ? "Synced" : "Sample Mode";
       document.getElementById("headerSyncDot")?.classList.remove("is-offline");
       renderAll();
       refreshStorageProtectionUI();
+      if (currentView === "compliance" || currentView === "backup-import") syncAuditTrailFromBackend();
       window.autoPushCloudMirrorIfEnabled?.();
     } catch (err) {
       if (window.BooksOffline) {
@@ -732,14 +790,30 @@
     } catch (err) { showElMsg("branchFeedback", String(err.message || err), true); }
   };
 
-  // Calculations & Rendering
+  function getLedgerMap() {
+    if (state._ledgerMap instanceof Map && state._ledgerMap.size === (state.ledgers || []).length) {
+      return state._ledgerMap;
+    }
+    const m = new Map();
+    for (const l of state.ledgers || []) m.set(l.name, l);
+    state._ledgerMap = m;
+    return m;
+  }
+
+  function memoKeyForState() {
+    return `${state._dataEpoch || 0}|${(state.vouchers || []).length}|${(state.ledgers || []).length}|${isoToday()}`;
+  }
+
+  // Calculations & Rendering (memoized per data epoch)
   function computeTrialBalance() {
+    const k = memoKeyForState();
+    if (_tbMemo.key === k && _tbMemo.value) return _tbMemo.value;
     const map = {};
     for (const l of state.ledgers) {
       map[l.name] = { ledgerName: l.name, parentGroup: l.parentGroup, nature: l.nature || GROUP_NATURE[l.parentGroup] || "ASSET", dr: l.openingDrCr === "DR" ? l.openingPaise : 0, cr: l.openingDrCr === "CR" ? l.openingPaise : 0 };
     }
     for (const v of state.vouchers) {
-      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc) continue;
+      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc || v.isOptional || v.isMemorandum || v.isReversing) continue;
       for (const e of v.entries) {
         if (!map[e.ledgerName]) map[e.ledgerName] = { ledgerName: e.ledgerName, parentGroup: "Indirect Expenses", nature: "EXPENSE", dr: 0, cr: 0 };
         if (e.drCr === "DR") map[e.ledgerName].dr += e.amountPaise; else map[e.ledgerName].cr += e.amountPaise;
@@ -752,15 +826,17 @@
       totalDr += closeDr; totalCr += closeCr;
       rows.push({ ledgerName: key, parentGroup: b.parentGroup, nature: b.nature, closeDr, closeCr });
     }
-    return { rows, totalDr, totalCr, isBalanced: totalDr === totalCr, variance: Math.abs(totalDr - totalCr) };
+    const res = { rows, totalDr, totalCr, isBalanced: totalDr === totalCr, variance: Math.abs(totalDr - totalCr) };
+    _tbMemo = { key: k, value: res };
+    return res;
   }
 
   function extractVoucherParty(v) {
     if (!v || !v.entries || !v.entries.length) return "-";
     if (v.partyName) return v.partyName;
-    const ledMap = Object.fromEntries((state.ledgers || []).map((l) => [l.name, l]));
+    const ledMap = getLedgerMap();
     const partyRow = v.entries.find((e) => {
-      const grp = ledMap[e.ledgerName]?.parentGroup;
+      const grp = ledMap.get(e.ledgerName)?.parentGroup;
       return grp === "Sundry Debtors" || grp === "Sundry Creditors";
     });
     if (partyRow) return partyRow.ledgerName;
@@ -770,9 +846,11 @@
   }
 
   function computeVoucherSettlements() {
+    const k = memoKeyForState();
+    if (_settleMemo.key === k && _settleMemo.value) return _settleMemo.value;
     const settledByRef = {};
     for (const v of state.vouchers || []) {
-      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc) continue;
+      if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.isPdc || v.isOptional || v.isMemorandum || v.isReversing) continue;
       if (!["RECEIPT", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"].includes(v.voucherType)) continue;
       for (const e of v.entries || []) {
         const ref = String(e.billRef || "").trim();
@@ -783,6 +861,7 @@
         if (isPartyLeg) settledByRef[ref] = (settledByRef[ref] || 0) + Number(e.amountPaise || 0);
       }
     }
+    _settleMemo = { key: k, value: settledByRef };
     return settledByRef;
   }
 
@@ -791,11 +870,11 @@
     let totalPaise = 0;
     if (["SALES", "PURCHASE", "CREDIT_NOTE", "DEBIT_NOTE"].includes(v.voucherType)) {
       const expectedSide = (v.voucherType === "SALES" || v.voucherType === "DEBIT_NOTE") ? "DR" : "CR";
-      const ledMap = Object.fromEntries((state.ledgers || []).map((l) => [l.name, l]));
+      const ledMap = getLedgerMap();
       const vNo = String(v.voucherNo || "").trim();
       const sideEntries = entries.filter((e) => e.drCr === expectedSide && !/^round off$/i.test(String(e.ledgerName || "").trim()));
       const partyEntries = sideEntries.filter((e) => {
-        const grp = ledMap[e.ledgerName]?.parentGroup || "";
+        const grp = ledMap.get(e.ledgerName)?.parentGroup || "";
         return (vNo && String(e.billRef || "").trim() === vNo) ||
           grp === "Sundry Debtors" || grp === "Sundry Creditors" || grp === "Cash-in-Hand" || grp === "Bank Accounts";
       });
@@ -809,14 +888,16 @@
   }
 
   function computeMsme43bh(settledByRef) {
+    const k = memoKeyForState();
+    if (!settledByRef && _msmeMemo.key === k && _msmeMemo.value) return _msmeMemo.value;
     const sMap = settledByRef || computeVoucherSettlements();
     const today = new Date(isoToday()); const alerts = []; let exposedPaise = 0; let criticalPaise = 0;
-    const ledgerMap = Object.fromEntries(state.ledgers.map((l) => [l.name, l]));
+    const ledgerMap = getLedgerMap();
     for (const v of state.vouchers) {
       if ((v.status !== "POSTED" && v.status !== "QUEUED_OFFLINE") || v.voucherType !== "PURCHASE") continue;
       for (const e of v.entries) {
         if (e.drCr !== "CR") continue;
-        const led = ledgerMap[e.ledgerName];
+        const led = ledgerMap.get(e.ledgerName);
         if (!led || !["MICRO", "SMALL"].includes(led.msmeCategory)) continue;
         const refKey = String(e.billRef || v.voucherNo || "").trim();
         const settled = sMap[refKey] || sMap[v.voucherNo] || 0;
@@ -833,7 +914,9 @@
       }
     }
     alerts.sort((a, b) => a.daysLeft - b.daysLeft);
-    return { alerts, exposedPaise, criticalPaise };
+    const res = { alerts, exposedPaise, criticalPaise };
+    _msmeMemo = { key: k, value: res };
+    return res;
   }
 
   function renderDashboardCharts(tb, settledByRef) {
@@ -947,6 +1030,137 @@
     `;
   }
 
+  window.renderDayBookOnly = function renderDayBookOnly(preSettlements) {
+    const recentBody = document.getElementById("recentVouchersBody");
+    if (!recentBody) return;
+    const settlements = preSettlements || computeVoucherSettlements();
+    const dbQ = (document.getElementById("daybookSearch")?.value || "").toLowerCase().trim();
+    const dbType = document.getElementById("daybookTypeFilter")?.value || "ALL";
+    const pWin = window.__tallyPeriod || {};
+    const vList = (state.vouchers || []).filter((v) => {
+      if (dbType !== "ALL" && v.voucherType !== dbType) return false;
+      if (pWin.from && v.date < pWin.from) return false;
+      if (pWin.to && v.date > pWin.to) return false;
+      if (dbQ) {
+        const hay = `${v.voucherNo} ${v.narration} ${v.voucherType} ${(v.entries || []).map((e) => e.ledgerName).join(" ")}`.toLowerCase();
+        if (!hay.includes(dbQ)) return false;
+      }
+      return true;
+    }).slice(0, 40);
+    const today = new Date(isoToday());
+    recentBody.innerHTML = vList.length
+      ? vList.map((v) => {
+          const { totalPaise, settledPaise, pendingPaise } = getVoucherBillPendingPaise(v, settlements);
+          const party = extractVoucherParty(v);
+          const isQueued = v.status === "QUEUED_OFFLINE";
+          const isBillable = v.voucherType === "SALES" || v.voucherType === "PURCHASE";
+          const ageDays = Math.max(0, Math.round((today - new Date(v.date)) / 86400000));
+          let bCls = "badge-success"; let bText = "Posted";
+          if (v.status === "CANCELLED") { bCls = "badge-danger"; bText = "Cancelled"; }
+          else if (isQueued) { bCls = "badge-warning"; bText = "Queued"; }
+          else if (v.isPdc) { bCls = "badge-warning"; bText = "PDC"; }
+          else if (isBillable && totalPaise > 0) {
+            if (pendingPaise <= 0) { bCls = "badge-success"; bText = "PAID"; }
+            else if (settledPaise > 0) { bCls = "badge-warning"; bText = "PARTIAL"; }
+            else if (ageDays > 30) { bCls = "badge-danger"; bText = `OVERDUE ${ageDays}d`; }
+            else { bCls = "badge-info"; bText = "UNPAID"; }
+          }
+          const safeId = escapeHtml(v.id);
+          const canSettle = isBillable && pendingPaise > 0 && v.status !== "CANCELLED";
+          return `<tr class="clickable-row" onclick="openVoucherDrawer('${safeId}')">
+            <td class="num">${escapeHtml(v.date)}</td>
+            <td><span class="badge badge-info">${escapeHtml(v.voucherType)}</span></td>
+            <td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td>
+            <td class="party-cell">${escapeHtml(party)}</td>
+            <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}${pendingPaise > 0 && settledPaise > 0 ? `<div style="font-size:10px;color:var(--warning);">Due ${formatINR(pendingPaise)}</div>` : ""}</td>
+            <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
+            <td class="text-right action-col" onclick="event.stopPropagation()">
+              <div style="display:inline-flex;gap:4px;align-items:center;">
+                ${canSettle ? `<button type="button" onclick="openBillSettleModal('${safeId}')" class="btn btn-xs btn-success" title="Record Payment / Receipt (Agst Ref)">${v.voucherType === "SALES" ? "Collect" : "Pay"}</button>` : ""}
+                <button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>
+                <button type="button" onclick="openVoucherDrawer('${safeId}')" class="btn btn-xs" title="Inspect Breakdown, 80mm POS, WhatsApp, Alter (11g) or Cancel">More</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join("")
+      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No matching transactions. Click "+ New Invoice" or Sample Mode ▾ → Load Sample Data.</td></tr>';
+  };
+
+  window.debouncedDaybookSearch = debounce(() => window.renderDayBookOnly(), 75);
+  window.debouncedStockSearch = debounce(() => window.renderStockItemsTable(), 75);
+  window.debouncedPartyDir = debounce(() => window.renderPartyDirectory?.(), 75);
+  window.debouncedWaPreview = debounce(() => window.previewWhatsAppReminder(), 110);
+
+  window.renderPartyDirectory = function () {
+    const tbody = document.getElementById("partyDirectoryBody");
+    if (!tbody) return;
+    const q = (document.getElementById("partyDirSearch")?.value || "").trim().toLowerCase();
+    const grpFilter = document.getElementById("partyDirGroup")?.value || "";
+    const tbRows = computeTrialBalance().rows;
+    const tbMap = new Map(tbRows.map((r) => [r.ledgerName, r]));
+    const rows = (state.ledgers || []).filter((l) => {
+      if (grpFilter && l.parentGroup !== grpFilter) return false;
+      if (q) {
+        const hay = `${l.name} ${l.parentGroup} ${l.gstin || ""} ${l.phone || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    tbody.innerHTML = rows.length
+      ? rows.map((l) => {
+          const tbRow = tbMap.get(l.name);
+          const netP = tbRow ? tbRow.closeDr - tbRow.closeCr : (l.openingDrCr === "DR" ? l.openingPaise : -l.openingPaise);
+          const balTxt = `${formatINR(Math.abs(netP))} ${netP >= 0 ? "Dr" : "Cr"}`;
+          const safeName = escapeHtml(l.name);
+          return `<tr class="clickable-row" onclick="openLedgerDrawer('${safeName}')">
+            <td style="font-weight:600;">${safeName}${l.msmeCategory && l.msmeCategory !== "NONE" ? ` <span class="badge badge-info" style="font-size:10px;">${escapeHtml(l.msmeCategory)}</span>` : ""}</td>
+            <td>${escapeHtml(l.parentGroup)}</td>
+            <td class="num" style="font-size:11.5px;">${escapeHtml(l.gstin || "Unregistered")}${l.phone ? `<div style="color:var(--text-muted);">${escapeHtml(l.phone)}</div>` : ""}</td>
+            <td class="num text-right">${formatINR(l.openingPaise)} ${escapeHtml(l.openingDrCr)}</td>
+            <td class="num text-right" style="font-weight:700;color:${netP >= 0 ? "var(--brand)" : "var(--success)"};">${balTxt}</td>
+            <td class="text-right action-col" onclick="event.stopPropagation()">
+              <div style="display:inline-flex;gap:4px;">
+                <button type="button" onclick="openMasterModal('${safeName}')" class="btn btn-xs">Edit</button>
+                <button type="button" onclick="switchView('parties'); BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','khata'); const s=document.getElementById('stmtPartySelect'); if(s){s.value='${safeName}'; loadPartyStatementUI();}" class="btn btn-xs btn-primary">Khata</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join("")
+      : '<tr><td colspan="6" class="text-center" style="padding:18px;color:var(--text-muted);">No matching ledger accounts found.</td></tr>';
+  };
+
+  function flushViewRender(view) {
+    const tb = computeTrialBalance();
+    const settlements = computeVoucherSettlements();
+    const msme = computeMsme43bh(settlements);
+    if (view === "dashboard") {
+      renderDashboardCharts(tb, settlements);
+      window.renderDayBookOnly(settlements);
+    } else if (view === "stock") {
+      window.renderStockItemsTable();
+    } else if (view === "parties") {
+      window.renderPartyDirectory();
+    } else if (view === "compliance") {
+      renderMsme43bhTable(msme);
+      renderEinvoicesTable();
+      if (!document.getElementById("gstr2bBody")?.children.length) {
+        if (session?.mode === "tenant") window.BooksTallyPro?.runLiveGstr2bMatch?.();
+        else window.runDemoGstr2bReconciliation();
+      }
+    } else if (view === "settings-billing") {
+      populateSettingsForm();
+      renderBillingView();
+    } else if (view === "whatsapp") {
+      window.previewWhatsAppReminder();
+    } else if (view === "voucher") {
+      updateVoucherBalanceHints();
+      renderLiveInvoicePreview();
+    } else if (view === "reports") {
+      window.renderReports(window.__activeReportTab || "tb");
+    }
+    _dirtyViews.delete(view);
+  }
+
   function renderAll() {
     document.getElementById("activeCompanyLabel").textContent = state.company.name || "Select Workspace";
     document.getElementById("activeCompanyGstin").textContent = `${state.company.gstin || "Unregistered"} · F3`;
@@ -997,82 +1211,29 @@
     }
     const chkCard = document.getElementById("firstRunChecklistCard");
     if (chkCard) {
-      let dismissed = false;
-      try { dismissed = localStorage.getItem("booksos_hide_checklist_v1") === "1"; } catch (_e) {}
+      if (_hideChecklistCached === null) {
+        try { _hideChecklistCached = localStorage.getItem("booksos_hide_checklist_v1") === "1"; } catch (_e) { _hideChecklistCached = false; }
+      }
       const bankMeta = lic.bank_details || {};
       const hasBrand = Boolean(bankMeta.address || bankMeta.logo_data_url || bankMeta.phone);
-      const needsGuide = !dismissed && (!hasBrand || !(state.stockItems || []).length || (state.vouchers || []).length < 1);
+      const needsGuide = !_hideChecklistCached && (!hasBrand || !(state.stockItems || []).length || (state.vouchers || []).length < 1);
       chkCard.classList.toggle("hidden", !needsGuide);
     }
 
-    renderDashboardCharts(tb, settlements);
+    if ((state._ledgerEpoch || 0) !== _lastSelectLedgerEpoch) {
+      populateLedgerSelects();
+      _lastSelectLedgerEpoch = state._ledgerEpoch || 0;
+    }
 
-    const recentBody = document.getElementById("recentVouchersBody");
-    const dbQ = (document.getElementById("daybookSearch")?.value || "").toLowerCase().trim();
-    const dbType = document.getElementById("daybookTypeFilter")?.value || "ALL";
-    const pWin = window.__tallyPeriod || {};
-    const vList = state.vouchers.filter((v) => {
-      if (dbType !== "ALL" && v.voucherType !== dbType) return false;
-      if (pWin.from && v.date < pWin.from) return false;
-      if (pWin.to && v.date > pWin.to) return false;
-      if (dbQ) {
-        const hay = `${v.voucherNo} ${v.narration} ${v.voucherType} ${v.entries.map((e) => e.ledgerName).join(" ")}`.toLowerCase();
-        if (!hay.includes(dbQ)) return false;
-      }
-      return true;
-    }).slice(0, 40);
-    const today = new Date(isoToday());
-    recentBody.innerHTML = vList.length
-      ? vList.map((v) => {
-          const { totalPaise, settledPaise, pendingPaise } = getVoucherBillPendingPaise(v, settlements);
-          const party = extractVoucherParty(v);
-          const isQueued = v.status === "QUEUED_OFFLINE";
-          const isBillable = v.voucherType === "SALES" || v.voucherType === "PURCHASE";
-          const ageDays = Math.max(0, Math.round((today - new Date(v.date)) / 86400000));
-          let bCls = "badge-success"; let bText = "Posted";
-          if (v.status === "CANCELLED") { bCls = "badge-danger"; bText = "Cancelled"; }
-          else if (isQueued) { bCls = "badge-warning"; bText = "Queued"; }
-          else if (v.isPdc) { bCls = "badge-warning"; bText = "PDC"; }
-          else if (isBillable && totalPaise > 0) {
-            if (pendingPaise <= 0) { bCls = "badge-success"; bText = "PAID"; }
-            else if (settledPaise > 0) { bCls = "badge-warning"; bText = "PARTIAL"; }
-            else if (ageDays > 30) { bCls = "badge-danger"; bText = `OVERDUE ${ageDays}d`; }
-            else { bCls = "badge-info"; bText = "UNPAID"; }
-          }
-          const safeId = escapeHtml(v.id);
-          const canEdit = v.status !== "CANCELLED" && !isQueued;
-          const canSettle = isBillable && pendingPaise > 0 && v.status !== "CANCELLED";
-          return `<tr class="clickable-row" onclick="openVoucherDrawer('${safeId}')">
-            <td class="num">${escapeHtml(v.date)}</td>
-            <td><span class="badge badge-info">${escapeHtml(v.voucherType)}</span></td>
-            <td class="num" style="font-weight:600;">${escapeHtml(v.voucherNo)}</td>
-            <td class="party-cell">${escapeHtml(party)}</td>
-            <td class="num text-right" style="font-weight:600;">${formatINR(totalPaise)}${pendingPaise > 0 && settledPaise > 0 ? `<div style="font-size:10px;color:var(--warning);">Due ${formatINR(pendingPaise)}</div>` : ""}</td>
-            <td class="text-center"><span class="badge ${bCls}">${bText}</span></td>
-            <td class="text-right action-col" onclick="event.stopPropagation()">
-              <div style="display:inline-flex;gap:4px;align-items:center;">
-                ${canSettle ? `<button type="button" onclick="openBillSettleModal('${safeId}')" class="btn btn-xs btn-success" title="Record Payment / Receipt (Agst Ref)">${v.voucherType === "SALES" ? "Collect" : "Pay"}</button>` : ""}
-                <button type="button" onclick="openTaxInvoiceById('${safeId}')" class="btn btn-xs">PDF</button>
-                <button type="button" onclick="openVoucherDrawer('${safeId}')" class="btn btn-xs" title="Inspect Breakdown, 80mm POS, WhatsApp, Alter (11g) or Cancel">More</button>
-              </div>
-            </td>
-          </tr>`;
-        }).join("")
-      : '<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--text-muted);">No matching transactions. Click "+ New Invoice" or Status ▾ → Load Sample Data.</td></tr>';
-
-    populateLedgerSelects();
-    renderStockItemsTable();
-    renderMsme43bhTable(msme);
-    renderAuditTrailTable();
-    renderEinvoicesTable();
-    populateSettingsForm();
-    renderBillingView();
-    previewWhatsAppReminder();
-    updateVoucherBalanceHints();
-    renderLiveInvoicePreview();
+    for (const vName of ["dashboard", "stock", "parties", "compliance", "settings-billing", "whatsapp", "voucher", "reports"]) {
+      _dirtyViews.add(vName);
+    }
+    flushViewRender(currentView);
+    if (document.getElementById("einvSeller") && state.company.gstin) {
+      document.getElementById("einvSeller").value = state.company.gstin;
+    }
     renderNotificationsBell(tb, msme, settlements);
     renderRightFKeyRail();
-    if (currentView === "reports") window.renderReports(window.__activeReportTab || "tb");
     if (window.BooksTallyPro && window.BooksTallyPro.onRenderAll) window.BooksTallyPro.onRenderAll();
   }
 
@@ -1214,14 +1375,14 @@
     const rail = document.getElementById("rightFKeyRail");
     if (!rail) return;
     const items = [];
-    items.push({ k: "F2", lbl: "Period", act: "BooksTallyPro && BooksTallyPro.openPeriodDialog()" });
+    items.push({ k: "Alt+F2", lbl: "Period", act: "BooksTallyPro && BooksTallyPro.openPeriodDialog()" });
     items.push({ k: "F3", lbl: "Company", act: "openBranchModal()" });
     items.push({ sep: true });
     if (currentView === "reports") {
-      items.push({ k: "Alt+F1", lbl: window.__tallyReportDetailed ? "Condensed" : "Detailed", act: "BooksTallyPro && BooksTallyPro.toggleReportDetail()", primary: window.__tallyReportDetailed });
-      items.push({ k: "F8 TB", lbl: "Trial Bal", act: "renderReports('tb')" });
-      items.push({ k: "F9 P&L", lbl: "Profit & Loss", act: "renderReports('pnl')" });
-      items.push({ k: "F10 BS", lbl: "Balance Sheet", act: "renderReports('bs')" });
+      items.push({ k: "Alt+F1", lbl: window.__tallyReportDetailed !== false ? "Condensed" : "Detailed", act: "BooksTallyPro && BooksTallyPro.toggleReportDetail()", primary: window.__tallyReportDetailed !== false });
+      items.push({ k: "TB", lbl: "Trial Bal", act: "renderReports('tb')" });
+      items.push({ k: "P&L", lbl: "Profit & Loss", act: "renderReports('pnl')" });
+      items.push({ k: "BS", lbl: "Balance Sheet", act: "renderReports('bs')" });
       items.push({ k: "Alt+E", lbl: "Export CSV", act: "BooksTallyPro && BooksTallyPro.exportActiveReportCsv()" });
       items.push({ k: "Alt+P", lbl: "Print A4", act: "BooksTallyPro && BooksTallyPro.printActiveReport()" });
     } else if (currentView === "voucher") {
@@ -1236,6 +1397,30 @@
       items.push({ sep: true });
       items.push({ k: "Alt+C", lbl: "New Ledger", act: "openMasterModal()" });
       items.push({ k: "Ctrl+S", lbl: "Accept/Save", act: `document.getElementById('${billingEntryMode === "item" ? "itemVoucherForm" : "voucherForm"}')?.requestSubmit()`, primary: true });
+    } else if (currentView === "stock") {
+      items.push({ k: "+", lbl: "New Item", act: "const d=document.getElementById('stockFormDisclosure'); if(d){d.open=true; document.getElementById('stName')?.focus();}", primary: true });
+      items.push({ k: "Alt+F7", lbl: "Godowns", act: "BooksTallyPro && (BooksTallyPro.switchSub('ktab','data-ktab','godowns'), BooksTallyPro.loadStockModules())" });
+      items.push({ k: "Labels", lbl: "Barcode Print", act: "openBarcodePrintModal()" });
+      items.push({ k: "Val", lbl: "Valuation", act: "BooksTallyPro && (BooksTallyPro.switchSub('ktab','data-ktab','analytics'), BooksTallyPro.loadInventoryAnalytics('summary'))" });
+      items.push({ k: "Alt+G", lbl: "Go To", act: "openGoToPalette()" });
+    } else if (currentView === "parties") {
+      items.push({ k: "+", lbl: "New Party", act: "openMasterModal()", primary: true });
+      items.push({ k: "Khata", lbl: "Statement", act: "BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','khata')" });
+      items.push({ k: "List", lbl: "All Parties", act: "BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','directory'); renderPartyDirectory()" });
+      items.push({ k: "Bills", lbl: "Overdue Int", act: "BooksTallyPro && (BooksTallyPro.switchSub('ptab','data-ptab','bills'), BooksTallyPro.loadBillsAndInterest())" });
+      items.push({ k: "Budg", lbl: "Budgets", act: "BooksTallyPro && (BooksTallyPro.switchSub('ptab','data-ptab','budgets'), BooksTallyPro.loadBudgets())" });
+    } else if (currentView === "banking") {
+      items.push({ k: "BRS", lbl: "Reconcile", act: "BooksTallyPro && (BooksTallyPro.switchSub('nbtab','data-nbtab','brs'), BooksTallyPro.loadBrs())", primary: true });
+      items.push({ k: "Chq", lbl: "Cheques", act: "BooksTallyPro && (BooksTallyPro.switchSub('nbtab','data-nbtab','cheques'), BooksTallyPro.loadCheques())" });
+      items.push({ k: "PDC", lbl: "PDC Register", act: "BooksTallyPro && (BooksTallyPro.switchSub('nbtab','data-nbtab','pdc'), BooksTallyPro.loadPdcRegister())" });
+      items.push({ k: "F5", lbl: "Payment", act: "switchView('voucher'); setVoucherType('PAYMENT')" });
+      items.push({ k: "F6", lbl: "Receipt", act: "switchView('voucher'); setVoucherType('RECEIPT')" });
+    } else if (currentView === "compliance") {
+      items.push({ k: "2B", lbl: "Match 2B", act: "switchComplianceTab('gstr2b'); BooksTallyPro && BooksTallyPro.runLiveGstr2bMatch()", primary: true });
+      items.push({ k: "IRN", lbl: "e-Invoice", act: "switchComplianceTab('einvoice')" });
+      items.push({ k: "TDS", lbl: "26Q / TCS", act: "switchComplianceTab('tdstcs'); BooksTallyPro && BooksTallyPro.loadTdsTcs()" });
+      items.push({ k: "11(g)", lbl: "Audit Diffs", act: "switchComplianceTab('audit'); BooksTallyPro && BooksTallyPro.loadAuditDiffs()" });
+      items.push({ k: "JSON", lbl: "GSTR Export", act: "downloadGstrExportJson()" });
     } else {
       items.push({ k: "F4", lbl: "Contra", act: "switchView('voucher'); setVoucherType('CONTRA')" });
       items.push({ k: "F5", lbl: "Payment", act: "switchView('voucher'); setVoucherType('PAYMENT')" });
@@ -1250,7 +1435,7 @@
     }
     items.push({ sep: true });
     items.push({ k: "Alt+S", lbl: "Stripe View", act: "toggleStripeView()" });
-    items.push({ k: "Ctrl+T", lbl: "Theme", act: "cycleTheme()" });
+    items.push({ k: "Ctrl+Sh+T", lbl: "Theme", act: "cycleTheme()" });
     rail.innerHTML = items.map((it) => it.sep
       ? '<div class="fkey-sep"></div>'
       : `<button type="button" onclick="${it.act}" class="fkey-btn ${it.primary ? "fkey-primary" : ""}"><span class="fkey-code">${escapeHtml(it.k)}</span><span class="fkey-label">${escapeHtml(it.lbl)}</span></button>`
@@ -1276,6 +1461,12 @@
   }
 
   // Stock & Itemized Billing
+  window.resetStockForm = function () {
+    document.getElementById("stockForm")?.reset();
+    const title = document.getElementById("stockFormDisclosureTitle");
+    if (title) title.textContent = "+ Add New Stock Item / SKU / Barcode";
+  };
+
   window.submitStockItem = async function (event) {
     event.preventDefault();
     const payload = {
@@ -1291,8 +1482,7 @@
     };
     try {
       const res = await apiFetch(`/accounting/companies/${state.company.id}/stock-items`, { method: "POST", body: JSON.stringify(payload) });
-      document.getElementById("stName").value = "";
-      if (document.getElementById("stBarcode")) document.getElementById("stBarcode").value = "";
+      window.resetStockForm();
       showElMsg("stockFormFeedback", res && res.queued_offline ? `Queued OFFLINE "${payload.name}" in IndexedDB — will auto-sync when online.` : `Saved "${payload.name}" (HSN ${payload.hsn_code || "N/A"}${payload.barcode ? `, Barcode ${payload.barcode}` : ""}).`, false);
       if (!res || !res.queued_offline) {
         await window.syncWithBackend();
@@ -1342,6 +1532,7 @@
   }
 
   window.dismissSetupChecklist = function () {
+    _hideChecklistCached = true;
     try { localStorage.setItem("booksos_hide_checklist_v1", "1"); } catch (_e) {}
     document.getElementById("firstRunChecklistCard")?.classList.add("hidden");
   };
@@ -1566,8 +1757,14 @@
     }
     try {
       const res = await apiFetch(`/accounting/compliance/validate-gstin?gstin=${encodeURIComponent(raw)}`);
-      if (badge) badge.innerHTML = res.valid ? `<span style="color:var(--success);">✓ State ${escapeHtml(res.state_code)} (${escapeHtml(res.entity_type || "Valid")})</span>` : '<span style="color:var(--danger);">Invalid GSTIN</span>';
-      window.BooksToast?.success(`Verified GSTIN for State ${res.state_code}`);
+      const isOk = Boolean(res && res.format_valid && res.checksum_valid);
+      if (badge) {
+        badge.innerHTML = isOk
+          ? `<span style="color:var(--success);">✓ State ${escapeHtml(res.state_code)} · ${escapeHtml(res.state_name || "Verified")}</span>`
+          : `<span style="color:var(--danger);">Checksum Error (Expected ${escapeHtml(res.expected_check_digit || "?")})</span>`;
+      }
+      if (isOk) window.BooksToast?.success(`Verified GSTIN for ${res.state_name || `State ${res.state_code}`}`);
+      else window.BooksToast?.warn(`GSTIN check digit mismatch (Expected ${res.expected_check_digit || "?"})`);
     } catch (_e) {
       if (badge) badge.innerHTML = `<span style="color:var(--success);">✓ Format OK (State ${escapeHtml(raw.slice(0, 2))})</span>`;
     }
@@ -1629,7 +1826,6 @@
     const upi = (state.license && state.license.upi_vpa) || state.company.upiVpa || "";
     document.getElementById("prevNotesLine").textContent = `${notes ? `${notes} · ` : ""}${upi ? `UPI QR Ready: ${upi}` : "Set Business UPI VPA in Settings to embed instant QR"}`;
     renderLiveGstTaxAnalysis(isInter);
-    updateVoucherBalanceHints();
   };
 
   function renderLiveGstTaxAnalysis(isInter) {
@@ -2020,7 +2216,10 @@
         if (existing) e.ledgerName = existing.name;
         else {
           const grp = /\b(cgst|sgst|igst)\b/i.test(e.ledgerName) ? "Duties & Taxes" : draft.voucherType === "SALES" ? "Sundry Debtors" : "Sundry Creditors";
-          state.ledgers.push({ name: e.ledgerName, parentGroup: grp, nature: GROUP_NATURE[grp], gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" });
+          const added = { name: e.ledgerName, parentGroup: grp, nature: GROUP_NATURE[grp], gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" };
+          state.ledgers.push(added);
+          state._ledgerMap?.set?.(added.name, added);
+          state._ledgerEpoch = (state._ledgerEpoch || 0) + 1;
         }
       }
       populateLedgerSelects(); window.switchView("voucher"); setVoucherType(draft.voucherType); window.setBillingEntryMode("ledger");
@@ -2096,10 +2295,30 @@
     });
   };
 
-  window.openVoucherDrawer = function (voucherId) {
+  const drawerStack = [];
+  let activeDrawerView = null;
+
+  function syncDrawerBackBtn() {
+    document.getElementById("drawerBackBtn")?.classList.toggle("hidden", drawerStack.length === 0);
+  }
+
+  window.popDrawerBack = function () {
+    const prev = drawerStack.pop();
+    syncDrawerBackBtn();
+    if (!prev) return;
+    if (prev.kind === "voucher") window.openVoucherDrawer(prev.id, false);
+    else if (prev.kind === "ledger") window.openLedgerDrawer(prev.name, prev.month || "", false);
+    else if (prev.kind === "stock") window.openStockDrawer(prev.name, false);
+  };
+
+  window.openVoucherDrawer = function (voucherId, recordHistory = true) {
     const v = (state.vouchers || []).find((x) => x.id === voucherId);
     const dlg = document.getElementById("detailDrawerDialog");
     if (!v || !dlg) return;
+    if (!dlg.open) { drawerStack.length = 0; activeDrawerView = null; }
+    else if (recordHistory && activeDrawerView) drawerStack.push(activeDrawerView);
+    activeDrawerView = { kind: "voucher", id: voucherId };
+    syncDrawerBackBtn();
     const settlements = computeVoucherSettlements();
     const { totalPaise, settledPaise, pendingPaise } = getVoucherBillPendingPaise(v, settlements);
     const party = extractVoucherParty(v);
@@ -2132,13 +2351,18 @@
       ${["SALES", "CREDIT_NOTE", "PURCHASE", "DEBIT_NOTE"].includes(v.voucherType) ? `<button type="button" onclick="openThermalReceiptById('${safeId}')" class="btn btn-sm">80mm POS</button>` : ""}
       ${v.status !== "QUEUED_OFFLINE" ? `<button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('INVOICE','${safeId}')" class="btn btn-sm">WhatsApp</button>` : ""}
       ${canEdit ? `<button type="button" onclick="document.getElementById('detailDrawerDialog').close(); BooksTallyPro && BooksTallyPro.openAlterModal('${safeId}')" class="btn btn-sm">Alter (11g)</button>` : ""}
+      ${canEdit ? `<button type="button" onclick="document.getElementById('detailDrawerDialog').close(); BooksTallyPro && BooksTallyPro.cancelVoucher('${safeId}')" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);">Cancel (11g)</button>` : ""}
     `;
     if (!dlg.open) dlg.showModal();
   };
 
-  window.openLedgerDrawer = function (ledgerName, filterMonthYm = "") {
+  window.openLedgerDrawer = function (ledgerName, filterMonthYm = "", recordHistory = true) {
     const dlg = document.getElementById("detailDrawerDialog");
     if (!dlg) return;
+    if (!dlg.open) { drawerStack.length = 0; activeDrawerView = null; }
+    else if (recordHistory && activeDrawerView && activeDrawerView.name !== ledgerName) drawerStack.push(activeDrawerView);
+    activeDrawerView = { kind: "ledger", name: ledgerName, month: filterMonthYm };
+    syncDrawerBackBtn();
     const led = (state.ledgers || []).find((l) => l.name === ledgerName) || { name: ledgerName, parentGroup: "Ledger", gstin: "", msmeCategory: "NONE", openingPaise: 0, openingDrCr: "DR" };
     const tbRow = computeTrialBalance().rows.find((r) => r.ledgerName === ledgerName) || { closeDr: 0, closeCr: 0 };
     const allTxns = (state.vouchers || []).filter((v) => v.status !== "CANCELLED" && (v.entries || []).some((e) => e.ledgerName === ledgerName));
@@ -2203,12 +2427,16 @@
     if (!dlg.open) dlg.showModal();
   };
 
-  window.openStockDrawer = function (itemName) {
+  window.openStockDrawer = function (itemName, recordHistory = true) {
     const stockList = state.stockItems || [];
     const idx = stockList.findIndex((s) => s.name === itemName);
     const it = idx >= 0 ? stockList[idx] : null;
     const dlg = document.getElementById("detailDrawerDialog");
     if (!it || !dlg) return;
+    if (!dlg.open) { drawerStack.length = 0; activeDrawerView = null; }
+    else if (recordHistory && activeDrawerView) drawerStack.push(activeDrawerView);
+    activeDrawerView = { kind: "stock", name: itemName };
+    syncDrawerBackBtn();
     const sell = Number(it.selling_rate || 0);
     const buy = Number(it.purchase_rate || 0);
     const margin = sell > 0 ? (((sell - buy) / sell) * 100).toFixed(1) : "0.0";
@@ -2250,6 +2478,8 @@
     switchView("stock");
     const disc = document.getElementById("stockFormDisclosure");
     if (disc) disc.open = true;
+    const title = document.getElementById("stockFormDisclosureTitle");
+    if (title) title.textContent = `Editing Stock Item: ${it.name}`;
     document.getElementById("stName").value = it.name || "";
     if (document.getElementById("stBarcode")) document.getElementById("stBarcode").value = it.barcode || "";
     document.getElementById("stHsn").value = it.hsn_code || "";
@@ -2854,8 +3084,16 @@
     catch (_e) { out.innerHTML = `<span class="badge badge-warning">Offline</span> Start AlgoBridge Connector on your Tally PC to sync.`; }
   };
   window.runDemoGstr2bReconciliation = function () {
-    document.getElementById("gstr2bSummaryGrid").innerHTML = `<div class="kpi-card kpi-success"><div class="kpi-label">Auto-Matched Invoices</div><div class="kpi-value num">1</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Value Discrepancies</div><div class="kpi-value num">1</div></div>`;
-    document.getElementById("gstr2bBody").innerHTML = `<tr><td><span class="badge badge-success">Matched</span></td><td class="num">24AABCN4411K1Z3</td><td class="num">INV/26-27/0045</td><td class="num">45</td><td><span class="badge badge-info">ACCEPT</span></td><td>Prefix normalized cleanly</td></tr><tr><td><span class="badge badge-warning">Mismatch</span></td><td class="num">24AABCS9123P1Z8</td><td class="num">SYP/019</td><td class="num">SYP/019</td><td><span class="badge badge-neutral">PENDING</span></td><td>Review supplier GST difference</td></tr>`;
+    const grid = document.getElementById("gstr2bSummaryGrid");
+    const body = document.getElementById("gstr2bBody");
+    if (!grid || !body) return;
+    if (session && session.mode === "tenant" && !(state.vouchers || []).some((v) => v.voucherType === "PURCHASE")) {
+      grid.innerHTML = `<div class="kpi-card"><div class="kpi-label">Matched Invoices</div><div class="kpi-value num">0</div></div><div class="kpi-card"><div class="kpi-label">Pending Purchases</div><div class="kpi-value num">0</div></div>`;
+      body.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:18px;color:var(--text-muted);">No purchase bills recorded yet. Post a Purchase voucher or paste GSTR-2B JSON above and click Run Live Match.</td></tr>`;
+      return;
+    }
+    grid.innerHTML = `<div class="kpi-card kpi-success"><div class="kpi-label">Auto-Matched Invoices</div><div class="kpi-value num">1</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Value Discrepancies</div><div class="kpi-value num">1</div></div>`;
+    body.innerHTML = `<tr><td><span class="badge badge-success">Matched</span></td><td class="num">24AABCN4411K1Z3</td><td class="num">INV/26-27/0045</td><td class="num">45</td><td><span class="badge badge-info">ACCEPT</span></td><td>Prefix normalized cleanly</td></tr><tr><td><span class="badge badge-warning">Mismatch</span></td><td class="num">24AABCS9123P1Z8</td><td class="num">SYP/019</td><td class="num">SYP/019</td><td><span class="badge badge-neutral">PENDING</span></td><td>Review supplier GST difference</td></tr>`;
   };
   function renderMsme43bhTable(msme) {
     document.getElementById("msmeSummaryGrid").innerHTML = `<div class="kpi-card"><div class="kpi-label">Overdue 43B(h) Risk</div><div class="kpi-value num">${formatINR(msme.exposedPaise)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Due Within 5 Days</div><div class="kpi-value num">${formatINR(msme.criticalPaise)}</div></div><div class="kpi-card"><div class="kpi-label">Tracked Supplier Bills</div><div class="kpi-value num">${msme.alerts.length}</div></div>`;
@@ -2863,9 +3101,19 @@
       ? msme.alerts.map((a) => `<tr><td>${escapeHtml(a.supplierName)}</td><td class="num">${escapeHtml(a.billRef)}</td><td class="num">${escapeHtml(a.billDate)}</td><td class="num">${escapeHtml(a.dueDate)}</td><td class="num text-right">${a.daysLeft}d</td><td class="num text-right">${formatINR(a.amountPaise)}</td><td class="text-center"><span class="badge ${a.status === "DISALLOWED" ? "badge-danger" : "badge-warning"}">${escapeHtml(a.status)}</span></td></tr>`).join("")
       : '<tr><td colspan="7" class="text-center" style="padding:16px;color:var(--text-muted);">No unpaid MSME supplier exposures found.</td></tr>';
   }
-  function renderAuditTrailTable() {
-    document.getElementById("auditTrailBody").innerHTML = state.auditBlocks.slice(0, 20).map((b) => `<tr><td class="num">#${b.blockIndex}</td><td class="num">${escapeHtml(String(b.timestampUtc || "").slice(0, 19))}</td><td><span class="badge badge-info">${escapeHtml(b.action)}</span></td><td class="num">${escapeHtml(b.entityId)}</td><td class="num">${escapeHtml(String(b.blockHash || "").slice(0, 18))}...</td></tr>`).join("");
-  }
+  window.loadVaultBackupHistory = async function () {
+    const tbody = document.getElementById("vaultHistoryBody");
+    if (!tbody || !session || !session.activeCompanyId) return;
+    try {
+      const res = await apiFetch(`/accounting/companies/${session.activeCompanyId}/vault/history`);
+      const rows = res.history || [];
+      tbody.innerHTML = rows.length
+        ? rows.map((h) => `<tr><td class="num">${escapeHtml(String(h.created_at || "").slice(0, 19).replace("T", " "))}</td><td><span class="badge badge-info">${escapeHtml(h.target)}</span> <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(h.recipient_or_path || "")}</span></td><td class="num text-right">${h.size_bytes ? `${(Number(h.size_bytes) / 1024).toFixed(1)} KB` : "—"}</td><td class="num"><span class="badge badge-success">${escapeHtml(h.status || "SAVED")}</span> ${escapeHtml(String(h.envelope_sha256 || "").slice(0, 10))}</td></tr>`).join("")
+        : '<tr><td colspan="4" class="text-center" style="padding:14px;color:var(--text-muted);">No encrypted vault or checkpoint backups recorded yet.</td></tr>';
+    } catch (_e) {
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center" style="padding:14px;color:var(--text-muted);">Backup log available when signed into workspace.</td></tr>';
+    }
+  };
   window.verifyMerkleChainUI = async function () {
     try {
       const res = await apiFetch(`/accounting/companies/${state.company.id}/audit-trail/verify`);
@@ -2876,7 +3124,7 @@
   window.renderReports = function (tab) {
     window.__activeReportTab = tab || "tb";
     document.querySelectorAll("#reportTabButtons [data-rtab]").forEach((b) => {
-      b.className = b.getAttribute("data-rtab") === window.__activeReportTab ? "btn btn-sm btn-primary" : "btn btn-sm";
+      b.classList.toggle("active", b.getAttribute("data-rtab") === window.__activeReportTab);
     });
     const c = document.getElementById("reportContainer"); const tb = computeTrialBalance();
     if (["pnl", "bs", "cashflow", "ratios", "ageing"].includes(window.__activeReportTab) && window.BooksTallyPro && window.BooksTallyPro.renderFinancialReport) {
@@ -2885,13 +3133,9 @@
     }
     if (window.__activeReportTab === "pdc") {
       const pdcs = state.vouchers.filter((v) => v.isPdc && v.status === "POSTED");
-      c.innerHTML = pdcs.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Voucher No</th><th>Particulars</th><th class="text-right">Amount</th><th class="text-right action-col">Action</th></tr></thead><tbody>${pdcs.map((p) => `<tr><td class="num">${escapeHtml(p.pdcDate || p.date)}</td><td class="num">${escapeHtml(p.voucherNo)}</td><td>${escapeHtml(p.narration)}</td><td class="num text-right">${formatINR(p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0))}</td><td class="text-right action-col"><button type="button" onclick="BooksTallyPro && BooksTallyPro.maturePdc('${escapeHtml(p.id)}')" class="btn btn-xs btn-success">Mature PDC</button></td></tr>`).join("")}</tbody></table></div>` : '<div class="notice">No pending Post-Dated Cheques.</div>';
-      return;
-    }
-    if (window.__activeReportTab === "pnl") {
-      let inc = 0; let exp = 0;
-      for (const r of tb.rows) { if (r.nature === "INCOME") inc += r.closeCr - r.closeDr; if (r.nature === "EXPENSE") exp += r.closeDr - r.closeCr; }
-      c.innerHTML = `<div class="kpi-grid"><div class="kpi-card kpi-success"><div class="kpi-label">Total Income</div><div class="kpi-value num">${formatINR(inc)}</div></div><div class="kpi-card kpi-warning"><div class="kpi-label">Total Expenses</div><div class="kpi-value num">${formatINR(exp)}</div></div><div class="kpi-card kpi-brand"><div class="kpi-label">Net Profit</div><div class="kpi-value num">${formatINR(inc - exp)}</div></div></div>`;
+      const html = pdcs.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Voucher No</th><th>Particulars</th><th class="text-right">Amount</th><th class="text-right action-col">Action</th></tr></thead><tbody>${pdcs.map((p) => `<tr><td class="num">${escapeHtml(p.pdcDate || p.date)}</td><td class="num">${escapeHtml(p.voucherNo)}</td><td>${escapeHtml(p.narration)}</td><td class="num text-right">${formatINR(p.entries.filter((e) => e.drCr === "DR").reduce((a, e) => a + e.amountPaise, 0))}</td><td class="text-right action-col"><button type="button" onclick="BooksTallyPro && BooksTallyPro.maturePdc('${escapeHtml(p.id)}')" class="btn btn-xs btn-success">Mature PDC</button></td></tr>`).join("")}</tbody></table></div>` : '<div class="notice">No pending Post-Dated Cheques.</div>';
+      c.innerHTML = html;
+      window.BooksTallyPro?.setLastPrintHtml?.("Post-Dated Cheques (PDC) Register", `Pending Cheques: ${pdcs.length}`, html);
       return;
     }
     const grouped = {};
@@ -2903,11 +3147,14 @@
       grouped[g].cr += r.closeCr;
     }
     const tbHtml = Object.entries(grouped).sort((a, b) => a[0].localeCompare(b[0])).map(([grp, info]) => {
-      const grpHead = `<tr class="group-parent-row"><td colspan="2">${escapeHtml(grp)} (${info.rows.length})</td><td class="num text-right">${info.dr ? formatINR(info.dr) : "—"}</td><td class="num text-right">${info.cr ? formatINR(info.cr) : "—"}</td></tr>`;
-      const ledRows = info.rows.map((r) => `<tr class="clickable-row" onclick="openLedgerDrawer('${escapeHtml(r.ledgerName)}')"><td style="padding-left:22px;font-weight:500;">${escapeHtml(r.ledgerName)}</td><td style="color:var(--text-muted);font-size:11px;">Drilldown →</td><td class="num text-right">${r.closeDr ? formatINR(r.closeDr) : "—"}</td><td class="num text-right">${r.closeCr ? formatINR(r.closeCr) : "—"}</td></tr>`).join("");
+      const grpHead = `<tr class="group-parent-row"><td>${escapeHtml(grp)} (${info.rows.length})</td><td class="num text-right">${info.dr ? formatINR(info.dr) : "—"}</td><td class="num text-right">${info.cr ? formatINR(info.cr) : "—"}</td></tr>`;
+      const ledRows = info.rows.map((r) => `<tr class="clickable-row" onclick="openLedgerDrawer('${escapeHtml(r.ledgerName)}')"><td style="padding-left:22px;font-weight:500;">${escapeHtml(r.ledgerName)}</td><td class="num text-right">${r.closeDr ? formatINR(r.closeDr) : "—"}</td><td class="num text-right">${r.closeCr ? formatINR(r.closeCr) : "—"}</td></tr>`).join("");
       return grpHead + ledRows;
     }).join("");
-    c.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Tally Group / Ledger Account</th><th>Drilldown</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>${tbHtml || '<tr><td colspan="4" class="text-center" style="padding:18px;color:var(--text-muted);">No balances recorded yet.</td></tr>'}</tbody></table></div>`;
+    const footRow = tb.rows.length ? `<tfoot><tr class="group-parent-row"><td>Grand Total (${tb.isBalanced ? "Balanced" : `Variance ${formatINR(tb.variance)}`})</td><td class="num text-right">${formatINR(tb.totalDr)}</td><td class="num text-right">${formatINR(tb.totalCr)}</td></tr></tfoot>` : "";
+    const outHtml = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Tally Group / Ledger Account (Click ledger to drill)</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>${tbHtml || '<tr><td colspan="3" class="text-center" style="padding:18px;color:var(--text-muted);">No balances recorded yet.</td></tr>'}</tbody>${footRow}</table></div>`;
+    c.innerHTML = outHtml;
+    window.BooksTallyPro?.setLastPrintHtml?.("Trial Balance (Grouped)", `${tb.rows.length} active ledgers · ${tb.isBalanced ? "Balanced" : `Variance ${formatINR(tb.variance)}`}`, outHtml);
   };
 
   window.previewWhatsAppReminder = function () {
@@ -2915,7 +3162,7 @@
     const lang = document.getElementById("waLangSelect").value || "en";
     const upi = document.getElementById("waUpiInput").value.trim() || (state.license && state.license.upi_vpa) || "";
     const row = computeTrialBalance().rows.find((r) => r.ledgerName === party);
-    const led = (state.ledgers || []).find((l) => l.name === party);
+    const led = getLedgerMap().get(party);
     const due = row ? formatINR(Math.max(0, row.closeDr - row.closeCr)) : "₹0.00";
     const upiLine = upi ? `\nUPI ID: ${upi}` : "";
     const text = lang === "gu"
@@ -2925,9 +3172,10 @@
       : `Hello ${party},\nBalance confirmation from ${state.company.name}: ${due} pending.${upiLine}`;
     document.getElementById("waMessagePreview").textContent = text;
     const directBtn = document.getElementById("waDirectSendLink");
+    const addPhoneBtn = document.getElementById("waAddPhoneBtn");
+    let digits = String((led && led.phone) || "").replace(/\D/g, "");
+    if (digits.length === 10) digits = "91" + digits;
     if (directBtn) {
-      let digits = String((led && led.phone) || "").replace(/\D/g, "");
-      if (digits.length === 10) digits = "91" + digits;
       if (digits.length >= 10) {
         directBtn.href = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
         directBtn.classList.remove("hidden");
@@ -2935,8 +3183,24 @@
         directBtn.classList.add("hidden");
       }
     }
+    if (addPhoneBtn) {
+      addPhoneBtn.classList.toggle("hidden", digits.length >= 10 || !led);
+    }
   };
-  window.copyWhatsAppMessage = function () { if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById("waMessagePreview").textContent); };
+  window.copyWhatsAppMessage = function () {
+    const txt = document.getElementById("waMessagePreview")?.textContent || "";
+    if (navigator.clipboard && txt) navigator.clipboard.writeText(txt);
+    window.BooksToast?.success("WhatsApp reminder copied to clipboard.");
+  };
+
+  window.toggleMobileSidebar = function (forceClose) {
+    const sb = document.getElementById("appSidebar");
+    const bd = document.getElementById("sidebarBackdrop");
+    if (!sb) return;
+    const nextOpen = forceClose === true ? false : !sb.classList.contains("mobile-open");
+    sb.classList.toggle("mobile-open", nextOpen);
+    if (bd) bd.classList.toggle("mobile-open", nextOpen);
+  };
 
   window.openMasterModal = function (editLedgerName = null) {
     const led = editLedgerName ? (state.ledgers || []).find((l) => l.name === editLedgerName) : null;
@@ -2985,14 +3249,14 @@
     if (target) target.classList.remove("hidden");
     document.querySelectorAll(".nav-link").forEach((btn) => btn.classList.toggle("active", btn.getAttribute("data-view") === view));
     document.getElementById("pageHeaderTitle").textContent = VIEW_TITLES[view] || "Dashboard";
-    document.getElementById("appSidebar")?.classList.remove("mobile-open");
+    window.toggleMobileSidebar(true);
     renderRightFKeyRail();
-    if (view === "reports") window.renderReports(window.__activeReportTab || "tb");
+    if (_dirtyViews.has(view) || view === "reports" || view === "voucher") flushViewRender(view);
     if (view === "parties") window.loadPartyStatementUI();
     if (view === "banking" && window.BooksTallyPro) window.BooksTallyPro.loadBrs();
     if (view === "payroll" && window.BooksTallyPro) window.BooksTallyPro.loadPayroll();
-    if (view === "voucher") { updateVoucherBalanceHints(); renderLiveInvoicePreview(); window.BooksTallyPro?.loadPriceLevelsOptions?.(); }
-    if (view === "settings-billing") { renderBillingView(); loadCompanyOrdersTable(); }
+    if (view === "voucher") window.BooksTallyPro?.loadPriceLevelsOptions?.();
+    if (view === "settings-billing") { loadCompanyOrdersTable(); }
   };
 
   function switchGroupTab(prefix, selector, tab) {
@@ -3031,7 +3295,7 @@
     { label: "F3 — Switch or Add GSTIN Branch", action: () => window.openBranchModal() },
     { label: "W — WhatsApp Payment Reminders", action: () => window.switchView("whatsapp") },
     { label: "Alt+C — New Ledger Account (28 Groups)", action: () => window.openMasterModal() },
-    { label: "CA Super-Console", action: () => { window.location.href = "algorise-accounting/ca-console.html"; } },
+    { label: "CA Super-Console", action: () => { window.location.href = "/algorise-accounting/ca-console.html"; } },
   ];
 
   let goToSelIdx = 0;
@@ -3065,10 +3329,7 @@
   };
 
   window.cycleTheme = function () {
-    themeIdx = (themeIdx + 1) % THEMES.length;
-    document.body.classList.remove("theme-light", "theme-dark", "theme-tally");
-    document.body.classList.add(THEMES[themeIdx].cls);
-    document.getElementById("themeToggleLabel").textContent = THEMES[themeIdx].label;
+    applyThemeByIdx(themeIdx + 1, true);
   };
   window.lockVaultPrivacyScreen = function (isStartupLock = false) {
     setAppLocked(true);
@@ -3302,6 +3563,7 @@
       });
       dlg.addEventListener("close", () => {
         dlg.returnValue = "";
+        if (dlg.id === "detailDrawerDialog") { drawerStack.length = 0; activeDrawerView = null; syncDrawerBackBtn(); }
         if (!document.querySelector("dialog[open]:not(#detailDrawerDialog)") && deferredToasts.length) {
           const pending = deferredToasts.splice(0, deferredToasts.length);
           for (const t of pending) pushToast(t.text, t.tone, t.opts);
@@ -3323,11 +3585,17 @@
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme) {
+        const foundIdx = THEMES.findIndex((t) => t.cls === savedTheme);
+        if (foundIdx >= 0) applyThemeByIdx(foundIdx, false);
+      }
+    } catch (_e) {}
     setupDialogs();
     document.getElementById("vchDate").value = isoToday();
     document.getElementById("ivDate").value = isoToday();
     setVoucherType("SALES");
-    window.runDemoGstr2bReconciliation();
     window.recalcQuickGst();
 
     const params = new URLSearchParams(window.location.search);

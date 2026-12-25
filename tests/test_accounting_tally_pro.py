@@ -13,7 +13,7 @@ import engine.accounting as acc_mod
 import engine.accounting_routes as routes_mod
 import engine.accounting_tally_pro_routes as pro_routes_mod
 from engine.accounting import AccountingError, AccountingStore
-from engine.accounting_commercial import list_stock_items_live, upsert_stock_item
+from engine.accounting_commercial import list_stock_items_live, register_business_workspace, upsert_stock_item
 from engine.accounting_migrator import commit_universal_migration
 from engine.accounting_phase2 import generate_einvoice_irn
 from engine.accounting_tally_pro import (
@@ -455,3 +455,34 @@ def test_tally_sample_pack_import_and_brs_match(isolated_store):
     brs_csv_res = auto_match_brs_csv(isolated_store, cid, "HDFC Bank Current A/c", bank_csv)
     assert brs_csv_res["matched_count"] == 3
     assert brs_csv_res["unmatched_count"] == 1
+
+
+def test_registered_tenant_fy_split_copies_books_account_without_sql_error(isolated_store):
+    reg = register_business_workspace(
+        isolated_store,
+        business_name="Registered Surat Silk House",
+        owner_name="Mahesh Bhai",
+        email="mahesh_split@suratyarn.in",
+        pin="4321",
+        gstin="24AABCS7721Q1Z2",
+    )
+    cid = reg["active_company"]["company_id"]
+    ensure_company_tally_defaults(isolated_store, cid)
+    upsert_stock_item(isolated_store, cid, name="Pure Silk Saree", base_unit="Pcs", opening_qty=20, opening_value=40000, purchase_rate=2000, selling_rate=3200)
+    post_voucher_pro(
+        isolated_store, cid, "SALES", "2026-12-15",
+        entries=[
+            {"ledger_name": "Retail Buyer", "dr_cr": "DR", "amount": "32000.00", "bill_ref": "INV-REG-1"},
+            {"ledger_name": "Sales GST", "dr_cr": "CR", "amount": "32000.00"},
+        ],
+    )
+    split = split_financial_year(isolated_store, cid, "2027-04-01", "Registered Surat Silk House FY27-28")
+    assert split["new_trial_balance_parity"]["is_balanced"] is True
+    assert Decimal(split["new_trial_balance_parity"]["variance"]) == Decimal("0.00")
+    assert Decimal(split["net_profit_carried"]) > Decimal("0.00")
+    with isolated_store._connect() as conn:
+        new_acct = conn.execute("SELECT business_name, email, gstin, fy_start FROM books_accounts WHERE company_id = ?", (split["new_company_id"],)).fetchone()
+    assert new_acct is not None
+    assert new_acct["business_name"] == "Registered Surat Silk House FY27-28"
+    assert new_acct["email"] == "mahesh_split@suratyarn.in"
+    assert new_acct["fy_start"] == "2027-04-01"

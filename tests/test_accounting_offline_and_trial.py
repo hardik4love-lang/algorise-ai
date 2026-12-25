@@ -568,12 +568,13 @@ def test_zero_loss_cloud_mirror_entitlement_and_offline_sync_guards(tmp_path, mo
             idx_html = client.get("/algorise-accounting/index.html").text
             app_js = client.get("/algorise-accounting/app.js").text
             off_js = client.get("/algorise-accounting/offline-sync.js").text
-            assert "booksos-shell-v20261210" in sw_js
-            assert "barcode.js?v=20261216" in sw_js
-            assert "app.js?v=20261210" in idx_html
-            assert "barcode.js?v=20261216" in idx_html
+            assert "qr.js?v=20261225" in sw_js
+            assert "booksos-shell-v20261225" in sw_js
+            assert "barcode.js?v=20261225" in sw_js
+            assert "app.js?v=20261225" in idx_html
+            assert "barcode.js?v=20261225" in idx_html
             assert 'id="openBarcodeStudioBtn"' in idx_html
-            assert "offline-sync.js?v=20261210" in idx_html
+            assert "offline-sync.js?v=20261225" in idx_html
             assert "buildLocalPrintablePayload" in app_js
             assert "generateNextVoucherNumber" in app_js
             assert "pushDesktopToCloudMirror" in app_js

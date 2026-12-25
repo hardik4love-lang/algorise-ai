@@ -630,10 +630,14 @@ def get_ca_portfolio(store: AccountingStore, ca_id: str) -> Dict[str, Any]:
 
 def verify_all_ca_merkle_chains(store: AccountingStore, ca_id: str) -> Dict[str, Any]:
     """Run batch MCA Rule 11(g) SHA-256 verification across every client of a CA firm."""
-    portfolio = get_ca_portfolio(store, ca_id)
+    with store._connect() as conn:
+        links = conn.execute(
+            "SELECT l.company_id, c.name FROM ca_client_links l JOIN companies c ON c.company_id = l.company_id WHERE l.ca_id = ? ORDER BY l.id ASC",
+            (ca_id,),
+        ).fetchall()
     results = []
     passed = 0
-    for c in portfolio["clients"]:
+    for c in links:
         res = store.verify_audit_chain(c["company_id"])
         if res.get("valid"):
             passed += 1

@@ -13,17 +13,21 @@
   <link rel="icon" href="/assets/booksos.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/assets/booksos-icon-192.png" />
   <link rel="manifest" href="/algorise-accounting/manifest.webmanifest" />
-  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261216" />
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261225" />
 </head>
 <body class="theme-light stripe-view app-locked">
 
   <div class="app-shell">
+    <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
     <!-- LEFT EXECUTIVE SIDEBAR -->
     <aside id="appSidebar" class="app-sidebar">
-      <a href="algorise-accounting/index.html" class="brand-lockup">
-        <img src="/assets/booksos-icon-64.png" alt="Algorise BooksOS Logo" width="24" height="24" style="border-radius:6px;display:block;flex:none;" />
-        <span>Algorise <span style="color:#60A5FA;font-weight:500;">BooksOS</span></span>
-      </a>
+      <div class="brand-lockup">
+        <a href="/algorise-accounting/index.html" style="display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;min-width:0;">
+          <img src="/assets/booksos-icon-64.png" alt="Algorise BooksOS Logo" width="24" height="24" style="border-radius:6px;display:block;flex:none;" />
+          <span>Algorise <span style="color:#60A5FA;font-weight:500;">BooksOS</span></span>
+        </a>
+        <button type="button" onclick="toggleMobileSidebar(false)" class="btn btn-ghost btn-xs mobile-sidebar-close" style="color:#E2E8F0;" aria-label="Close Menu">✕</button>
+      </div>
 
       <button type="button" id="companySwitcherBtn" onclick="openBranchModal()" class="company-pill-box" title="Switch or Add GSTIN Branch (F3)">
         <div style="min-width:0;">
@@ -121,29 +125,22 @@
       </nav>
 
       <div class="sidebar-footer">
-        <button type="button" onclick="openMasterModal()" class="nav-link" style="background:rgba(255,255,255,0.05);">
+        <button type="button" onclick="openMasterModal()" class="nav-link" style="background:rgba(255,255,255,0.06);">
           <span>+ Create Ledger Master</span>
           <span class="shortcut-key">Alt+C</span>
         </button>
-        <a href="/algorise-accounting/download.html" class="nav-link" style="text-decoration:none;">
-          <span>Offline App &amp; Video</span>
-          <span class="shortcut-key">↓</span>
-        </a>
-        <a href="/algorise-accounting/guides.html" class="nav-link" style="text-decoration:none;">
-          <span>Guides (EN / हि / ગુ)</span>
-          <span class="shortcut-key">?</span>
-        </a>
-        <a href="algorise-accounting/ca-console.html" class="nav-link" style="text-decoration:none;">
-          <span>CA Super-Console</span>
-          <span class="shortcut-key">↗</span>
-        </a>
+        <div class="sidebar-quick-links">
+          <a href="/algorise-accounting/download.html" class="sidebar-mini-link" title="Offline Windows Desktop App &amp; Demo Video">↓ Offline</a>
+          <a href="/algorise-accounting/guides.html" class="sidebar-mini-link" title="Guides in English, Hindi &amp; Gujarati">? Guides</a>
+          <a href="/algorise-accounting/ca-console.html" class="sidebar-mini-link" title="CA Multi-Client Super-Console">↗ CA Desk</a>
+        </div>
       </div>
     </aside>
 
     <!-- CLEAN SINGLE-ROW APPLICATION HEADER -->
     <header class="app-header">
       <div class="header-left">
-        <button type="button" onclick="document.getElementById('appSidebar').classList.toggle('mobile-open')" class="btn btn-sm mobile-menu-btn" aria-label="Menu">Menu</button>
+        <button type="button" onclick="toggleMobileSidebar()" class="btn btn-sm mobile-menu-btn" aria-label="Menu">Menu</button>
         <h1 id="pageHeaderTitle" class="page-title">Dashboard</h1>
         <button type="button" id="hdrTbStatus" onclick="switchView('reports'); renderReports('tb')" class="badge badge-success" style="border:none;cursor:pointer;" title="Click to view Trial Balance"><span class="dot"></span> Books Balanced</button>
       </div>
@@ -212,19 +209,15 @@
       <div class="content-wrap">
 
         <!-- VIEW 1: EXECUTIVE DASHBOARD / GATEWAY OF TALLY -->
-        <section id="view-dashboard" class="view-section" style="display:flex;flex-direction:column;gap:12px;">
+        <section id="view-dashboard" class="view-section stack-md">
           <div class="dash-top-toolbar">
             <div class="dash-view-switch" role="tablist" aria-label="Home Workspace Mode">
               <button type="button" id="dashModeTilesBtn" onclick="setDashboardMode('tiles')" class="btn btn-xs btn-primary" role="tab" aria-selected="true">Dashboard Tiles</button>
               <button type="button" id="dashModeGatewayBtn" onclick="setDashboardMode('gateway')" class="btn btn-xs btn-ghost" role="tab" aria-selected="false">Gateway of Tally</button>
             </div>
             <div class="ai-sample-chips">
-              <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="btn btn-xs">+ Sales (F8)</button>
-              <button type="button" onclick="switchView('voucher'); setVoucherType('RECEIPT'); setBillingEntryMode('ledger')" class="btn btn-xs">+ Receipt (F6)</button>
-              <button type="button" onclick="switchView('voucher'); setVoucherType('PAYMENT'); setBillingEntryMode('ledger')" class="btn btn-xs">+ Payment (F5)</button>
-              <button type="button" onclick="openMasterModal()" class="btn btn-xs">+ Ledger (Alt+C)</button>
               <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Sold 45000 to Mahalaxmi Saree House 5% GST')">AI: Sales ₹45k</button>
-              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Paid 25000 to Navkar Dyeing Mills via HDFC')">AI: Pay HDF</button>
+              <button type="button" class="ai-chip" onclick="BooksUI && BooksUI.fillNaturalPrompt('Paid 25000 to Navkar Dyeing Mills via HDFC')">AI: Pay ₹25k</button>
             </div>
           </div>
 
@@ -266,17 +259,19 @@
             </div>
           </div>
 
-          <div id="dashboardTilesPane" style="display:flex;flex-direction:column;gap:12px;">
-            <div id="firstRunChecklistCard" class="hidden notice notice-info" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;">
-              <div>
-                <div style="font-weight:700;font-size:12.5px;margin-bottom:2px;">Complete Shop Setup (Go Live in 2 Minutes)</div>
-                <div id="firstRunChecklistText" style="font-size:11.5px;color:var(--text-secondary);">Add your shop logo, address &amp; terms, stock items, and create your first GST invoice.</div>
-              </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <button type="button" onclick="switchView('settings-billing'); switchSettingsTab('company')" class="btn btn-xs btn-primary">1. Shop Branding &amp; Logo</button>
-                <button type="button" onclick="switchView('stock'); const d=document.getElementById('stockFormDisclosure'); if(d) d.open=true;" class="btn btn-xs">2. Add Stock / SKU</button>
-                <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="btn btn-xs btn-success">3. First Bill (F8)</button>
-                <button type="button" onclick="window.dismissSetupChecklist && window.dismissSetupChecklist()" class="btn btn-xs btn-ghost" title="Hide checklist">✕</button>
+          <div id="dashboardTilesPane" class="stack-md">
+            <div id="firstRunChecklistCard" class="hidden notice notice-info" style="padding:10px 14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;width:100%;">
+                <div>
+                  <div style="font-weight:700;font-size:12.5px;margin-bottom:2px;">Complete Shop Setup (Go Live in 2 Minutes)</div>
+                  <div id="firstRunChecklistText" style="font-size:11.5px;color:var(--text-secondary);">Add your shop logo, address &amp; terms, stock items, and create your first GST invoice.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" onclick="switchView('settings-billing'); switchSettingsTab('company')" class="btn btn-xs btn-primary">1. Shop Branding &amp; Logo</button>
+                  <button type="button" onclick="switchView('stock'); const d=document.getElementById('stockFormDisclosure'); if(d) d.open=true;" class="btn btn-xs">2. Add Stock / SKU</button>
+                  <button type="button" onclick="switchView('voucher'); setVoucherType('SALES'); setBillingEntryMode('item')" class="btn btn-xs btn-success">3. First Bill (F8)</button>
+                  <button type="button" onclick="window.dismissSetupChecklist && window.dismissSetupChecklist()" class="btn btn-xs btn-ghost" title="Hide checklist">✕</button>
+                </div>
               </div>
             </div>
             <div class="kpi-grid">
@@ -342,8 +337,8 @@
                 <p class="card-subtitle">Click any voucher row to inspect Dr/Cr breakdown, collect payment, WhatsApp remind, print A4/80mm, or alter (Rule 11g).</p>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <input type="text" id="daybookSearch" placeholder="Search No / Party..." oninput="renderAll()" style="width:155px;height:30px;font-size:12px;" />
-                <select id="daybookTypeFilter" onchange="renderAll()" style="width:130px;height:30px;font-size:12px;">
+                <input type="text" id="daybookSearch" placeholder="Search No / Party..." oninput="window.debouncedDaybookSearch ? window.debouncedDaybookSearch() : renderAll()" class="input-sm" style="width:165px;" />
+                <select id="daybookTypeFilter" onchange="window.renderDayBookOnly ? window.renderDayBookOnly() : renderAll()" class="select-sm" style="width:136px;">
                   <option value="ALL">All Vouchers</option>
                   <option value="SALES">Sales</option>
                   <option value="PURCHASE">Purchase</option>
@@ -382,24 +377,22 @@
         </section>
 
         <!-- VIEW 2: INVOICES & BILLING -->
-        <section id="view-voucher" class="view-section hidden" style="display:flex;flex-direction:column;gap:14px;">
+        <section id="view-voucher" class="view-section hidden stack-md">
           <div id="beginnerGuideBanner" class="notice notice-info">
             <span id="beginnerHintText">Choose Item Invoice to bill stock items with HSN &amp; Tax PDF, or switch to Accounting mode for debit/credit vouchers.</span>
           </div>
 
           <div class="card">
-            <div class="card-header" style="border-bottom:1px solid var(--border);padding-bottom:12px;">
-              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;" id="voucherTypeTabs">
-                <button type="button" data-vtype="SALES" onclick="setVoucherType('SALES')" class="vtype-btn btn btn-sm">F8 Sales</button>
-                <button type="button" data-vtype="PURCHASE" onclick="setVoucherType('PURCHASE')" class="vtype-btn btn btn-sm">F9 Purchase</button>
-                <button type="button" data-vtype="CREDIT_NOTE" onclick="setVoucherType('CREDIT_NOTE')" class="vtype-btn btn btn-sm">Credit Note</button>
-                <button type="button" data-vtype="DEBIT_NOTE" onclick="setVoucherType('DEBIT_NOTE')" class="vtype-btn btn btn-sm">Debit Note</button>
-                <button type="button" data-vtype="RECEIPT" onclick="setVoucherType('RECEIPT')" class="vtype-btn btn btn-sm">F6 Receipt</button>
-                <button type="button" data-vtype="PAYMENT" onclick="setVoucherType('PAYMENT')" class="vtype-btn btn btn-sm">F5 Payment</button>
-                <button type="button" data-vtype="CONTRA" onclick="setVoucherType('CONTRA')" class="vtype-btn btn btn-sm">F4 Contra</button>
-                <button type="button" data-vtype="JOURNAL" onclick="setVoucherType('JOURNAL')" class="vtype-btn btn btn-sm">F7 Journal</button>
-                <select id="f10VoucherSelect" onchange="BooksTallyPro && BooksTallyPro.handleF10Select(this.value)" title="F10 Other Vouchers" style="width:auto;height:30px;font-size:12px;">
-                  <option value="">F10 Other...</option>
+            <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div class="dash-view-switch" role="tablist" aria-label="Voucher Entry Mode">
+                  <button type="button" id="modeItemBtn" onclick="setBillingEntryMode('item')" class="btn btn-sm btn-primary">Item Invoice</button>
+                  <button type="button" id="modeLedgerBtn" onclick="setBillingEntryMode('ledger')" class="btn btn-sm">Accounting Dr/Cr</button>
+                  <button type="button" id="modeOrderBtn" onclick="BooksTallyPro && BooksTallyPro.showOrdersMode()" class="btn btn-sm">Orders &amp; Challans</button>
+                </div>
+                <select id="f10VoucherSelect" onchange="BooksTallyPro && BooksTallyPro.handleF10Select(this.value)" title="F10 Other Vouchers" class="select-sm" style="width:auto;min-width:190px;">
+                  <option value="">F10 Other Vouchers...</option>
+                  <option value="QUOTATION">Estimate / Quotation</option>
                   <option value="MEMORANDUM">Memorandum Voucher</option>
                   <option value="REVERSING_JOURNAL">Reversing Journal</option>
                   <option value="PURCHASE_ORDER">Alt+F4 Purchase Order</option>
@@ -411,10 +404,15 @@
                   <option value="PHYSICAL_STOCK">Physical Stock Verification</option>
                 </select>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" id="modeItemBtn" onclick="setBillingEntryMode('item')" class="btn btn-sm btn-primary">Item Invoice</button>
-                <button type="button" id="modeLedgerBtn" onclick="setBillingEntryMode('ledger')" class="btn btn-sm">Accounting Dr/Cr</button>
-                <button type="button" id="modeOrderBtn" onclick="BooksTallyPro && BooksTallyPro.showOrdersMode()" class="btn btn-sm">Orders &amp; Challans</button>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;" id="voucherTypeTabs">
+                <button type="button" data-vtype="SALES" onclick="setVoucherType('SALES')" class="vtype-btn btn btn-sm">F8 Sales</button>
+                <button type="button" data-vtype="PURCHASE" onclick="setVoucherType('PURCHASE')" class="vtype-btn btn btn-sm">F9 Purchase</button>
+                <button type="button" data-vtype="CREDIT_NOTE" onclick="setVoucherType('CREDIT_NOTE')" class="vtype-btn btn btn-sm">Credit Note</button>
+                <button type="button" data-vtype="DEBIT_NOTE" onclick="setVoucherType('DEBIT_NOTE')" class="vtype-btn btn btn-sm">Debit Note</button>
+                <button type="button" data-vtype="RECEIPT" onclick="setVoucherType('RECEIPT')" class="vtype-btn btn btn-sm">F6 Receipt</button>
+                <button type="button" data-vtype="PAYMENT" onclick="setVoucherType('PAYMENT')" class="vtype-btn btn btn-sm">F5 Payment</button>
+                <button type="button" data-vtype="CONTRA" onclick="setVoucherType('CONTRA')" class="vtype-btn btn btn-sm">F4 Contra</button>
+                <button type="button" data-vtype="JOURNAL" onclick="setVoucherType('JOURNAL')" class="vtype-btn btn btn-sm">F7 Journal</button>
               </div>
             </div>
 
@@ -433,7 +431,7 @@
                     <div>
                       <label class="field-label">Party GSTIN <span id="ivPartyGstinBadge" style="font-weight:500;"></span></label>
                       <div style="display:flex;gap:6px;">
-                        <input type="text" id="ivPartyGstin" maxlength="15" class="num" placeholder="Auto-splits CGST/SGST vs IGST" oninput="renderLiveInvoicePreview()" />
+                        <input type="text" id="ivPartyGstin" maxlength="15" class="num" placeholder="Optional 15-char GSTIN" oninput="renderLiveInvoicePreview()" style="flex:1;min-width:0;" />
                         <button type="button" onclick="validatePartyGstinUI()" class="btn btn-sm" title="Validate 15-digit GSTIN format &amp; state">Verify</button>
                       </div>
                     </div>
@@ -443,24 +441,35 @@
                     <label for="posBarcodeScan" class="field-label" style="margin:0;white-space:nowrap;">POS Barcode / SKU:</label>
                     <input type="text" id="posBarcodeScan" class="num" style="flex:1;min-width:170px;" placeholder="Scan barcode or type SKU &amp; press Enter..." onkeydown="if(event.key==='Enter'){event.preventDefault();scanPosBarcode();}" />
                     <button type="button" onclick="scanPosBarcode()" class="btn btn-sm">+ Quick Add</button>
-                    <select id="ivPriceLevel" onchange="BooksTallyPro && BooksTallyPro.applyPriceLevelToDraft()" style="width:auto;min-width:130px;height:30px;font-size:12px;" title="Price Level / Wholesale Tier">
+                    <select id="ivPriceLevel" onchange="BooksTallyPro && BooksTallyPro.applyPriceLevelToDraft()" class="select-sm" style="width:auto;min-width:130px;" title="Price Level / Wholesale Tier">
                       <option value="">Standard Rate</option>
                     </select>
                   </div>
 
                   <div class="table-wrap">
                     <table class="data-table iv-lines-table">
+                      <colgroup>
+                        <col style="width:26%;" />
+                        <col style="width:10%;" />
+                        <col style="width:9%;" />
+                        <col style="width:8%;" />
+                        <col style="width:13%;" />
+                        <col style="width:8%;" />
+                        <col style="width:8%;" />
+                        <col style="width:13%;" />
+                        <col style="width:5%;" />
+                      </colgroup>
                       <thead>
                         <tr>
                           <th>Item / Service</th>
-                          <th style="width:60px;">HSN/SAC</th>
-                          <th class="text-right" style="width:50px;">Qty</th>
-                          <th style="width:42px;">Unit</th>
-                          <th class="text-right" style="width:64px;">Rate (₹)</th>
-                          <th class="text-right" style="width:50px;">Disc %</th>
-                          <th class="text-right" style="width:46px;">GST %</th>
-                          <th class="text-right" style="width:76px;">Total</th>
-                          <th style="width:28px;"></th>
+                          <th>HSN/SAC</th>
+                          <th class="text-right">Qty</th>
+                          <th>Unit</th>
+                          <th class="text-right">Rate (₹)</th>
+                          <th class="text-right">Disc %</th>
+                          <th class="text-right">GST %</th>
+                          <th class="text-right">Total</th>
+                          <th></th>
                         </tr>
                       </thead>
                       <tbody id="ivLinesBody"></tbody>
@@ -483,8 +492,8 @@
                   <div style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                       <label for="ivExtraCharges" class="field-label" style="margin:0;font-size:11.5px;">Extra / Shipping (₹)</label>
-                      <input type="text" id="ivExtraLabel" value="Shipping &amp; Packing Charges" oninput="updateItemInvoiceTotals()" style="width:158px;padding:4px 7px;font-size:11.5px;" />
-                      <input type="number" step="0.01" min="0" id="ivExtraCharges" value="0.00" oninput="updateItemInvoiceTotals()" class="num text-right" style="width:92px;padding:4px 7px;font-size:12px;" />
+                      <input type="text" id="ivExtraLabel" value="Shipping &amp; Packing Charges" oninput="updateItemInvoiceTotals()" class="input-sm" style="width:168px;" />
+                      <input type="number" step="0.01" min="0" id="ivExtraCharges" value="0.00" oninput="updateItemInvoiceTotals()" class="num text-right input-sm" style="width:94px;" />
                     </div>
                     <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
                       <input type="checkbox" id="ivAutoRoundOff" checked onchange="updateItemInvoiceTotals()" style="width:auto;" />
@@ -551,11 +560,11 @@
                   <select id="vchPartyLedger" data-enter-next="quickTaxable" onchange="onVoucherPartyChanged()" class="enter-chain"></select>
                   <div id="vchPartyBalHint" class="cur-bal-hint num">Cur Bal: ₹0.00</div>
                 </div>
-                <div style="display:flex;gap:8px;align-items:flex-end;">
-                  <div style="flex:1;"><label class="field-label">GST Rate</label><select id="vchGstRate" onchange="recalcQuickGst()"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
-                  <label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="vchIsPdc" onchange="document.getElementById('vchPdcDateWrap')?.classList.toggle('hidden', !this.checked)" style="width:auto;margin:0;" /> PDC</label>
-                  <div id="vchPdcDateWrap" class="hidden" style="min-width:130px;"><label class="field-label">Cheque Date</label><input type="date" id="vchPdcDate" class="num" /></div>
-                </div>
+                <div><label class="field-label">GST Rate (Quick Calc)</label><select id="vchGstRate" onchange="recalcQuickGst()"><option value="0">0%</option><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+              </div>
+              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px 12px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" id="vchIsPdc" onchange="document.getElementById('vchPdcDateWrap')?.classList.toggle('hidden', !this.checked)" style="width:auto;min-height:0;" /> Post-Dated Cheque (PDC)</label>
+                <div id="vchPdcDateWrap" class="hidden" style="display:flex;align-items:center;gap:8px;"><label class="field-label" style="margin:0;">Cheque Maturity Date:</label><input type="date" id="vchPdcDate" class="num input-sm" style="width:145px;" /></div>
               </div>
 
               <details id="vchF12Options" style="background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px 12px;">
@@ -603,18 +612,24 @@
             </form>
 
             <!-- Tally Orders & Challans Panel (Multi-Item Capable) -->
-            <div id="ordersChallansPanel" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form id="orderCreateForm" onsubmit="BooksTallyPro && BooksTallyPro.submitOrder(event)" class="form-grid">
+            <div id="ordersChallansPanel" class="hidden stack-md">
+              <form id="orderCreateForm" onsubmit="BooksTallyPro && BooksTallyPro.submitOrder(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Document Type</label><select id="ordType"><option value="QUOTATION">Estimate / Quotation</option><option value="SALES_ORDER" selected>Sales Order (Alt+F5)</option><option value="PURCHASE_ORDER">Purchase Order (Alt+F4)</option><option value="DELIVERY_NOTE">Delivery Note / Challan (Alt+F8)</option><option value="RECEIPT_NOTE">Receipt Note / GRN (Alt+F9)</option><option value="REJECTION_OUT">Rejection Out</option><option value="REJECTION_IN">Rejection In</option></select></div>
                 <div><label class="field-label">Doc No</label><input type="text" id="ordNo" placeholder="Auto or e.g. SO-26-01" class="num" /></div>
                 <div><label class="field-label">Date</label><input type="date" id="ordDate" class="num" /></div>
                 <div><label class="field-label">Party Name *</label><input type="text" id="ordParty" required placeholder="Customer or Supplier name" /></div>
                 <div><label class="field-label">Item *</label><select id="ordItem"></select></div>
-                <div><label class="field-label">Qty &amp; Rate (₹)</label><div style="display:flex;gap:6px;"><input type="number" step="0.01" id="ordQty" value="5" required class="num" /><input type="number" step="0.01" id="ordRate" value="1000" required class="num" /></div></div>
+                <div><label class="field-label">Qty *</label><input type="number" step="0.01" id="ordQty" value="5" required class="num text-right" /></div>
+                <div><label class="field-label">Rate (₹) *</label><input type="number" step="0.01" id="ordRate" value="1000" required class="num text-right" /></div>
                 <div><label class="field-label">Godown</label><input type="text" id="ordGodown" value="Main Location" /></div>
-                <div style="display:flex;align-items:flex-end;gap:6px;"><button type="button" onclick="BooksTallyPro && BooksTallyPro.addOrderDraftItem()" class="btn btn-sm" title="Stage multiple items in this order">+ Stage Item</button><button type="submit" class="btn btn-primary" style="flex:1;">Create Order</button></div>
+                <div style="grid-column:1 / -1;">
+                  <div id="orderDraftItemsBox" class="hidden" style="margin-bottom:10px;"></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" onclick="BooksTallyPro && BooksTallyPro.addOrderDraftItem()" class="btn btn-sm" title="Stage multiple items in this order">+ Stage Line Item</button>
+                    <button type="submit" class="btn btn-primary">Create Order / Quotation</button>
+                  </div>
+                </div>
               </form>
-              <div id="orderDraftItemsBox" class="hidden"></div>
               <div id="ordersFeedback" class="hidden notice"></div>
               <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Type</th><th>Doc No</th><th>Party</th><th class="text-right">Total</th><th class="text-center">Status</th><th class="text-right action-col">Convert / Print</th></tr></thead><tbody id="ordersListBody"></tbody></table></div>
             </div>
@@ -640,7 +655,7 @@
               </div>
               <div id="stockSummaryStrip" style="margin-bottom:14px;"></div>
               <details id="stockFormDisclosure" class="create-disclosure">
-                <summary><span>+ Add New Stock Item / SKU / Barcode</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Click to expand form</span></summary>
+                <summary><span id="stockFormDisclosureTitle">+ Add New Stock Item / SKU / Barcode</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Click to expand form</span></summary>
                 <div class="disclosure-body">
                   <form id="stockForm" onsubmit="submitStockItem(event)" class="form-grid">
                     <div><label class="field-label">Item / Service Name *</label><input type="text" id="stName" required placeholder="e.g. 60gm Dola Silk Fabric" /></div>
@@ -657,15 +672,15 @@
                     <div><label class="field-label">Sale Price (₹)</label><input type="number" step="0.01" min="0" id="stSellRate" value="450.00" class="num" /></div>
                     <div><label class="field-label">Purchase Price (₹)</label><input type="number" step="0.01" min="0" id="stBuyRate" value="380.00" class="num" /></div>
                     <div><label class="field-label">Opening Qty</label><input type="number" step="0.01" min="0" id="stOpenQty" value="100" class="num" /></div>
-                    <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Stock Item</button></div>
+                    <div style="display:flex;align-items:flex-end;gap:6px;"><button type="submit" class="btn btn-primary" style="flex:1;">Save Stock Item</button><button type="button" onclick="window.resetStockForm ? window.resetStockForm() : document.getElementById('stockForm').reset()" class="btn btn-ghost">Reset</button></div>
                   </form>
                 </div>
               </details>
               <div id="stockFormFeedback" class="hidden notice" style="margin-bottom:14px;"></div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-                <input type="search" id="stockSearchInput" oninput="renderStockItemsTable()" placeholder="Search Stock by Item Name, HSN, or Barcode/SKU..." style="max-width:340px;height:32px;font-size:12px;" />
+                <input type="search" id="stockSearchInput" class="input-sm" oninput="window.debouncedStockSearch ? window.debouncedStockSearch() : renderStockItemsTable()" placeholder="Search Stock by Item Name, HSN, or Barcode/SKU..." style="max-width:340px;" />
                 <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
-                  <input type="checkbox" id="stockLowOnlyChk" onchange="renderStockItemsTable()" style="width:auto;" />
+                  <input type="checkbox" id="stockLowOnlyChk" onchange="renderStockItemsTable()" style="width:auto;min-height:0;" />
                   Show Low Stock Only (&le; 5 qty)
                 </label>
               </div>
@@ -676,65 +691,77 @@
                 </table>
               </div>
             </div>
-            <div id="ktab-godowns" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.createGodown(event)" class="form-row-3" style="align-items:end;">
-                <div><label class="field-label">New Godown / Warehouse *</label><input type="text" id="gdName" required placeholder="e.g. Surat Textile Godown" /></div>
-                <div><label class="field-label">Address / Notes</label><input type="text" id="gdAddress" placeholder="Location details" /></div>
-                <div><button type="submit" class="btn btn-primary" style="width:100%;">Save Godown</button></div>
-              </form>
-              <form onsubmit="BooksTallyPro && BooksTallyPro.submitStockJournal(event)" class="form-grid" style="background:var(--bg-subtle);padding:12px;border-radius:8px;border:1px solid var(--border);">
-                <div><label class="field-label">Transfer Date</label><input type="date" id="sjDate" class="num" /></div>
-                <div><label class="field-label">Item *</label><select id="sjItem"></select></div>
-                <div><label class="field-label">Source Godown (Out)</label><select id="sjFromGodown"></select></div>
-                <div><label class="field-label">Destination Godown (In)</label><select id="sjToGodown"></select></div>
-                <div><label class="field-label">Transfer Qty</label><input type="number" step="0.01" id="sjQty" value="10" class="num" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-success" style="width:100%;">Post Stock Transfer (Alt+F7)</button></div>
-              </form>
+            <div id="ktab-godowns" class="ktab-pane hidden stack-md">
+              <div class="card" style="background:var(--bg-subtle);padding:12px;">
+                <h3 class="card-title" style="margin-bottom:8px;">1. Create Godown / Warehouse Location</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.createGodown(event)" class="form-row-3" style="align-items:end;">
+                  <div><label class="field-label">New Godown / Warehouse *</label><input type="text" id="gdName" required placeholder="e.g. Surat Textile Godown" /></div>
+                  <div><label class="field-label">Address / Notes</label><input type="text" id="gdAddress" placeholder="Location details" /></div>
+                  <div><button type="submit" class="btn btn-primary" style="width:100%;">Save Godown</button></div>
+                </form>
+              </div>
+              <div class="card" style="background:var(--bg-subtle);padding:12px;">
+                <h3 class="card-title" style="margin-bottom:8px;">2. Inter-Godown Stock Transfer (Alt+F7)</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.submitStockJournal(event)" class="form-grid" style="align-items:end;">
+                  <div><label class="field-label">Transfer Date</label><input type="date" id="sjDate" class="num" /></div>
+                  <div><label class="field-label">Item *</label><select id="sjItem"></select></div>
+                  <div><label class="field-label">Source Godown (Out)</label><select id="sjFromGodown"></select></div>
+                  <div><label class="field-label">Destination Godown (In)</label><select id="sjToGodown"></select></div>
+                  <div><label class="field-label">Transfer Qty</label><input type="number" step="0.01" id="sjQty" value="10" class="num" /></div>
+                  <div><button type="submit" class="btn btn-success" style="width:100%;">Post Stock Transfer</button></div>
+                </form>
+              </div>
               <div id="godownFeedback" class="hidden notice"></div>
               <div id="godownListContainer"></div>
             </div>
-            <div id="ktab-batches" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.createBatch(event)" class="form-grid">
+            <div id="ktab-batches" class="ktab-pane hidden stack-md">
+              <form onsubmit="BooksTallyPro && BooksTallyPro.createBatch(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Stock Item *</label><select id="btItem"></select></div>
                 <div><label class="field-label">Batch No *</label><input type="text" id="btNo" required placeholder="BATCH-26A" class="num" /></div>
                 <div><label class="field-label">Godown</label><input type="text" id="btGodown" value="Main Location" /></div>
                 <div><label class="field-label">Mfg Date</label><input type="date" id="btMfg" class="num" /></div>
                 <div><label class="field-label">Expiry Date</label><input type="date" id="btExp" class="num" /></div>
                 <div><label class="field-label">Opening Qty</label><input type="number" step="0.01" id="btQty" value="50" class="num" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Batch</button></div>
+                <div><button type="submit" class="btn btn-primary" style="width:100%;">Save Batch</button></div>
               </form>
               <div id="batchAlertsContainer"></div>
             </div>
-            <div id="ktab-prices" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.savePriceLevel(event)" class="form-grid">
+            <div id="ktab-prices" class="ktab-pane hidden stack-md">
+              <form onsubmit="BooksTallyPro && BooksTallyPro.savePriceLevel(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Price Level *</label><input type="text" id="plName" value="Wholesale" required /></div>
                 <div><label class="field-label">Stock Item *</label><select id="plItem"></select></div>
                 <div><label class="field-label">From Qty</label><input type="number" step="0.01" id="plFromQty" value="10" class="num" /></div>
                 <div><label class="field-label">Special Rate (₹)</label><input type="number" step="0.01" id="plRate" value="400" required class="num" /></div>
                 <div><label class="field-label">Discount %</label><input type="number" step="0.01" id="plDisc" value="5" class="num" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Save Price Slab</button></div>
+                <div><button type="submit" class="btn btn-primary" style="width:100%;">Save Price Slab</button></div>
               </form>
               <div id="priceLevelsContainer"></div>
             </div>
-            <div id="ktab-bom" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.createBom(event)" class="form-grid">
-                <div><label class="field-label">BOM Name *</label><input type="text" id="bomName" required placeholder="Finished Box Recipe" /></div>
-                <div><label class="field-label">Finished Item *</label><select id="bomFgItem"></select></div>
-                <div><label class="field-label">Raw Material *</label><select id="bomRmItem"></select></div>
-                <div><label class="field-label">RM Qty per 1 FG *</label><input type="number" step="0.0001" id="bomRmQty" value="2" class="num" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Create BOM</button></div>
-              </form>
-              <form onsubmit="BooksTallyPro && BooksTallyPro.runManufacture(event)" class="form-grid" style="background:var(--bg-subtle);padding:12px;border-radius:8px;border:1px solid var(--border);">
-                <div><label class="field-label">Select BOM *</label><select id="mfgBomSelect"></select></div>
-                <div><label class="field-label">Produce Qty *</label><input type="number" step="0.01" id="mfgQty" value="10" required class="num" /></div>
-                <div><label class="field-label">Additional Overhead (₹)</label><input type="number" step="0.01" id="mfgExtraCost" value="500" class="num" /></div>
-                <div><label class="field-label">Target Godown</label><input type="text" id="mfgGodown" value="Main Location" /></div>
-                <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-success" style="width:100%;">Post Manufacturing Journal</button></div>
-              </form>
+            <div id="ktab-bom" class="ktab-pane hidden stack-md">
+              <div class="card" style="background:var(--bg-subtle);padding:12px;">
+                <h3 class="card-title" style="margin-bottom:8px;">1. Define Bill of Materials (BOM) Recipe</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.createBom(event)" class="form-grid" style="align-items:end;">
+                  <div><label class="field-label">BOM Name *</label><input type="text" id="bomName" required placeholder="Finished Box Recipe" /></div>
+                  <div><label class="field-label">Finished Item *</label><select id="bomFgItem"></select></div>
+                  <div><label class="field-label">Raw Material *</label><select id="bomRmItem"></select></div>
+                  <div><label class="field-label">RM Qty per 1 FG *</label><input type="number" step="0.0001" id="bomRmQty" value="2" class="num" /></div>
+                  <div><button type="submit" class="btn btn-primary" style="width:100%;">Create BOM</button></div>
+                </form>
+              </div>
+              <div class="card" style="background:var(--bg-subtle);padding:12px;">
+                <h3 class="card-title" style="margin-bottom:8px;">2. Record Manufacturing Production</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.runManufacture(event)" class="form-grid" style="align-items:end;">
+                  <div><label class="field-label">Select BOM *</label><select id="mfgBomSelect"></select></div>
+                  <div><label class="field-label">Produce Qty *</label><input type="number" step="0.01" id="mfgQty" value="10" required class="num" /></div>
+                  <div><label class="field-label">Additional Overhead (₹)</label><input type="number" step="0.01" id="mfgExtraCost" value="500" class="num" /></div>
+                  <div><label class="field-label">Target Godown</label><input type="text" id="mfgGodown" value="Main Location" /></div>
+                  <div><button type="submit" class="btn btn-success" style="width:100%;">Post Manufacturing Journal</button></div>
+                </form>
+              </div>
               <div id="mfgFeedback" class="hidden notice"></div>
               <div id="bomsContainer"></div>
             </div>
-            <div id="ktab-physical" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ktab-physical" class="ktab-pane hidden stack-md">
               <form onsubmit="BooksTallyPro && BooksTallyPro.postPhysicalStock(event)" class="form-row-3" style="align-items:end;">
                 <div><label class="field-label">Item *</label><select id="phyItem"></select></div>
                 <div><label class="field-label">Actual Physical Qty *</label><input type="number" step="0.01" id="phyQty" value="50" required class="num" /></div>
@@ -742,12 +769,12 @@
               </form>
               <div id="phyFeedback" class="hidden notice"></div>
             </div>
-            <div id="ktab-analytics" class="ktab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ktab-analytics" class="ktab-pane hidden stack-md">
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button type="button" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('summary')" class="btn btn-sm btn-primary">Stock Valuation &amp; Ageing</button>
-                  <button type="button" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('reorder')" class="btn btn-sm">Reorder Alerts</button>
-                  <button type="button" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('query')" class="btn btn-sm">Stock Query</button>
+                  <button type="button" data-kmode="summary" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('summary')" class="btn btn-sm btn-primary">Stock Valuation &amp; Ageing</button>
+                  <button type="button" data-kmode="reorder" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('reorder')" class="btn btn-sm">Reorder Alerts</button>
+                  <button type="button" data-kmode="query" onclick="BooksTallyPro && BooksTallyPro.loadInventoryAnalytics('query')" class="btn btn-sm">Stock Query</button>
                 </div>
                 <button type="button" onclick="BooksTallyPro && BooksTallyPro.downloadCsv('stock_summary')" class="btn btn-sm">Export Stock CSV</button>
               </div>
@@ -761,6 +788,7 @@
           <div class="card">
             <div class="subtabs">
               <button type="button" data-ptab="khata" onclick="BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','khata')" class="subtab-btn active">Khata Statement</button>
+              <button type="button" data-ptab="directory" onclick="BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','directory'); window.renderPartyDirectory && window.renderPartyDirectory()" class="subtab-btn">Parties &amp; Ledgers</button>
               <button type="button" data-ptab="bills" onclick="BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','bills'); BooksTallyPro.loadBillsAndInterest()" class="subtab-btn">Bill-by-Bill &amp; Interest</button>
               <button type="button" data-ptab="costcentres" onclick="BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','costcentres'); BooksTallyPro.loadCostCentres()" class="subtab-btn">Cost Centres</button>
               <button type="button" data-ptab="budgets" onclick="BooksTallyPro && BooksTallyPro.switchSub('ptab','data-ptab','budgets'); BooksTallyPro.loadBudgets()" class="subtab-btn">Budgets &amp; Variance</button>
@@ -769,7 +797,8 @@
               <div class="card-header">
                 <div><h2 class="card-title">Party Statements (Khata &amp; Running Balance)</h2><p class="card-subtitle">Select any customer or supplier to view full transaction history and export PDF.</p></div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                  <select id="stmtPartySelect" onchange="loadPartyStatementUI()" style="width:220px;"></select>
+                  <select id="stmtPartySelect" onchange="loadPartyStatementUI()" class="select-sm" style="width:220px;"></select>
+                  <button type="button" onclick="window.openMasterModal && openMasterModal(document.getElementById('stmtPartySelect').value)" class="btn btn-sm">Edit Party</button>
                   <button type="button" onclick="BooksTallyPro && BooksTallyPro.shareWhatsApp('KHATA', document.getElementById('stmtPartySelect').value)" class="btn btn-success btn-sm">WhatsApp</button>
                   <button type="button" onclick="printCurrentPartyStatement()" class="btn btn-primary btn-sm">Print / PDF Statement</button>
                 </div>
@@ -782,7 +811,28 @@
                 </table>
               </div>
             </div>
-            <div id="ptab-bills" class="ptab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ptab-directory" class="ptab-pane hidden stack-md">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:1;min-width:240px;">
+                  <input type="search" id="partyDirSearch" class="input-sm" oninput="window.debouncedPartyDir ? window.debouncedPartyDir() : (window.renderPartyDirectory && window.renderPartyDirectory())" placeholder="Search ledger, GSTIN, group, phone..." style="max-width:300px;" />
+                  <select id="partyDirGroup" class="select-sm" onchange="window.renderPartyDirectory && window.renderPartyDirectory()" style="width:190px;">
+                    <option value="">All Ledger Groups</option>
+                    <option value="Sundry Debtors">Sundry Debtors</option>
+                    <option value="Sundry Creditors">Sundry Creditors</option>
+                    <option value="Bank Accounts">Bank Accounts</option>
+                    <option value="Cash-in-Hand">Cash-in-Hand</option>
+                  </select>
+                </div>
+                <button type="button" onclick="openMasterModal()" class="btn btn-primary btn-sm">+ New Party / Ledger</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Ledger Name</th><th>Group</th><th>GSTIN / Phone</th><th class="text-right">Opening</th><th class="text-right">Closing Balance</th><th class="text-right action-col">Actions</th></tr></thead>
+                  <tbody id="partyDirectoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="ptab-bills" class="ptab-pane hidden stack-md">
               <form onsubmit="BooksTallyPro && BooksTallyPro.saveInterestRule(event)" class="form-row-3" style="align-items:end;">
                 <div><label class="field-label">Party Ledger</label><select id="intPartySelect"></select></div>
                 <div><label class="field-label">Interest % p.a. (Past Due)</label><input type="number" step="0.1" id="intRatePct" value="18.0" class="num" /></div>
@@ -790,7 +840,7 @@
               </form>
               <div id="billsInterestContainer"></div>
             </div>
-            <div id="ptab-costcentres" class="ptab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ptab-costcentres" class="ptab-pane hidden stack-md">
               <form onsubmit="BooksTallyPro && BooksTallyPro.createCostCentre(event)" class="form-row-3" style="align-items:end;">
                 <div><label class="field-label">Cost Category</label><input type="text" id="ccCat" value="Departments" required /></div>
                 <div><label class="field-label">Cost Centre Name *</label><input type="text" id="ccName" required placeholder="e.g. Weaving Unit / Surat Branch" /></div>
@@ -798,10 +848,11 @@
               </form>
               <div id="costCentresContainer"></div>
             </div>
-            <div id="ptab-budgets" class="ptab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ptab-budgets" class="ptab-pane hidden stack-md">
               <form onsubmit="BooksTallyPro && BooksTallyPro.createBudget(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Budget Name *</label><input type="text" id="bdgName" required placeholder="FY 26-27 Overhead Cap" /></div>
-                <div><label class="field-label">Target Group</label><input type="text" id="bdgTarget" value="Indirect Expenses" required /></div>
+                <div><label class="field-label">Budget Scope</label><select id="bdgTargetType"><option value="GROUP">Ledger Group</option><option value="LEDGER">Specific Ledger</option><option value="COST_CENTRE">Cost Centre</option></select></div>
+                <div><label class="field-label">Target Name</label><input type="text" id="bdgTarget" value="Indirect Expenses" required /></div>
                 <div><label class="field-label">Annual Budget (₹)</label><input type="number" step="0.01" id="bdgAmt" value="300000" required class="num" /></div>
                 <div><button type="submit" class="btn btn-primary" style="width:100%;">Save &amp; Check Variance</button></div>
               </form>
@@ -813,8 +864,8 @@
         <!-- VIEW 5: CONSOLIDATED GST & COMPLIANCE SUITE -->
         <section id="view-compliance" class="view-section hidden">
           <div class="card">
-            <div class="subtabs" style="justify-content:space-between;align-items:center;">
-              <div style="display:flex;flex-wrap:nowrap;gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--border);margin-bottom:14px;">
+              <div class="subtabs" style="border-bottom:none;margin-bottom:0;flex:1;min-width:0;">
                 <button type="button" data-ctab="gstr2b" onclick="switchComplianceTab('gstr2b')" class="subtab-btn active">GSTR-2B / IMS</button>
                 <button type="button" data-ctab="einvoice" onclick="switchComplianceTab('einvoice')" class="subtab-btn">e-Invoice &amp; E-Way</button>
                 <button type="button" data-ctab="gsttally" onclick="switchComplianceTab('gsttally'); BooksTallyPro && BooksTallyPro.loadGstTallyReturns()" class="subtab-btn">Set-off / RCM / CMP-08</button>
@@ -822,7 +873,7 @@
                 <button type="button" data-ctab="msme" onclick="switchComplianceTab('msme')" class="subtab-btn">MSME 43B(h)</button>
                 <button type="button" data-ctab="audit" onclick="switchComplianceTab('audit'); BooksTallyPro && BooksTallyPro.loadAuditDiffs()" class="subtab-btn">Audit Trail 11(g)</button>
               </div>
-              <button type="button" onclick="downloadGstrExportJson()" class="btn btn-sm" style="flex:none;">GSTR-1/3B JSON</button>
+              <button type="button" onclick="downloadGstrExportJson()" class="btn btn-sm" style="flex:none;margin-bottom:6px;">GSTR-1/3B JSON</button>
             </div>
             <div id="complianceExportBanner" class="hidden notice" style="margin-bottom:12px;"></div>
 
@@ -845,11 +896,11 @@
             </div>
 
             <!-- Tab 2: e-Invoice & E-Way Bill + Tally Sync -->
-            <div id="ctab-einvoice" class="ctab-pane hidden" style="display:flex;flex-direction:column;gap:16px;">
+            <div id="ctab-einvoice" class="ctab-pane hidden stack-md">
               <div class="notice notice-warning" style="font-size:12px;">
                 <strong>NIC Sandbox / E-Way JSON Preview:</strong> IRNs &amp; 12-digit E-Way numbers generated here are deterministic local previews for workflow verification. Businesses above ₹5 Cr aggregate turnover must upload exported GST JSON on NIC IRP / GST Portal for registered IRNs.
               </div>
-              <form onsubmit="generateEInvoiceUI(event)" class="form-grid">
+              <form onsubmit="generateEInvoiceUI(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Seller GSTIN *</label><input type="text" id="einvSeller" maxlength="15" value="24AABCA1234F1Z5" required class="num" /></div>
                 <div><label class="field-label">Buyer GSTIN *</label><input type="text" id="einvBuyer" maxlength="15" value="24AABCM7721Q1Z9" required class="num" /></div>
                 <div><label class="field-label">Invoice No *</label><input type="text" id="einvDocNo" value="INV/26-27/101" required class="num" /></div>
@@ -857,7 +908,8 @@
                 <div><label class="field-label">Taxable Value (₹) *</label><input type="number" step="0.01" id="einvTaxable" value="250000.00" required class="num" /></div>
                 <div><label class="field-label">Vehicle No (Part-B)</label><input type="text" id="einvVehicleNo" placeholder="GJ05AB1234" class="num" /></div>
                 <div><label class="field-label">Distance (km)</label><input type="number" id="einvDistance" value="45" min="1" class="num" /></div>
-                <div><label class="field-label">GST Rate &amp; Issue</label><div style="display:flex;gap:6px;"><select id="einvRate"><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option></select><button type="submit" class="btn btn-primary">Generate IRN</button></div></div>
+                <div><label class="field-label">GST Rate</label><select id="einvRate"><option value="5" selected>5%</option><option value="12">12%</option><option value="18">18%</option><option value="28">28%</option></select></div>
+                <div><button type="submit" class="btn btn-primary" style="width:100%;">Generate IRN &amp; E-Way JSON</button></div>
               </form>
               <div id="einvoiceResultBox" class="hidden notice"></div>
               <div class="table-wrap"><table class="data-table"><thead><tr><th>Doc No</th><th>Buyer GSTIN</th><th>IRN</th><th>E-Way / Vehicle</th><th class="text-right">Value</th><th class="text-right action-col">Actions</th></tr></thead><tbody id="einvoicesListBody"></tbody></table></div>
@@ -868,18 +920,18 @@
             </div>
 
             <!-- Tab 3: GST Set-off / RCM / CMP-08 / HSN -->
-            <div id="ctab-gsttally" class="ctab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="ctab-gsttally" class="ctab-pane hidden stack-md">
               <div id="gstTallyReturnsContainer"></div>
             </div>
 
             <!-- Tab 4: TDS & TCS -->
-            <div id="ctab-tdstcs" class="ctab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.submitTdsVoucher(event)" class="form-grid">
+            <div id="ctab-tdstcs" class="ctab-pane hidden stack-md">
+              <form onsubmit="BooksTallyPro && BooksTallyPro.submitTdsVoucher(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Deductee Supplier *</label><input type="text" id="tdsParty" required placeholder="e.g. Mehta Associates" /></div>
                 <div><label class="field-label">Expense Ledger</label><input type="text" id="tdsExpense" value="Professional & Technical Fees" required /></div>
-                <div><label class="field-label">TDS Section</label><select id="tdsSection"><option value="194C_1">194C Ind/HUF (1%)</option><option value="194C_2" selected>194C Company (2%)</option><option value="194J_PROF">194J Prof (10%)</option><option value="194J_TECH">194J Tech (2%)</option><option value="194H">194H Comm (5%)</option><option value="194I_PLANT">194I Plant (2%)</option><option value="194I_LAND">194I Land (10%)</option><option value="194Q">194Q Goods >50L (0.1%)</option></select></div>
+                <div><label class="field-label">TDS Section</label><select id="tdsSection"><option value="194C_1">194C Ind/HUF (1%)</option><option value="194C_2" selected>194C Company (2%)</option><option value="194J_PROF">194J Prof (10%)</option><option value="194J_TECH">194J Tech (2%)</option><option value="194H">194H Comm (5%)</option><option value="194I_PLANT">194I Plant (2%)</option><option value="194I_LAND">194I Land (10%)</option><option value="194Q">194Q Goods >50L (0.1%)</option><option value="206AA">206AA No-PAN Higher (20%)</option></select></div>
                 <div><label class="field-label">Gross Amount (₹) *</label><input type="number" step="0.01" id="tdsAmount" value="50000" required class="num" /></div>
-                <div style="display:flex;align-items:flex-end;gap:6px;"><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="tdsHasPan" checked style="width:auto;" /> PAN</label><button type="submit" class="btn btn-primary" style="flex:1;">Deduct &amp; Post TDS</button></div>
+                <div style="display:flex;align-items:flex-end;gap:6px;"><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="tdsHasPan" checked style="width:auto;min-height:0;" /> PAN</label><button type="submit" class="btn btn-primary" style="flex:1;">Deduct &amp; Post TDS</button></div>
               </form>
               <div id="tdsFeedback" class="hidden notice"></div>
               <div id="tds26qContainer"></div>
@@ -911,8 +963,7 @@
                 <button type="button" onclick="verifyMerkleChainUI(); BooksTallyPro && BooksTallyPro.loadAuditDiffs()" class="btn btn-success btn-sm">Verify Integrity &amp; Diffs</button>
               </div>
               <div id="merkleVerifyBanner" class="notice num" style="margin-bottom:12px;">Click Verify Integrity to validate every block.</div>
-              <div class="table-wrap" style="margin-bottom:14px;"><table class="data-table"><thead><tr><th>#</th><th>Timestamp (UTC)</th><th>Action</th><th>Entity</th><th>Changed Fields (Before → After)</th><th>Hash</th></tr></thead><tbody id="auditDiffsBody"></tbody></table></div>
-              <div class="table-wrap" style="display:none;"><table class="data-table"><tbody id="auditTrailBody"></tbody></table></div>
+              <div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Timestamp (UTC)</th><th>Action</th><th>Entity</th><th>Changed Fields (Before → After)</th><th>Hash</th></tr></thead><tbody id="auditDiffsBody"></tbody></table></div>
             </div>
           </div>
         </section>
@@ -922,17 +973,19 @@
           <div class="card">
             <div class="card-header">
               <div><h2 class="card-title">Financial Statements &amp; Ratios</h2><p class="card-subtitle">Live Trial Balance, Trading &amp; P&amp;L, Vertical/Horizontal Balance Sheet, Cash/Funds Flow, Ratios &amp; Ageing.</p></div>
-              <div id="reportTabButtons" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <button type="button" data-rtab="tb" onclick="renderReports('tb')" class="btn btn-sm btn-primary">Trial Balance</button>
-                <button type="button" data-rtab="pnl" onclick="renderReports('pnl')" class="btn btn-sm">Trading &amp; P&amp;L</button>
-                <button type="button" data-rtab="bs" onclick="renderReports('bs')" class="btn btn-sm">Balance Sheet</button>
-                <button type="button" data-rtab="cashflow" onclick="renderReports('cashflow')" class="btn btn-sm">Cash &amp; Funds Flow</button>
-                <button type="button" data-rtab="ratios" onclick="renderReports('ratios')" class="btn btn-sm">Ratios</button>
-                <button type="button" data-rtab="ageing" onclick="renderReports('ageing')" class="btn btn-sm">AR/AP Ageing</button>
-                <button type="button" data-rtab="pdc" onclick="renderReports('pdc')" class="btn btn-sm">PDC Register</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                 <button type="button" onclick="BooksTallyPro && BooksTallyPro.exportActiveReportCsv()" class="btn btn-sm">Export CSV</button>
-                <button type="button" onclick="BooksTallyPro && BooksTallyPro.printActiveReport()" class="btn btn-sm">Print A4</button>
+                <button type="button" onclick="BooksTallyPro && BooksTallyPro.printActiveReport()" class="btn btn-primary btn-sm">Print A4</button>
               </div>
+            </div>
+            <div id="reportTabButtons" class="subtabs">
+              <button type="button" data-rtab="tb" onclick="renderReports('tb')" class="subtab-btn active">Trial Balance</button>
+              <button type="button" data-rtab="pnl" onclick="renderReports('pnl')" class="subtab-btn">Trading &amp; P&amp;L</button>
+              <button type="button" data-rtab="bs" onclick="renderReports('bs')" class="subtab-btn">Balance Sheet</button>
+              <button type="button" data-rtab="cashflow" onclick="renderReports('cashflow')" class="subtab-btn">Cash &amp; Funds Flow</button>
+              <button type="button" data-rtab="ratios" onclick="renderReports('ratios')" class="subtab-btn">Ratios</button>
+              <button type="button" data-rtab="ageing" onclick="renderReports('ageing')" class="subtab-btn">AR/AP Ageing</button>
+              <button type="button" data-rtab="pdc" onclick="renderReports('pdc')" class="subtab-btn">PDC Register</button>
             </div>
             <div id="reportContainer"></div>
           </div>
@@ -946,7 +999,7 @@
               <button type="button" data-nbtab="cheques" onclick="BooksTallyPro && BooksTallyPro.switchSub('nbtab','data-nbtab','cheques'); BooksTallyPro.loadCheques()" class="subtab-btn">Cheque Books &amp; Print</button>
               <button type="button" data-nbtab="pdc" onclick="BooksTallyPro && BooksTallyPro.switchSub('nbtab','data-nbtab','pdc'); BooksTallyPro.loadPdcRegister()" class="subtab-btn">PDC Maturity</button>
             </div>
-            <div id="nbtab-brs" class="nbtab-pane" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="nbtab-brs" class="nbtab-pane stack-md">
               <div id="bankingAccountsStrip"></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
                 <div><label class="field-label">Bank Account</label><select id="brsBankSelect" onchange="BooksTallyPro && BooksTallyPro.loadBrs()"></select></div>
@@ -954,20 +1007,21 @@
                 <button type="button" onclick="BooksTallyPro && BooksTallyPro.loadSampleBankCsv()" class="btn btn-sm">Load Sample Bank CSV</button>
               </div>
               <div id="brsSummaryContainer"></div>
-              <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;background:var(--bg-subtle);padding:10px;border-radius:8px;border:1px solid var(--border);">
+              <div class="split-action-row" style="background:var(--bg-subtle);padding:10px;border-radius:8px;border:1px solid var(--border);">
                 <div><label class="field-label">Auto-Reconcile Bank Statement CSV (Date, Narration, Ref No, Withdrawal, Deposit, Balance)</label><textarea id="brsCsvInput" rows="3" class="num" placeholder="Paste bank statement CSV rows or click Load Sample Bank CSV..."></textarea></div>
                 <button type="button" onclick="BooksTallyPro && BooksTallyPro.uploadBrsCsv()" class="btn btn-success">Auto-Match CSV</button>
               </div>
               <div id="brsFeedback" class="hidden notice"></div>
               <div id="brsTableContainer"></div>
             </div>
-            <div id="nbtab-cheques" class="nbtab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="nbtab-cheques" class="nbtab-pane hidden stack-md">
               <form onsubmit="BooksTallyPro && BooksTallyPro.createChequeBook(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Bank Ledger</label><select id="chqBankSelect"></select></div>
                 <div><label class="field-label">Cheque From #</label><input type="number" id="chqFrom" value="200101" required class="num" /></div>
                 <div><label class="field-label">Cheque To #</label><input type="number" id="chqTo" value="200110" required class="num" /></div>
                 <div><button type="submit" class="btn btn-primary" style="width:100%;">Issue Cheque Book</button></div>
               </form>
+              <div id="chequeFeedback" class="hidden notice"></div>
               <div id="chequeRegisterContainer"></div>
             </div>
             <div id="nbtab-pdc" class="nbtab-pane hidden"><div id="pdcMaturityContainer"></div></div>
@@ -981,29 +1035,45 @@
               <button type="button" data-ytab="employees" onclick="BooksTallyPro && BooksTallyPro.switchSub('ytab','data-ytab','employees'); BooksTallyPro.loadPayroll()" class="subtab-btn active">Employees</button>
               <button type="button" data-ytab="runs" onclick="BooksTallyPro && BooksTallyPro.switchSub('ytab','data-ytab','runs'); BooksTallyPro.loadPayroll()" class="subtab-btn">Run Monthly Payroll &amp; Payslips</button>
             </div>
-            <div id="ytab-employees" class="ytab-pane" style="display:flex;flex-direction:column;gap:14px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.saveEmployee(event)" class="form-grid">
-                <div><label class="field-label">Emp Code *</label><input type="text" id="empCode" required placeholder="EMP003" class="num" /></div>
-                <div><label class="field-label">Full Name *</label><input type="text" id="empName" required placeholder="Employee Full Name" /></div>
-                <div><label class="field-label">Department</label><input type="text" id="empDept" value="Operations" /></div>
-                <div><label class="field-label">Basic Salary (₹)</label><input type="number" step="0.01" id="empBasic" value="15000" required class="num" /></div>
-                <div><label class="field-label">HRA (₹)</label><input type="number" step="0.01" id="empHra" value="4000" class="num" /></div>
-                <div><label class="field-label">Conveyance (₹)</label><input type="number" step="0.01" id="empConv" value="1500" class="num" /></div>
-                <div style="display:flex;align-items:flex-end;gap:6px;"><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="empPf" checked style="width:auto;" /> PF</label><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="empEsi" checked style="width:auto;" /> ESI</label><button type="submit" class="btn btn-primary" style="flex:1;">Save Staff</button></div>
+            <div id="ytab-employees" class="ytab-pane stack-md">
+              <form onsubmit="BooksTallyPro && BooksTallyPro.saveEmployee(event)" class="stack-sm">
+                <div class="form-grid" style="align-items:end;">
+                  <div><label class="field-label">Emp Code *</label><input type="text" id="empCode" required placeholder="EMP003" class="num" /></div>
+                  <div><label class="field-label">Full Name *</label><input type="text" id="empName" required placeholder="Employee Full Name" /></div>
+                  <div><label class="field-label">Department</label><input type="text" id="empDept" value="Operations" /></div>
+                  <div><label class="field-label">Basic Salary (₹)</label><input type="number" step="0.01" id="empBasic" value="15000" required class="num" /></div>
+                  <div><label class="field-label">HRA (₹)</label><input type="number" step="0.01" id="empHra" value="4000" class="num" /></div>
+                  <div><label class="field-label">Conveyance (₹)</label><input type="number" step="0.01" id="empConv" value="1500" class="num" /></div>
+                  <div style="display:flex;align-items:flex-end;gap:6px;"><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="empPf" checked style="width:auto;min-height:0;" /> PF</label><label class="btn btn-sm" style="height:32px;"><input type="checkbox" id="empEsi" checked style="width:auto;min-height:0;" /> ESI</label><button type="submit" class="btn btn-primary" style="flex:1;">Save Staff</button></div>
+                </div>
+                <details class="create-disclosure" style="margin-bottom:0;">
+                  <summary><span>Optional: Designation, EPF UAN, ESIC No &amp; Bank Details</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Printed on Payslips</span></summary>
+                  <div class="disclosure-body">
+                    <div class="form-grid">
+                      <div><label class="field-label">Designation</label><input type="text" id="empDesig" placeholder="e.g. Accounts Executive" /></div>
+                      <div><label class="field-label">EPF UAN (12-digit)</label><input type="text" id="empUan" maxlength="20" placeholder="100987654321" class="num" /></div>
+                      <div><label class="field-label">ESIC Number</label><input type="text" id="empEsic" maxlength="24" placeholder="3700123456" class="num" /></div>
+                      <div><label class="field-label">Salary Bank A/c</label><input type="text" id="empBankAc" placeholder="Bank A/c No" class="num" /></div>
+                      <div><label class="field-label">Bank IFSC</label><input type="text" id="empIfsc" maxlength="16" placeholder="HDFC0000123" class="num" /></div>
+                    </div>
+                  </div>
+                </details>
               </form>
               <div id="employeesContainer"></div>
             </div>
-            <div id="ytab-runs" class="ytab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
-                <div><label class="field-label">Payroll Month (YYYY-MM)</label><input type="month" id="payRunMonth" class="num" /></div>
-                <div><label class="field-label">Pay Via Bank Ledger</label><select id="payBankSelect"></select></div>
-                <button type="button" onclick="BooksTallyPro && BooksTallyPro.runPayroll()" class="btn btn-primary">Compute EPF / ESI / PT / Net Payroll</button>
+            <div id="ytab-runs" class="ytab-pane hidden stack-md">
+              <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:end;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+                  <div><label class="field-label">Payroll Month (YYYY-MM)</label><input type="month" id="payRunMonth" class="num" /></div>
+                  <button type="button" onclick="BooksTallyPro && BooksTallyPro.runPayroll()" class="btn btn-primary">Compute EPF / ESI / PT / Net Payroll</button>
+                </div>
+                <div><label class="field-label">Default Post-to-Bank Ledger</label><select id="payBankSelect" class="select-sm"></select></div>
               </div>
               <details class="create-disclosure">
                 <summary><span>Record Monthly Attendance (LOP / Overtime)</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Optional adjustment before running payroll</span></summary>
                 <div class="disclosure-body">
                   <form onsubmit="BooksTallyPro && BooksTallyPro.saveAttendance(event)" class="form-grid" style="align-items:end;">
-                    <div><label class="field-label">Emp Code *</label><input type="text" id="attEmpCode" required placeholder="EMP001" class="num" /></div>
+                    <div><label class="field-label">Employee *</label><select id="attEmpCode" required></select></div>
                     <div><label class="field-label">Present Days</label><input type="number" step="0.5" id="attPresentDays" value="26" class="num" /></div>
                     <div><label class="field-label">LOP Days</label><input type="number" step="0.5" id="attLopDays" value="0" class="num" /></div>
                     <div><label class="field-label">Overtime Hrs</label><input type="number" step="0.5" id="attOtHours" value="0" class="num" /></div>
@@ -1024,13 +1094,14 @@
             <div class="form-row-3" style="margin-bottom:14px;">
               <div><label class="field-label">Customer Ledger</label><select id="waPartySelect" onchange="previewWhatsAppReminder()"></select></div>
               <div><label class="field-label">Language</label><select id="waLangSelect" onchange="previewWhatsAppReminder()"><option value="gu">Gujarati</option><option value="hi">Hindi / Hinglish</option><option value="en">Formal English</option></select></div>
-              <div><label class="field-label">Your Merchant UPI ID</label><input type="text" id="waUpiInput" placeholder="yourbusiness@upi" oninput="previewWhatsAppReminder()" class="num" /></div>
+              <div><label class="field-label">Your Merchant UPI ID</label><input type="text" id="waUpiInput" placeholder="yourbusiness@upi" oninput="window.debouncedWaPreview ? window.debouncedWaPreview() : previewWhatsAppReminder()" class="num" /></div>
             </div>
             <div class="notice notice-success">
               <pre id="waMessagePreview" style="white-space:pre-wrap;font-family:inherit;margin:0 0 10px;"></pre>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <button type="button" onclick="copyWhatsAppMessage()" class="btn btn-success btn-sm">Copy Message Text</button>
                 <a id="waDirectSendLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm hidden">Open WhatsApp Chat →</a>
+                <button type="button" id="waAddPhoneBtn" onclick="window.openMasterModal && openMasterModal(document.getElementById('waPartySelect').value)" class="btn btn-sm hidden">Add Party Phone</button>
               </div>
             </div>
           </div>
@@ -1044,91 +1115,111 @@
               <button type="button" data-btab="import" onclick="switchBackupTab('import')" class="subtab-btn">Import Data (Tally, Vyapar, Zoho, Excel)</button>
             </div>
 
-            <div id="btab-vault" class="btab-pane" style="display:flex;flex-direction:column;gap:14px;">
-              <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:12px;">
+            <div id="btab-vault" class="btab-pane stack-md">
+              <div class="card stack-sm" style="background:var(--bg-subtle);">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                   <div>
-                    <h2 class="card-title" style="margin-bottom:2px;">0-Loss Drive Guard &amp; Cloud Mirror <span class="badge badge-info">Starter+ Auto-Sync</span></h2>
+                    <h2 class="card-title" style="margin-bottom:2px;">1. 0-Loss Drive Guard &amp; Cloud Mirror <span class="badge badge-info">Starter+ Auto-Sync</span></h2>
                     <p id="storageProtectionSummary" class="card-subtitle" style="margin:0;">Inspecting drive protection and rolling SQLite hot backups...</p>
                   </div>
                   <button type="button" onclick="createLocalCheckpointUI()" class="btn btn-sm btn-primary">Save Local Hot Checkpoint</button>
                 </div>
 
-                <form id="cloudMirrorForm" onsubmit="linkCloudMirrorAccount(event)" aria-labelledby="cloudMirrorHeading" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:10px;">
-                  <div id="cloudMirrorHeading" style="font-size:12px;font-weight:700;">Desktop &lt;-&gt; Cloud Auto-Mirror (Protected Offline + Cloud Postgres Backup)</div>
-                  <div class="form-row-3" style="align-items:end;">
-                    <div>
-                      <label for="cloudMirrorHost" class="field-label">Cloud Mirror API Host</label>
-                      <input type="url" id="cloudMirrorHost" name="cloudMirrorHost" value="https://algorise-ai-backend.onrender.com/api/v1" class="num" autocorrect="off" autocapitalize="none" spellcheck="false" />
-                    </div>
-                    <div>
-                      <label for="cloudMirrorEmail" class="field-label">Cloud Workspace Email *</label>
-                      <input type="email" id="cloudMirrorEmail" name="cloudMirrorEmail" required autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="accounts@yourfirm.com" />
-                    </div>
-                    <div>
-                      <label for="cloudMirrorPin" class="field-label">Cloud Security PIN *</label>
-                      <input type="password" id="cloudMirrorPin" name="cloudMirrorPin" required minlength="4" inputmode="numeric" autocomplete="current-password" class="num" placeholder="4+ digit PIN" />
-                    </div>
+                <details id="cloudMirrorDetails" class="create-disclosure" style="margin-bottom:0;background:var(--bg-surface);">
+                  <summary><span>Desktop &lt;-&gt; Cloud Auto-Mirror (Protected Offline + Cloud Postgres Backup)</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Link email &amp; PIN for real-time sync</span></summary>
+                  <div class="disclosure-body">
+                    <form id="cloudMirrorForm" onsubmit="linkCloudMirrorAccount(event)" aria-labelledby="cloudMirrorHeading" class="stack-sm">
+                      <div class="form-row-3" style="align-items:end;">
+                        <div>
+                          <label for="cloudMirrorHost" class="field-label">Cloud Mirror API Host</label>
+                          <input type="url" id="cloudMirrorHost" name="cloudMirrorHost" value="https://algorise-ai-backend.onrender.com/api/v1" class="num" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                        </div>
+                        <div>
+                          <label for="cloudMirrorEmail" class="field-label">Cloud Workspace Email *</label>
+                          <input type="email" id="cloudMirrorEmail" name="cloudMirrorEmail" required autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="accounts@yourfirm.com" />
+                        </div>
+                        <div>
+                          <label for="cloudMirrorPin" class="field-label">Cloud Security PIN *</label>
+                          <input type="password" id="cloudMirrorPin" name="cloudMirrorPin" required minlength="4" inputmode="numeric" autocomplete="current-password" class="num" placeholder="4+ digit PIN" />
+                        </div>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                          <input type="checkbox" id="cloudMirrorAutoSync" name="cloudMirrorAutoSync" onchange="toggleCloudMirrorAutoSync()" style="width:auto;min-height:0;" />
+                          <label for="cloudMirrorAutoSync" style="font-size:12px;">Auto-sync Desktop books to Cloud whenever internet is online</label>
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                          <button type="submit" class="btn btn-sm btn-primary">Link Cloud Account</button>
+                          <button type="button" onclick="pushDesktopToCloudMirror(false)" class="btn btn-sm btn-success">Push Desktop -&gt; Cloud</button>
+                          <button type="button" onclick="pullCloudMirrorToDesktop()" class="btn btn-sm">Pull Cloud -&gt; Desktop</button>
+                        </div>
+                      </div>
+                      <div id="cloudMirrorStatusBanner" class="hidden notice num" aria-live="polite"></div>
+                    </form>
                   </div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                    <div style="display:flex;align-items:center;gap:8px;">
-                      <input type="checkbox" id="cloudMirrorAutoSync" name="cloudMirrorAutoSync" onchange="toggleCloudMirrorAutoSync()" style="width:auto;" />
-                      <label for="cloudMirrorAutoSync" style="font-size:12px;">Auto-sync Desktop books to Cloud whenever internet is online</label>
-                    </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                      <button type="submit" class="btn btn-sm btn-primary">Link Cloud Account</button>
-                      <button type="button" onclick="pushDesktopToCloudMirror(false)" class="btn btn-sm btn-success">Push Desktop -&gt; Cloud</button>
-                      <button type="button" onclick="pullCloudMirrorToDesktop()" class="btn btn-sm">Pull Cloud -&gt; Desktop</button>
-                    </div>
-                  </div>
-                  <div id="cloudMirrorStatusBanner" class="hidden notice num" aria-live="polite"></div>
-                </form>
+                </details>
               </div>
 
-              <div class="notice notice-info">Zero-Knowledge AES-256-GCM: Backups are sealed inside your browser BEFORE upload or Gmail dispatch. Neither the server nor Google ever receives your passphrase.</div>
-              <div class="form-row-2" style="align-items:end;">
-                <div><label class="field-label">Master Backup Passphrase (Stays 100% in Browser)</label><input type="password" id="vaultPassphrase" placeholder="Minimum 6+ characters" class="num" /></div>
-                <div style="display:flex;gap:8px;">
-                  <button type="button" onclick="downloadEncryptedAlgobook()" class="btn btn-primary" style="flex:1;">Download Encrypted File</button>
-                  <label class="btn" style="flex:1;justify-content:center;">Restore Backup File<input type="file" accept=".algobook" onchange="restoreFromAlgobookFile(event)" class="hidden" /></label>
+              <div class="card stack-sm" style="background:var(--bg-subtle);">
+                <div>
+                  <h2 class="card-title" style="margin-bottom:2px;">2. Zero-Knowledge AES-256-GCM Backups (.algobook &amp; Gmail)</h2>
+                  <p class="card-subtitle" style="margin:0;">Sealed in your browser BEFORE upload or Gmail dispatch — your passphrase never leaves this device.</p>
                 </div>
-              </div>
-              <div class="form-row-2">
-                <div class="card" style="background:var(--bg-subtle);">
-                  <h3 class="card-title" style="margin-bottom:6px;">Cloud Anywhere Sync</h3>
-                  <p class="card-subtitle" style="margin-bottom:10px;">Sync encrypted company books across laptops and mobile devices.</p>
+                <div class="form-row-2" style="align-items:end;">
+                  <div><label class="field-label">Master Backup Passphrase (Stays 100% in Browser)</label><input type="password" id="vaultPassphrase" placeholder="Minimum 6+ characters" class="num" /></div>
                   <div style="display:flex;gap:8px;">
-                    <button type="button" onclick="pushVaultToCloud()" class="btn btn-sm btn-primary" style="flex:1;">Push to Cloud</button>
-                    <button type="button" onclick="pullVaultFromCloud()" class="btn btn-sm" style="flex:1;">Pull &amp; Decrypt</button>
+                    <button type="button" onclick="downloadEncryptedAlgobook()" class="btn btn-primary" style="flex:1;">Download Encrypted File</button>
+                    <label class="btn" style="flex:1;justify-content:center;">Restore Backup File<input type="file" accept=".algobook" onchange="restoreFromAlgobookFile(event)" class="hidden" /></label>
                   </div>
                 </div>
-                <div class="card" style="background:var(--bg-subtle);">
-                  <h3 class="card-title" style="margin-bottom:6px;">Own Gmail Backup (15GB Free)</h3>
-                  <div class="form-row-2" style="margin-bottom:8px;">
-                    <input type="email" id="vaultGmailEmail" placeholder="yourname@gmail.com" />
-                    <input type="password" id="vaultGmailAppPass" placeholder="Google App Password" />
+                <div class="form-row-2">
+                  <div class="card" style="background:var(--bg-surface);">
+                    <h3 class="card-title" style="margin-bottom:6px;">Cloud Anywhere Sync</h3>
+                    <p class="card-subtitle" style="margin-bottom:10px;">Sync encrypted company books across laptops and mobile devices.</p>
+                    <div style="display:flex;gap:8px;">
+                      <button type="button" onclick="pushVaultToCloud()" class="btn btn-sm btn-primary" style="flex:1;">Push to Cloud</button>
+                      <button type="button" onclick="pullVaultFromCloud()" class="btn btn-sm" style="flex:1;">Pull &amp; Decrypt</button>
+                    </div>
                   </div>
-                  <button type="button" onclick="dispatchGmailSmtpBackup()" class="btn btn-sm btn-success" style="width:100%;">Email Encrypted Backup to Myself</button>
+                  <div class="card" style="background:var(--bg-surface);">
+                    <h3 class="card-title" style="margin-bottom:6px;">Own Gmail Backup (15GB Free)</h3>
+                    <div class="form-row-2" style="margin-bottom:8px;">
+                      <input type="email" id="vaultGmailEmail" placeholder="yourname@gmail.com" />
+                      <input type="password" id="vaultGmailAppPass" placeholder="Google App Password" />
+                    </div>
+                    <button type="button" onclick="dispatchGmailSmtpBackup()" class="btn btn-sm btn-success" style="width:100%;">Email Encrypted Backup to Myself</button>
+                  </div>
                 </div>
+                <details style="font-size:12px;color:var(--text-secondary);">
+                  <summary style="cursor:pointer;font-weight:600;">Optional: Google Workspace OAuth2 (Drive &amp; Sheets)</summary>
+                  <div class="form-row-2" style="margin-top:10px;">
+                    <input type="text" id="googleClientId" placeholder="Google OAuth Client ID" class="num" />
+                    <input type="password" id="googleAccessToken" placeholder="OAuth2 Access Token" class="num" />
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px;">
+                    <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="optInSheetsMirror" style="width:auto;min-height:0;" /> Sync trial summary to Google Sheets</label>
+                    <div style="display:flex;gap:8px;">
+                      <button type="button" onclick="generateGoogleOAuthLink()" class="btn btn-sm">Connect Google</button>
+                      <button type="button" onclick="uploadToGoogleDriveVault()" class="btn btn-sm btn-primary">Upload to Google Drive</button>
+                    </div>
+                  </div>
+                </details>
+                <details id="vaultHistoryDisclosure" class="create-disclosure" style="margin-bottom:0;background:var(--bg-surface);" ontoggle="if(this.open) window.loadVaultBackupHistory && window.loadVaultBackupHistory()">
+                  <summary><span>Vault &amp; Checkpoint Snapshot Log</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">View backup timestamps &amp; checksums</span></summary>
+                  <div class="disclosure-body">
+                    <div class="table-wrap">
+                      <table class="data-table">
+                        <thead><tr><th>Timestamp (UTC)</th><th>Destination</th><th class="text-right">Size</th><th>Checksum / Status</th></tr></thead>
+                        <tbody id="vaultHistoryBody"><tr><td colspan="4" class="text-center" style="padding:12px;color:var(--text-muted);">Loading backup history...</td></tr></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </details>
               </div>
-              <details style="font-size:12px;color:var(--text-secondary);">
-                <summary style="cursor:pointer;font-weight:600;">Optional: Google Workspace OAuth2 (Drive &amp; Sheets)</summary>
-                <div class="form-row-2" style="margin-top:10px;">
-                  <input type="text" id="googleClientId" placeholder="Google OAuth Client ID" class="num" />
-                  <input type="password" id="googleAccessToken" placeholder="OAuth2 Access Token" class="num" />
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px;">
-                  <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="optInSheetsMirror" style="width:auto;" /> Sync trial summary to Google Sheets</label>
-                  <div style="display:flex;gap:8px;">
-                    <button type="button" onclick="generateGoogleOAuthLink()" class="btn btn-sm">Connect Google</button>
-                    <button type="button" onclick="uploadToGoogleDriveVault()" class="btn btn-sm btn-primary">Upload to Google Drive</button>
-                  </div>
-                </div>
-              </details>
               <div id="vaultStatusBanner" class="hidden notice num"></div>
             </div>
 
-            <div id="btab-import" class="btab-pane hidden" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="btab-import" class="btab-pane hidden stack-md">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                 <select id="migrateSourceHint" style="width:240px;">
                   <option value="">Auto-Detect Software Format</option>
@@ -1167,7 +1258,7 @@
             </div>
 
             <!-- Billing & Annual License Tab -->
-            <div id="stab-billing" class="stab-pane" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="stab-billing" class="stab-pane stack-md">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                 <div id="billingActiveCard" class="notice num" style="flex:1;"></div>
                 <button type="button" onclick="refreshBillingStatusUI()" class="btn btn-sm">Check Activation Status</button>
@@ -1178,12 +1269,12 @@
               </div>
               <div id="billingPlansGrid" class="plans-grid"></div>
 
-              <div id="activeOrderBox" class="hidden card" style="background:var(--bg-subtle);display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;">
+              <div id="activeOrderBox" class="hidden card checkout-split" style="background:var(--bg-subtle);">
                 <div id="orderQrWrapper" style="text-align:center;">
                   <canvas id="orderQrCanvas" style="background:#FFFFFF;border:1px solid var(--border);border-radius:6px;"></canvas>
                   <div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;">Scan with any UPI app</div>
                 </div>
-                <div style="display:flex;flex-direction:column;gap:10px;grid-column:auto / span 1;">
+                <div style="display:flex;flex-direction:column;gap:10px;">
                   <div id="orderDetailsText" class="num" style="font-size:12px;"></div>
                   <form onsubmit="submitOrderUtrUI(event)" style="display:flex;gap:8px;flex-wrap:wrap;">
                     <input type="text" id="utrInput" required placeholder="Enter 12-digit UTR / Ref No" class="num" style="flex:1;min-width:180px;" />
@@ -1206,8 +1297,8 @@
             </div>
 
             <!-- Company & Invoice Settings Tab -->
-            <div id="stab-company" class="stab-pane hidden" style="display:flex;flex-direction:column;gap:16px;">
-              <form id="settingsForm" onsubmit="saveBusinessSettingsUI(event)" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="stab-company" class="stab-pane hidden stack-md">
+              <form id="settingsForm" onsubmit="saveBusinessSettingsUI(event)" class="stack-sm">
                 <div class="form-grid">
                   <div><label class="field-label">Legal Business Name *</label><input type="text" id="cfgBizName" required /></div>
                   <div><label class="field-label">GSTIN (15-Character)</label><input type="text" id="cfgGstin" maxlength="15" class="num" placeholder="24AABCA1234F1Z5" /></div>
@@ -1258,45 +1349,70 @@
             </div>
 
             <!-- F11 Controls, Period Lock, Currencies & Split FY Tab -->
-            <div id="stab-controls" class="stab-pane hidden" style="display:flex;flex-direction:column;gap:16px;">
-              <form onsubmit="BooksTallyPro && BooksTallyPro.saveControls(event)" class="form-grid" style="align-items:end;">
-                <div><label class="field-label">Period Lock Before Date</label><input type="date" id="ctrlLockDate" class="num" /></div>
-                <div><label class="field-label">GST Reg. Type</label><select id="ctrlGstType"><option value="REGULAR">Regular GST</option><option value="COMPOSITION_TRADER">Composition Trader (1%)</option><option value="COMPOSITION_MFG">Composition Manufacturer (1%)</option><option value="COMPOSITION_RESTAURANT">Composition Restaurant (5%)</option></select></div>
-                <div><label class="field-label">TAN Number</label><input type="text" id="ctrlTan" maxlength="10" placeholder="SRTA12345B" class="num" /></div>
-                <div><button type="submit" class="btn btn-primary" style="width:100%;">Save F11 Controls</button></div>
-              </form>
-              <div id="controlsFeedback" class="hidden notice"></div>
-              <form onsubmit="BooksTallyPro && BooksTallyPro.saveForexRate(event)" class="form-grid" style="background:var(--bg-subtle);padding:12px;border-radius:8px;border:1px solid var(--border);align-items:end;">
-                <div><label class="field-label">Foreign Currency</label><input type="text" id="fxCode" value="USD" maxlength="5" class="num" /></div>
-                <div><label class="field-label">Symbol</label><input type="text" id="fxSymbol" value="$" maxlength="5" /></div>
-                <div><label class="field-label">Standard Rate (INR)</label><input type="number" step="0.0001" id="fxRate" value="84.50" class="num" /></div>
-                <div><button type="submit" class="btn btn-sm btn-primary" style="width:100%;">Save Forex Rate</button></div>
-              </form>
-              <div id="currenciesContainer"></div>
-              <div id="forexGainLossContainer"></div>
-              <details class="create-disclosure">
-                <summary><span>Settle Foreign Currency Invoice (Forex Gain / Loss Entry)</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Posts realized Gain/Loss automatically</span></summary>
-                <div class="disclosure-body">
-                  <form id="forexSettleForm" onsubmit="BooksTallyPro && BooksTallyPro.settleForexInvoice(event)" class="form-grid" style="align-items:end;">
-                    <div><label class="field-label">Party Ledger *</label><select id="fxSettleParty"></select></div>
-                    <div><label class="field-label">Bank Ledger *</label><select id="fxSettleBank"></select></div>
-                    <div><label class="field-label">Bill Ref *</label><input type="text" id="fxSettleBill" required placeholder="EXP-001" class="num" /></div>
-                    <div><label class="field-label">FCY Amount *</label><input type="number" step="0.01" id="fxSettleAmt" value="1000" required class="num" /></div>
-                    <div><label class="field-label">Invoice / Settle Rate</label><div style="display:flex;gap:4px;"><input type="number" step="0.01" id="fxInvRate" value="83.50" class="num" title="Invoice Rate" /><input type="number" step="0.01" id="fxPayRate" value="84.50" class="num" title="Settlement Rate" /></div></div>
-                    <div><button type="submit" class="btn btn-sm btn-success" style="width:100%;">Post Forex Settlement</button></div>
-                  </form>
-                </div>
-              </details>
-              <form onsubmit="BooksTallyPro && BooksTallyPro.splitFinancialYear(event)" class="form-row-3" style="border-top:1px solid var(--border);padding-top:14px;align-items:end;">
-                <div><label class="field-label">Split FY Effective Date</label><input type="date" id="splitDate" value="2027-04-01" required class="num" /></div>
-                <div><label class="field-label">New FY Company Title</label><input type="text" id="splitName" placeholder="Next FY Books (2027-28)" required /></div>
-                <div><button type="submit" class="btn btn-success" style="width:100%;">Split FY &amp; Carry Forward</button></div>
-              </form>
-              <div id="splitFyFeedback" class="hidden notice"></div>
+            <div id="stab-controls" class="stab-pane hidden stack-md">
+              <div class="card stack-sm" style="background:var(--bg-subtle);">
+                <h3 class="card-title">1. F11 Statutory &amp; Feature Controls</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.saveControls(event)" class="stack-sm">
+                  <div class="form-grid" style="align-items:end;">
+                    <div><label class="field-label">Period Lock Before Date</label><input type="date" id="ctrlLockDate" class="num" /></div>
+                    <div><label class="field-label">GST Reg. Type</label><select id="ctrlGstType"><option value="REGULAR">Regular GST</option><option value="COMPOSITION_TRADER">Composition Trader (1%)</option><option value="COMPOSITION_MFG">Composition Manufacturer (1%)</option><option value="COMPOSITION_RESTAURANT">Composition Restaurant (5%)</option></select></div>
+                    <div><label class="field-label">TAN Number</label><input type="text" id="ctrlTan" maxlength="10" placeholder="SRTA12345B" class="num" /></div>
+                    <div><button type="submit" class="btn btn-primary" style="width:100%;">Save F11 Controls</button></div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;">
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlGodowns" style="width:auto;min-height:0;" /> Godowns</label>
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlBatches" style="width:auto;min-height:0;" /> Batches &amp; Expiry</label>
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlCostCentres" style="width:auto;min-height:0;" /> Cost Centres</label>
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlPayroll" style="width:auto;min-height:0;" /> Payroll (EPF/ESI)</label>
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlTds" style="width:auto;min-height:0;" /> TDS</label>
+                    <label class="btn btn-xs"><input type="checkbox" id="ctrlTcs" style="width:auto;min-height:0;" /> TCS</label>
+                  </div>
+                </form>
+                <div id="controlsFeedback" class="hidden notice"></div>
+              </div>
+
+              <div class="card stack-sm" style="background:var(--bg-subtle);">
+                <h3 class="card-title">2. Multi-Currency &amp; Forex Revaluation</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.saveForexRate(event)" class="form-grid" style="align-items:end;">
+                  <div><label class="field-label">Foreign Currency</label><input type="text" id="fxCode" value="USD" maxlength="5" class="num" /></div>
+                  <div><label class="field-label">Symbol</label><input type="text" id="fxSymbol" value="$" maxlength="5" /></div>
+                  <div><label class="field-label">Standard Rate (INR)</label><input type="number" step="0.0001" id="fxRate" value="84.50" class="num" /></div>
+                  <div><button type="submit" class="btn btn-sm btn-primary" style="width:100%;">Save Forex Rate</button></div>
+                </form>
+                <div id="currenciesContainer"></div>
+                <div id="forexGainLossContainer"></div>
+                <details class="create-disclosure" style="margin-bottom:0;background:var(--bg-surface);">
+                  <summary><span>Settle Foreign Currency Invoice (Forex Gain / Loss Entry)</span><span style="font-size:11px;color:var(--text-muted);font-weight:500;">Posts realized Gain/Loss automatically</span></summary>
+                  <div class="disclosure-body">
+                    <form id="forexSettleForm" onsubmit="BooksTallyPro && BooksTallyPro.settleForexInvoice(event)" class="form-grid" style="align-items:end;">
+                      <div><label class="field-label">Party Ledger *</label><select id="fxSettleParty"></select></div>
+                      <div><label class="field-label">Bank Ledger *</label><select id="fxSettleBank"></select></div>
+                      <div><label class="field-label">Bill Ref *</label><input type="text" id="fxSettleBill" required placeholder="EXP-001" class="num" /></div>
+                      <div><label class="field-label">FCY Amount *</label><input type="number" step="0.01" id="fxSettleAmt" value="1000" required class="num" /></div>
+                      <div><label class="field-label">Invoice / Settle Rate</label><div style="display:flex;gap:4px;"><input type="number" step="0.01" id="fxInvRate" value="83.50" class="num" title="Invoice Rate" /><input type="number" step="0.01" id="fxPayRate" value="84.50" class="num" title="Settlement Rate" /></div></div>
+                      <div><button type="submit" class="btn btn-sm btn-success" style="width:100%;">Post Forex Settlement</button></div>
+                    </form>
+                  </div>
+                </details>
+              </div>
+
+              <div class="card stack-sm" style="background:var(--bg-subtle);">
+                <h3 class="card-title">3. Financial Year Split &amp; Opening Carry-Forward</h3>
+                <form onsubmit="BooksTallyPro && BooksTallyPro.splitFinancialYear(event)" class="form-row-3" style="align-items:end;">
+                  <div><label class="field-label">Split FY Effective Date</label><input type="date" id="splitDate" value="2027-04-01" required class="num" /></div>
+                  <div><label class="field-label">New FY Company Title</label><input type="text" id="splitName" placeholder="Next FY Books (2027-28)" required /></div>
+                  <div><button type="submit" class="btn btn-success" style="width:100%;">Split FY &amp; Carry Forward</button></div>
+                </form>
+                <div id="splitFyFeedback" class="hidden notice"></div>
+              </div>
             </div>
 
             <!-- Multi-User Security & RBAC Tab -->
-            <div id="stab-rbac" class="stab-pane hidden" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="stab-rbac" class="stab-pane hidden stack-md">
+              <div id="rbacActiveBanner" class="hidden notice notice-warning" style="justify-content:space-between;align-items:center;">
+                <span id="rbacActiveText">Running as Staff Session.</span>
+                <button type="button" onclick="BooksTallyPro && BooksTallyPro.exitStaffRole()" class="btn btn-xs btn-primary">Revert to Owner Session</button>
+              </div>
               <form onsubmit="BooksTallyPro && BooksTallyPro.createStaffUser(event)" class="form-grid" style="align-items:end;">
                 <div><label class="field-label">Staff Name *</label><input type="text" id="rbacUser" required placeholder="e.g. Suresh Data Entry" /></div>
                 <div><label class="field-label">Staff Email *</label><input type="email" id="rbacEmail" required placeholder="staff@firm.com" /></div>
@@ -1584,7 +1700,10 @@
         <h1 id="drawerHeading" class="dialog-title">Details</h1>
         <div id="drawerSubheading" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;"></div>
       </div>
-      <form method="dialog" style="margin:0;"><button type="submit" value="close" class="btn btn-ghost btn-sm" autofocus aria-label="Close">Close</button></form>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" id="drawerBackBtn" onclick="window.popDrawerBack && window.popDrawerBack()" class="btn btn-ghost btn-sm hidden">← Back</button>
+        <form method="dialog" style="margin:0;"><button type="submit" value="close" class="btn btn-ghost btn-sm" autofocus aria-label="Close">Close</button></form>
+      </div>
     </div>
     <div id="drawerBody" class="dialog-body dialog-scroll-body"></div>
     <div id="drawerFooter" class="drawer-footer"></div>
@@ -1611,13 +1730,13 @@
   <div id="toastStack" popover="manual" role="region" aria-label="Notifications" class="toast-stack"></div>
   <div id="toastSrLive" class="sr-only" aria-live="polite"></div>
 
-  <script src="/config.js"></script>
-  <script src="/algorise-accounting/qr.js?v=20261205"></script>
-  <script src="/algorise-accounting/barcode.js?v=20261216"></script>
-  <script src="/algorise-accounting/invoice-print.js?v=20261216"></script>
-  <script src="/algorise-accounting/tally-pro-print.js?v=20261205"></script>
-  <script src="/algorise-accounting/offline-sync.js?v=20261210&b=20261216"></script>
-  <script src="/algorise-accounting/app.js?v=20261210&b=20261216"></script>
-  <script src="/algorise-accounting/tally-pro.js?v=20261216"></script>
+  <script defer src="/config.js"></script>
+  <script defer src="/algorise-accounting/qr.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/barcode.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/invoice-print.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/tally-pro-print.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/offline-sync.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/app.js?v=20261225"></script>
+  <script defer src="/algorise-accounting/tally-pro.js?v=20261225"></script>
 </body>
 </html>

@@ -220,11 +220,12 @@
         const remote = await resp.json();
         if (remote && Array.isArray(remote.clients) && remote.clients.length > 0) {
           portfolio = { ...defaultPortfolio(), ...remote };
-          document.getElementById("caSyncStatus").textContent = "Portfolio Mode: Live API Connected";
-        }
+        document.getElementById("caSyncStatus").textContent = "Portfolio Mode: Live API Connected";
+      }
       }
     } catch (_err) {
-      // keep local-first dataset
+      const badge = document.getElementById("caSyncStatus");
+      if (badge) { badge.textContent = "Offline Snapshot"; badge.className = "badge badge-warning num"; }
     }
   }
 
@@ -244,7 +245,7 @@
     const tbody = document.getElementById("caClientsBody");
     tbody.innerHTML = portfolio.clients
       .map(
-        (c) => `<tr>
+        (c) => `<tr class="clickable-row" data-ca-cid="${escapeHtml(c.company_id)}" onclick="window.__ca.inspectClient('${escapeHtml(c.company_id)}')">
         <td>
           <div style="font-weight:700;">${escapeHtml(c.name)}</div>
           <div class="num" style="font-size:11px;color:var(--text-muted);">${escapeHtml(c.gstin)} · ${escapeHtml(c.last_bridge_sync || "Cloud")}</div>
@@ -299,8 +300,9 @@
         ${row("Trade Receivables", fmtINR(as.trade_receivables))}
         ${row("Cash &amp; Cash Equivalents", fmtINR(as.cash_and_cash_equivalents))}
         ${row("Other Current Assets (ITC)", fmtINR(as.other_current_assets))}
+        ${row("Total Current Assets", fmtINR(as.total), "font-weight:600;color:var(--brand);")}
         ${row("Revenue from Operations", fmtINR(pnl.revenue_from_operations))}
-        ${row(`Profit Before Tax (Assets ${fmtINR(as.total)})`, fmtINR(pnl.profit_before_tax), "border-top:1px solid var(--border);padding-top:8px;font-weight:700;color:var(--success);")}
+        ${row("Profit Before Tax (PBT)", fmtINR(pnl.profit_before_tax), "border-top:1px solid var(--border);padding-top:8px;font-weight:700;color:var(--success);")}
       </div>
 
       <div class="card" style="background:var(--bg-subtle);display:flex;flex-direction:column;gap:8px;font-size:12px;">
@@ -318,6 +320,9 @@
     async inspectClient(companyId) {
       const client = portfolio.clients.find((c) => c.company_id === companyId);
       if (!client) return;
+      document.querySelectorAll("#caClientsBody tr[data-ca-cid]").forEach((tr) => {
+        tr.style.background = tr.getAttribute("data-ca-cid") === companyId ? "var(--brand-soft)" : "";
+      });
       const apiBase = resolveApiBase();
       if (apiBase) {
         try {

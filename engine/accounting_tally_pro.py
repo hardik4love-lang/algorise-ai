@@ -147,6 +147,9 @@ def _add_cols_if_missing(conn: sqlite3.Connection, table: str, cols: Tuple[Tuple
 def ensure_tally_pro_schema(store: AccountingStore) -> None:
     """Idempotently create all TallyPro tables and extend legacy columns safely."""
     ensure_commercial_schema(store)
+    db_key = str(store.db_path)
+    if getattr(store, "_tpro_schema_ready_path", None) == db_key:
+        return
     with store._connect() as conn:
         _add_cols_if_missing(conn, "ledgers", (
             ("parent_group_id", "INTEGER DEFAULT 0"),
@@ -602,14 +605,29 @@ def ensure_tally_pro_schema(store: AccountingStore) -> None:
             CREATE INDEX IF NOT EXISTS idx_bt_cost ON books_tally_cost_allocations(company_id, voucher_id, centre_name);
             CREATE INDEX IF NOT EXISTS idx_bt_brs ON books_tally_bank_reconciliation(company_id, bank_ledger, bank_date);
             CREATE INDEX IF NOT EXISTS idx_bt_orders ON books_tally_orders(company_id, order_type, status);
+            CREATE INDEX IF NOT EXISTS idx_bt_order_items_oid ON books_tally_order_items(order_id);
+            CREATE INDEX IF NOT EXISTS idx_bt_bom_comp_bid ON books_tally_bom_components(bom_id);
+            CREATE INDEX IF NOT EXISTS idx_bt_bdg_lines_bid ON books_tally_budget_lines(budget_id, company_id);
+            CREATE INDEX IF NOT EXISTS idx_bt_feed_comp_bank ON books_tally_bank_feed_lines(company_id, bank_ledger, txn_date DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_bt_tds_ch_comp ON books_tally_tds_challans(company_id, challan_date DESC);
+            CREATE INDEX IF NOT EXISTS idx_bt_tcs_comp ON books_tally_tcs_entries(company_id, collection_date DESC);
             CREATE INDEX IF NOT EXISTS idx_bt_tds ON books_tally_tds_entries(company_id, quarter, section_code);
+            CREATE INDEX IF NOT EXISTS idx_stock_mov_comp_batch ON stock_movements(company_id, batch_no);
             """
         )
+    store._tpro_schema_ready_path = db_key
 
 
 def ensure_company_tally_defaults(store: AccountingStore, company_id: str) -> None:
     """Seed all 28 groups, default controls, INR currency, Main Location godown, Primary Cost Category."""
     ensure_tally_pro_schema(store)
+    defaults_set = getattr(store, "_tpro_defaults_ready", None)
+    if defaults_set is None:
+        defaults_set = set()
+        store._tpro_defaults_ready = defaults_set
+    cache_key = (str(store.db_path), company_id)
+    if cache_key in defaults_set:
+        return
     store.ensure_company(company_id)
     now = _now_iso()
     with store._connect() as conn:
@@ -667,6 +685,7 @@ def ensure_company_tally_defaults(store: AccountingStore, company_id: str) -> No
                 """,
                 (company_id, head_name, htype, cbasis, mled, rate),
             )
+    defaults_set.add(cache_key)
 
 
 def _upsert_ledger(
@@ -1180,12 +1199,19 @@ def split_financial_year(
         store.ensure_company(new_cid, name=new_company_name or f"{src_comp['name']} (FY {fy_s[:4]})", gstin=src_comp["gstin"], state_code=src_comp["state_code"])
         src_acct = conn.execute("SELECT * FROM books_accounts WHERE company_id = ?", (company_id,)).fetchone()
         if src_acct:
+            bank_meta: Dict[str, Any] = {}
+            try:
+                bank_meta = json.loads(src_acct["bank_details_json"] or "{}") if src_acct["bank_details_json"] else {}
+            except Exception:
+                bank_meta = {}
+            if new_fy_start or fy_e:
+                bank_meta["fy_start"] = fy_s
+                bank_meta["fy_end"] = fy_e
             conn.execute(
                 """
                 INSERT OR REPLACE INTO books_accounts
-                (company_id, business_name, owner_name, email, phone, pin_hash, gstin, state_code,
-                 plan_tier, license_status, license_valid_until, ca_partner_id, is_demo,
-                 bank_details_json, invoice_prefix, terms_text, created_at)
+                (company_id, business_name, owner_name, email, phone, pin_hash, gstin, state_code, fy_start,
+                 plan_tier, license_status, valid_until, ca_partner_id, upi_vpa, invoice_prefix, bank_details_json, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -1197,14 +1223,14 @@ def split_financial_year(
                     src_acct["pin_hash"],
                     src_acct["gstin"],
                     src_acct["state_code"],
+                    fy_s,
                     src_acct["plan_tier"],
                     src_acct["license_status"],
-                    src_acct["license_valid_until"],
+                    src_acct["valid_until"],
                     src_acct["ca_partner_id"],
-                    src_acct["is_demo"],
-                    src_acct["bank_details_json"],
+                    src_acct["upi_vpa"],
                     src_acct["invoice_prefix"],
-                    src_acct["terms_text"],
+                    json.dumps(bank_meta),
                     _now_iso(),
                 ),
             )
@@ -1215,6 +1241,8 @@ def split_financial_year(
     stock_report = get_inventory_reports(store, company_id, "summary")
 
     carried_ledgers = 0
+    carried_dr = ZERO
+    carried_cr = ZERO
     with store._connect() as conn:
         for row in tb["ledgers"]:
             if row["nature"] in {"ASSET", "LIABILITY"}:
@@ -1223,6 +1251,10 @@ def split_financial_year(
                 amt = dr if dr > ZERO else cr
                 drcr = "DR" if dr > ZERO else "CR"
                 if amt > ZERO:
+                    if drcr == "DR":
+                        carried_dr += amt
+                    else:
+                        carried_cr += amt
                     old_led = conn.execute("SELECT * FROM ledgers WHERE company_id = ? AND name = ?", (company_id, row["ledger_name"])).fetchone()
                     conn.execute(
                         """
@@ -1245,13 +1277,14 @@ def split_financial_year(
                         ),
                     )
                     carried_ledgers += 1
-        if net_profit != ZERO:
+        retained_ledger_profit = _q2(carried_dr - carried_cr)
+        if retained_ledger_profit != ZERO:
             res_row = conn.execute("SELECT opening_balance, opening_dr_cr FROM ledgers WHERE company_id = ? AND name = 'Reserves & Surplus'", (new_cid,)).fetchone()
             existing_net = ZERO
             if res_row:
                 ob = _q2(res_row["opening_balance"])
                 existing_net = ob if res_row["opening_dr_cr"] == "CR" else -ob
-            total_res = existing_net + net_profit
+            total_res = existing_net + retained_ledger_profit
             res_drcr = "CR" if total_res >= ZERO else "DR"
             conn.execute("DELETE FROM ledgers WHERE company_id = ? AND name = 'Reserves & Surplus'", (new_cid,))
             _upsert_ledger(conn, new_cid, "Reserves & Surplus", "Reserves & Surplus", "LIABILITY", str(abs(total_res)), res_drcr)
@@ -1282,7 +1315,7 @@ def split_financial_year(
             "UPDATE books_tally_company_controls SET fy_start = ?, fy_end = ?, updated_at = ? WHERE company_id = ?",
             (fy_s, fy_e, _now_iso(), new_cid),
         )
-        store._append_audit_block(conn, company_id, actor, "SPLIT_FY", "COMPANY", new_cid, {"split_date": split_iso}, {"new_company_id": new_cid, "net_profit_carried": str(net_profit)})
+        store._append_audit_block(conn, company_id, actor, "SPLIT_FY", "COMPANY", new_cid, {"split_date": split_iso}, {"new_company_id": new_cid, "net_profit_carried": str(retained_ledger_profit), "pnl_net_profit": str(net_profit)})
 
     new_tb = store.get_trial_balance(new_cid)
     return {
@@ -1290,7 +1323,8 @@ def split_financial_year(
         "source_locked_until": prev_day,
         "new_company_id": new_cid,
         "new_company_name": new_company_name,
-        "net_profit_carried": str(net_profit),
+        "net_profit_carried": str(retained_ledger_profit),
+        "pnl_net_profit": str(net_profit),
         "carried_ledgers": carried_ledgers,
         "carried_stock_items": carried_items,
         "new_trial_balance_parity": {"is_balanced": new_tb["is_balanced"], "variance": new_tb["variance"]},
@@ -1565,12 +1599,15 @@ def list_currencies(store: AccountingStore, company_id: str) -> List[Dict[str, A
     ensure_company_tally_defaults(store, company_id)
     with store._connect() as conn:
         curs = [dict(r) for r in conn.execute("SELECT * FROM books_tally_currencies WHERE company_id = ? ORDER BY is_base DESC, code", (company_id,)).fetchall()]
+        rates_by_code: Dict[str, Any] = {}
+        for fr in conn.execute(
+            "SELECT * FROM books_tally_forex_rates WHERE company_id = ? ORDER BY rate_date DESC, id DESC",
+            (company_id,),
+        ).fetchall():
+            if fr["currency_code"] not in rates_by_code:
+                rates_by_code[fr["currency_code"]] = dict(fr)
         for c in curs:
-            r = conn.execute(
-                "SELECT * FROM books_tally_forex_rates WHERE company_id = ? AND currency_code = ? ORDER BY rate_date DESC LIMIT 1",
-                (company_id, c["code"]),
-            ).fetchone()
-            c["latest_rate"] = dict(r) if r else None
+            c["latest_rate"] = rates_by_code.get(c["code"])
         return curs
 
 
@@ -2351,8 +2388,15 @@ def list_boms(store: AccountingStore, company_id: str, bom_id: Optional[str] = N
             q += " AND bom_id = ?"
             params.append(bom_id)
         rows = [dict(r) for r in conn.execute(q, params).fetchall()]
+        if not rows:
+            return []
+        bids = [b["bom_id"] for b in rows]
+        ph = ",".join("?" for _ in bids)
+        comp_by_bid: Dict[str, List[Dict[str, Any]]] = {}
+        for cr in conn.execute(f"SELECT * FROM books_tally_bom_components WHERE bom_id IN ({ph})", bids).fetchall():
+            comp_by_bid.setdefault(cr["bom_id"], []).append(dict(cr))
         for b in rows:
-            b["components"] = [dict(c) for c in conn.execute("SELECT * FROM books_tally_bom_components WHERE bom_id = ?", (b["bom_id"],)).fetchall()]
+            b["components"] = comp_by_bid.get(b["bom_id"], [])
         return rows
 
 
@@ -2636,8 +2680,15 @@ def list_inventory_orders(store: AccountingStore, company_id: str, order_type: O
             params.append(order_id)
         q += " ORDER BY doc_date DESC, created_at DESC"
         rows = [dict(r) for r in conn.execute(q, params).fetchall()]
+        if not rows:
+            return []
+        oids = [o["order_id"] for o in rows]
+        ph = ",".join("?" for _ in oids)
+        items_by_oid: Dict[str, List[Dict[str, Any]]] = {}
+        for ir in conn.execute(f"SELECT * FROM books_tally_order_items WHERE order_id IN ({ph})", oids).fetchall():
+            items_by_oid.setdefault(ir["order_id"], []).append(dict(ir))
         for o in rows:
-            o["items"] = [dict(i) for i in conn.execute("SELECT * FROM books_tally_order_items WHERE order_id = ?", (o["order_id"],)).fetchall()]
+            o["items"] = items_by_oid.get(o["order_id"], [])
         return rows
 
 
@@ -3021,8 +3072,26 @@ def get_gst_tally_returns(store: AccountingStore, company_id: str, date_from: Op
         rcm_taxable, rcm_tax = ZERO, ZERO
         comp_turnover = ZERO
 
+        entries_by_vid: Dict[str, List[Any]] = {}
+        if vouchers:
+            eq = """
+                SELECT ve.voucher_id, ve.ledger_name, ve.dr_cr, ve.amount
+                FROM voucher_entries ve
+                JOIN vouchers v ON v.voucher_id = ve.voucher_id
+                WHERE ve.company_id = ? AND v.status = 'POSTED' AND v.is_pdc = 0 AND COALESCE(v.is_optional,0)=0
+            """
+            eparams: List[Any] = [company_id]
+            if date_from:
+                eq += " AND v.voucher_date >= ?"
+                eparams.append(date_from)
+            if date_to:
+                eq += " AND v.voucher_date <= ?"
+                eparams.append(date_to)
+            for er in conn.execute(eq, eparams).fetchall():
+                entries_by_vid.setdefault(er["voucher_id"], []).append(er)
+
         for v in vouchers:
-            entries = conn.execute("SELECT ledger_name, dr_cr, amount FROM voucher_entries WHERE voucher_id = ?", (v["voucher_id"],)).fetchall()
+            entries = entries_by_vid.get(v["voucher_id"], ())
             if int(v.get("is_rcm") or 0) == 1:
                 rcm_taxable += _q2(v["total_amount"])
                 rcm_tax += (_q2(v["total_amount"]) * Decimal("0.05")).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
@@ -3413,8 +3482,65 @@ def _period_ledger_closing(store: AccountingStore, company_id: str, date_from: O
     return out
 
 
-def get_full_profit_and_loss(store: AccountingStore, company_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None) -> Dict[str, Any]:
-    rows = _period_ledger_closing(store, company_id, date_from, date_to)
+def _get_bs_and_pnl(
+    store: AccountingStore,
+    company_id: str,
+    as_of: Optional[str] = None,
+    pnl: Optional[Dict[str, Any]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    rows = _period_ledger_closing(store, company_id, None, as_of)
+    pnl_data = pnl if pnl is not None else get_full_profit_and_loss(store, company_id, None, as_of, _precomputed_rows=rows)
+    net_profit = _q2(pnl_data["net_profit"])
+    op_stock = _q2(pnl_data["opening_stock"])
+    liab_groups: Dict[str, List[Dict[str, str]]] = {}
+    asset_groups: Dict[str, List[Dict[str, str]]] = {}
+    tot_liab = ZERO
+    tot_asset = ZERO
+    has_stock_ledger_opening = False
+    for r in rows:
+        pg = r["parent_group"]
+        if pg == "Stock-in-Hand":
+            has_stock_ledger_opening = True
+            continue
+        if r["nature"] == "LIABILITY":
+            amt = _q2(r["net_cr"] - r["net_dr"])
+            tot_liab += amt
+            liab_groups.setdefault(pg, []).append({"ledger_name": r["ledger_name"], "amount": str(amt)})
+        elif r["nature"] == "ASSET":
+            amt = _q2(r["net_dr"] - r["net_cr"])
+            tot_asset += amt
+            asset_groups.setdefault(pg, []).append({"ledger_name": r["ledger_name"], "amount": str(amt)})
+    if not has_stock_ledger_opening and op_stock > ZERO:
+        liab_groups.setdefault("Capital Account", []).append({"ledger_name": "Opening Stock Capital Reserve", "amount": str(op_stock)})
+        tot_liab += op_stock
+    closing_stock = _q2(pnl_data["closing_stock"])
+    if closing_stock > ZERO:
+        asset_groups.setdefault("Stock-in-Hand", []).append({"ledger_name": "Closing Stock", "amount": str(closing_stock)})
+    tot_liab_eq = _q2(tot_liab + net_profit)
+    tot_assets_final = _q2(tot_asset + closing_stock)
+    bs_data = {
+        "company_id": company_id,
+        "as_of": as_of or date.today().isoformat(),
+        "opening_stock": str(op_stock),
+        "net_profit": str(net_profit),
+        "closing_stock": str(closing_stock),
+        "total_liabilities_and_equity": str(tot_liab_eq),
+        "total_assets": str(tot_assets_final),
+        "difference": str(_q2(abs(tot_assets_final - tot_liab_eq))),
+        "liabilities_by_group": liab_groups,
+        "assets_by_group": asset_groups,
+    }
+    return bs_data, pnl_data
+
+
+def get_full_profit_and_loss(
+    store: AccountingStore,
+    company_id: str,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    _precomputed_rows: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    rows = _precomputed_rows if _precomputed_rows is not None else _period_ledger_closing(store, company_id, date_from, date_to)
     inv = get_inventory_reports(store, company_id, "summary")
     closing_stock = _q2(inv["total_closing_value"])
     with store._connect() as conn:
@@ -3462,48 +3588,8 @@ def get_full_profit_and_loss(store: AccountingStore, company_id: str, date_from:
 
 
 def get_full_balance_sheet(store: AccountingStore, company_id: str, as_of: Optional[str] = None) -> Dict[str, Any]:
-    rows = _period_ledger_closing(store, company_id, None, as_of)
-    pnl = get_full_profit_and_loss(store, company_id, None, as_of)
-    net_profit = _q2(pnl["net_profit"])
-    op_stock = _q2(pnl["opening_stock"])
-    liab_groups: Dict[str, List[Dict[str, str]]] = {}
-    asset_groups: Dict[str, List[Dict[str, str]]] = {}
-    tot_liab = ZERO
-    tot_asset = ZERO
-    has_stock_ledger_opening = False
-    for r in rows:
-        pg = r["parent_group"]
-        if pg == "Stock-in-Hand":
-            has_stock_ledger_opening = True
-            continue
-        if r["nature"] == "LIABILITY":
-            amt = _q2(r["net_cr"] - r["net_dr"])
-            tot_liab += amt
-            liab_groups.setdefault(pg, []).append({"ledger_name": r["ledger_name"], "amount": str(amt)})
-        elif r["nature"] == "ASSET":
-            amt = _q2(r["net_dr"] - r["net_cr"])
-            tot_asset += amt
-            asset_groups.setdefault(pg, []).append({"ledger_name": r["ledger_name"], "amount": str(amt)})
-    if not has_stock_ledger_opening and op_stock > ZERO:
-        liab_groups.setdefault("Capital Account", []).append({"ledger_name": "Opening Stock Capital Reserve", "amount": str(op_stock)})
-        tot_liab += op_stock
-    closing_stock = _q2(pnl["closing_stock"])
-    if closing_stock > ZERO:
-        asset_groups.setdefault("Stock-in-Hand", []).append({"ledger_name": "Closing Stock", "amount": str(closing_stock)})
-    tot_liab_eq = _q2(tot_liab + net_profit)
-    tot_assets_final = _q2(tot_asset + closing_stock)
-    return {
-        "company_id": company_id,
-        "as_of": as_of or date.today().isoformat(),
-        "opening_stock": str(op_stock),
-        "net_profit": str(net_profit),
-        "closing_stock": str(closing_stock),
-        "total_liabilities_and_equity": str(tot_liab_eq),
-        "total_assets": str(tot_assets_final),
-        "difference": str(_q2(abs(tot_assets_final - tot_liab_eq))),
-        "liabilities_by_group": liab_groups,
-        "assets_by_group": asset_groups,
-    }
+    bs_data, _ = _get_bs_and_pnl(store, company_id, as_of=as_of)
+    return bs_data
 
 
 def get_cash_flow_statement(store: AccountingStore, company_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None) -> Dict[str, Any]:
@@ -3568,8 +3654,8 @@ def get_cash_flow_statement(store: AccountingStore, company_id: str, date_from: 
     }
 
 
-def get_funds_flow_statement(store: AccountingStore, company_id: str) -> Dict[str, Any]:
-    bs = get_full_balance_sheet(store, company_id)
+def get_funds_flow_statement(store: AccountingStore, company_id: str, _bs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    bs = _bs if _bs is not None else get_full_balance_sheet(store, company_id)
     ca = ZERO
     for grp in ("Current Assets", "Sundry Debtors", "Cash-in-Hand", "Bank Accounts", "Stock-in-Hand", "Deposits (Asset)", "Loans & Advances (Asset)"):
         ca += sum((_q2(x["amount"]) for x in bs["assets_by_group"].get(grp, [])), ZERO)
@@ -3587,9 +3673,8 @@ def get_funds_flow_statement(store: AccountingStore, company_id: str) -> Dict[st
 
 
 def get_financial_ratios(store: AccountingStore, company_id: str) -> Dict[str, Any]:
-    bs = get_full_balance_sheet(store, company_id)
-    pnl = get_full_profit_and_loss(store, company_id)
-    ff = get_funds_flow_statement(store, company_id)
+    bs, pnl = _get_bs_and_pnl(store, company_id)
+    ff = get_funds_flow_statement(store, company_id, _bs=bs)
     ca = _q2(ff["current_assets"])
     cl = _q2(ff["current_liabilities"])
     stock = _q2(bs["closing_stock"])
@@ -3812,8 +3897,11 @@ def list_budgets(store: AccountingStore, company_id: str) -> List[Dict[str, Any]
     ensure_company_tally_defaults(store, company_id)
     with store._connect() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM books_tally_budgets WHERE company_id = ? ORDER BY created_at DESC", (company_id,)).fetchall()]
+        lines_by_bid: Dict[str, List[Dict[str, Any]]] = {}
+        for lr in conn.execute("SELECT * FROM books_tally_budget_lines WHERE company_id = ?", (company_id,)).fetchall():
+            lines_by_bid.setdefault(lr["budget_id"], []).append(dict(lr))
         for b in rows:
-            b["lines"] = [dict(l) for l in conn.execute("SELECT * FROM books_tally_budget_lines WHERE budget_id = ?", (b["budget_id"],)).fetchall()]
+            b["lines"] = lines_by_bid.get(b["budget_id"], [])
         return rows
 
 

@@ -6,7 +6,7 @@
   <title>Algorise BooksOS User Guides — English | हिन्दी | ગુજરાતી</title>
   <link rel="icon" type="image/png" href="/assets/booksos-icon-192.png" />
   <link rel="icon" href="/assets/booksos.ico" sizes="any" />
-  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261204" />
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261225" />
   <style>
     body { margin: 0; font-family: system-ui, -apple-system, 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif; background: #F8FAFC; color: #0F172A; line-height: 1.65; }
     .page-shell { max-width: 960px; margin: 0 auto; padding: 22px 16px 64px; }
@@ -18,7 +18,8 @@
     .tablist button:focus-visible { outline: 3px solid #2563EB; outline-offset: -2px; }
     .guide-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 18px; }
     .guide-card h2 { margin: 8px 0 6px; font-size: 17px; color: #0F172A; border-bottom: 1px solid #F1F5F9; padding-bottom: 6px; }
-    .guide-card table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+    .guide-table-wrap { overflow-x: auto; border: 1px solid #CBD5E1; border-radius: 8px; }
+    .guide-card table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0; }
     .guide-card th, .guide-card td { border: 1px solid #CBD5E1; padding: 8px 10px; text-align: left; }
     .guide-card th { background: #F1F5F9; }
     code { background: #F1F5F9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
@@ -57,18 +58,18 @@
 
         <div>
           <h2>1. Install &amp; Run Offline Safely (Non-C: Drive Protection)</h2>
-          <table>
+          <div class="guide-table-wrap"><table>
             <thead><tr><th>Mode</th><th>Best For</th><th>Offline Support</th><th>Storage Safety</th></tr></thead>
             <tbody>
               <tr><td><strong>Windows Desktop App</strong></td><td>Shop billing PC / laptop</td><td>100% offline after initial setup</td><td><code>D:\AlgoriseBooksOS</code> + rolling backups + optional Cloud Mirror</td></tr>
               <tr><td><strong>Browser / Phone PWA</strong></td><td>Owner phone, tablet &amp; branches</td><td>Queues new entries offline in IndexedDB</td><td>Cloud Postgres + auto-sync when internet returns</td></tr>
             </tbody>
-          </table>
+          </table></div>
           <ol>
             <li>Open <a href="/algorise-accounting/download.html">Download Offline App &amp; Video</a> and click <strong>Download Windows Offline Bundle (.zip)</strong>.</li>
             <li>Extract the ZIP (for example into <code>D:\BooksOS_App</code>) and double-click <code>Setup_Offline_Desktop.bat</code> once. It installs local dependencies, creates your data vault on <code>D:\AlgoriseBooksOS</code> (outside <code>C:</code>), and adds an <strong>Algorise BooksOS</strong> shortcut on your Desktop.</li>
-            <li>From next time, double-click <strong>Algorise BooksOS</strong> on Desktop — it runs with or without internet, and the top bar shows <strong>✓ D: Protected</strong>.</li>
-            <li>For Mobile/Chrome PWA: open BooksOS while online -> click <strong>Install App</strong> -> sign in once -> it continues creating invoices cleanly even if internet disconnects (<code>Offline · N Queued</code> -> syncs automatically when online).</li>
+            <li>From next time, double-click <strong>Algorise BooksOS</strong> on Desktop — it runs with or without internet, and the header status menu shows <strong>✓ D: Protected</strong>.</li>
+            <li>For Mobile/Chrome PWA: open BooksOS while online -> open <strong>Ready ▾</strong> (top-right) -> click <strong>Install Offline App</strong> -> sign in once -> it continues creating invoices cleanly even if internet disconnects (<code>Offline · N Queued</code> -> syncs automatically when online).</li>
           </ol>
         </div>
 
@@ -76,7 +77,7 @@
           <h2>2. Practice Safely or Start Your 7-Day Free Trial</h2>
           <ol>
             <li>Click <strong>Account</strong> (top-right) -> click <strong>Explore Interactive Sample Company →</strong> to practice, or fill <strong>Start 7-Day Free Trial</strong> for real GST books (up to 25 vouchers free for 7 days).</li>
-            <li>Click <strong>Seed Sample</strong> in the top bar anytime inside Sample Mode to populate realistic Textile items, BOMs, invoices, BRS, and payroll.</li>
+            <li>Open <strong>Ready ▾</strong> in the top bar anytime inside Sample Mode and click <strong>Load Sample Data</strong> to populate realistic Textile items, BOMs, invoices, BRS, and payroll.</li>
           </ol>
         </div>
 
@@ -106,14 +107,14 @@
 
         <div>
           <h2>6. Essential Keyboard Shortcuts</h2>
-          <table>
+          <div class="guide-table-wrap"><table>
             <thead><tr><th>Key</th><th>Action</th><th>Key</th><th>Action</th></tr></thead>
             <tbody>
               <tr><td><code>F3</code></td><td>Switch / Add GSTIN Company</td><td><code>Alt + C</code></td><td>New Ledger Account</td></tr>
               <tr><td><code>F4</code>–<code>F9</code></td><td>Contra, Payment, Receipt, Journal, Sales, Purchase</td><td><code>Alt + G</code></td><td>Quick Jump / Search</td></tr>
               <tr><td><code>Alt + F2</code></td><td>Period Date Filter</td><td><code>Ctrl + L</code></td><td>PIN Privacy Lock Screen</td></tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </section>
@@ -288,6 +289,6 @@
       if (tabs.includes(hashLang)) selectGuide(hashLang);
     });
   </script>
-  <script src="/config.js"></script>
+  <script defer src="/config.js"></script>
 </body>
 </html>

@@ -116,6 +116,9 @@ def unseal_algobk_envelope(envelope_bytes: bytes, passphrase: str) -> bytes:
 
 def ensure_vault_schema(store: AccountingStore) -> None:
     """Create encrypted cloud relay & backup attestation tables in SQLite WAL."""
+    db_key = str(store.db_path)
+    if getattr(store, "_vault_schema_ready_path", None) == db_key:
+        return
     with store._connect() as conn:
         conn.executescript(
             """
@@ -138,8 +141,10 @@ def ensure_vault_schema(store: AccountingStore) -> None:
                 status TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS idx_vault_hist_comp ON vault_backup_history(company_id, id DESC);
             """
         )
+    store._vault_schema_ready_path = db_key
 
 
 def export_company_snapshot(store: AccountingStore, company_id: str) -> Dict[str, Any]:

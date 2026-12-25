@@ -6,6 +6,16 @@
   let alterDraft = null;
   let lastBsLayout = "vertical";
   let lastPrintHtml = { title: "", subtitle: "", html: "" };
+  let _lastProSelectEpoch = -1;
+  const _tabCache = new Map();
+  const cloneObj = typeof structuredClone === "function" ? structuredClone : (o) => JSON.parse(JSON.stringify(o));
+
+  function clearTabCache(prefix) {
+    if (!prefix) { _tabCache.clear(); return; }
+    for (const k of _tabCache.keys()) {
+      if (k.startsWith(prefix)) _tabCache.delete(k);
+    }
+  }
 
   function core() { return window.BooksCore || {}; }
   function cid() { return core().getState()?.company?.id || "demo_surat_textiles"; }
@@ -32,25 +42,33 @@
       document.querySelectorAll(`[${attr}]`).forEach((b) => b.classList.toggle("active", b.getAttribute(attr) === tab));
     },
 
+    setLastPrintHtml(title, subtitle, html) {
+      lastPrintHtml = { title: title || "Report", subtitle: subtitle || "", html: html || "" };
+    },
+
     onRenderAll() {
       const st = core().getState() || {};
-      const itemNames = (st.stockItems || []).map((i) => i.name);
-      const partyNames = (st.ledgers || []).map((l) => l.name);
-      const bankNames = (st.ledgers || []).filter((l) => l.parentGroup === "Bank Accounts" || l.parentGroup === "Bank OD A/c").map((l) => l.name);
+      const lEpoch = `${st._ledgerEpoch || 0}|${(st.stockItems || []).length}`;
+      if (_lastProSelectEpoch !== lEpoch) {
+        _lastProSelectEpoch = lEpoch;
+        const itemNames = (st.stockItems || []).map((i) => i.name);
+        const partyNames = (st.ledgers || []).map((l) => l.name);
+        const bankNames = (st.ledgers || []).filter((l) => l.parentGroup === "Bank Accounts" || l.parentGroup === "Bank OD A/c").map((l) => l.name);
 
-      for (const id of ["ordItem", "sjItem", "btItem", "plItem", "bomFgItem", "bomRmItem", "phyItem"]) {
-        fillSelect(id, itemNames, "Goods Supply");
-      }
-      fillSelect("intPartySelect", partyNames, "Patel Silk Emporium");
-      fillSelect("fxSettleParty", partyNames, "Patel Silk Emporium");
-      fillSelect("brsBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
-      fillSelect("chqBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
-      fillSelect("fxSettleBank", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
-      const paySel = document.getElementById("payBankSelect");
-      if (paySel) {
-        const prev = paySel.value;
-        paySel.innerHTML = `<option value="">Salary Payable (Accrual)</option>${bankNames.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join("")}`;
-        if (prev) paySel.value = prev;
+        for (const id of ["ordItem", "sjItem", "btItem", "plItem", "bomFgItem", "bomRmItem", "phyItem"]) {
+          fillSelect(id, itemNames, "Goods Supply");
+        }
+        fillSelect("intPartySelect", partyNames, "Patel Silk Emporium");
+        fillSelect("fxSettleParty", partyNames, "Patel Silk Emporium");
+        fillSelect("brsBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
+        fillSelect("chqBankSelect", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
+        fillSelect("fxSettleBank", bankNames.length ? bankNames : ["HDFC Bank Current A/c"], "HDFC Bank Current A/c");
+        const paySel = document.getElementById("payBankSelect");
+        if (paySel) {
+          const prev = paySel.value;
+          paySel.innerHTML = `<option value="">Salary Payable (Accrual)</option>${bankNames.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join("")}`;
+          if (prev) paySel.value = prev;
+        }
       }
 
       const payMonth = document.getElementById("payRunMonth");
@@ -59,6 +77,7 @@
       if (ordDt && !ordDt.value) ordDt.value = core().isoToday ? core().isoToday() : new Date().toISOString().slice(0, 10);
       const sjDt = document.getElementById("sjDate");
       if (sjDt && !sjDt.value) sjDt.value = core().isoToday ? core().isoToday() : new Date().toISOString().slice(0, 10);
+      clearTabCache();
     },
 
     openPeriodDialog() {
@@ -279,7 +298,7 @@
     openAlterModal(voucherId) {
       const v = (core().getState().vouchers || []).find((x) => x.id === voucherId);
       if (!v) return;
-      alterDraft = JSON.parse(JSON.stringify(v));
+      alterDraft = cloneObj(v);
       document.getElementById("altVchId").value = v.id;
       document.getElementById("altVchNo").value = v.voucherNo;
       document.getElementById("altVchDate").value = v.date;
@@ -461,8 +480,13 @@
 
     async createChequeBook(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/banking/cheque-books`, { method: "POST", body: JSON.stringify({ bank_ledger: document.getElementById("chqBankSelect").value, cheque_from: Number(document.getElementById("chqFrom").value), cheque_to: Number(document.getElementById("chqTo").value) }) });
-      await this.loadCheques();
+      try {
+        const fromNo = Number(document.getElementById("chqFrom").value);
+        const toNo = Number(document.getElementById("chqTo").value);
+        await api(`/accounting/companies/${cid()}/banking/cheque-books`, { method: "POST", body: JSON.stringify({ bank_ledger: document.getElementById("chqBankSelect").value, cheque_from: fromNo, cheque_to: toNo }) });
+        msg("chequeFeedback", `Issued cheque book leaves #${fromNo} to #${toNo}.`, false);
+        await this.loadCheques();
+      } catch (err) { msg("chequeFeedback", String(err.message || err), true); }
     },
 
     markChequeIssued(bank, no) {
@@ -508,10 +532,13 @@
 
     async createGodown(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/godowns`, { method: "POST", body: JSON.stringify({ name: document.getElementById("gdName").value.trim(), address: document.getElementById("gdAddress").value.trim() }) });
-      document.getElementById("gdName").value = "";
-      msg("godownFeedback", "Godown saved.", false);
-      await this.loadStockModules();
+      try {
+        const name = document.getElementById("gdName").value.trim();
+        await api(`/accounting/companies/${cid()}/godowns`, { method: "POST", body: JSON.stringify({ name, address: document.getElementById("gdAddress").value.trim() }) });
+        document.getElementById("gdName").value = "";
+        msg("godownFeedback", `Saved Godown "${name}".`, false);
+        await this.loadStockModules();
+      } catch (err) { msg("godownFeedback", String(err.message || err), true); }
     },
 
     async submitStockJournal(e) {
@@ -540,15 +567,20 @@
 
     async createBatch(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/inventory/batches`, { method: "POST", body: JSON.stringify({ item_name: document.getElementById("btItem").value, batch_no: document.getElementById("btNo").value.trim(), godown: document.getElementById("btGodown").value.trim(), mfg_date: document.getElementById("btMfg").value, expiry_date: document.getElementById("btExp").value, opening_qty: Number(document.getElementById("btQty").value) }) });
-      await this.loadBatches();
+      try {
+        await api(`/accounting/companies/${cid()}/inventory/batches`, { method: "POST", body: JSON.stringify({ item_name: document.getElementById("btItem").value, batch_no: document.getElementById("btNo").value.trim(), godown: document.getElementById("btGodown").value.trim(), mfg_date: document.getElementById("btMfg").value, expiry_date: document.getElementById("btExp").value, opening_qty: Number(document.getElementById("btQty").value) }) });
+        window.BooksToast?.success("Batch saved cleanly.");
+        await this.loadBatches();
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async loadPriceLevelsOptions() {
       const sel = document.getElementById("ivPriceLevel");
       if (!sel) return;
+      const ck = `pl_opts:${cid()}`;
       try {
-        const res = await api(`/accounting/companies/${cid()}/inventory/price-levels`);
+        const res = _tabCache.get(ck) || await api(`/accounting/companies/${cid()}/inventory/price-levels`);
+        _tabCache.set(ck, res);
         const names = [...new Set((res.price_levels || []).map((p) => p.level_name).filter(Boolean))];
         const prev = sel.value;
         sel.innerHTML = `<option value="">Standard Rate</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)} Price</option>`).join("")}`;
@@ -567,16 +599,23 @@
         const qty = Number(tr.querySelector('[data-iv-field="qty"]')?.value || 1);
         if (!name) continue;
         try {
-          const res = await api(`/accounting/companies/${cid()}/inventory/price-levels/resolve?level_name=${encodeURIComponent(level)}&item_name=${encodeURIComponent(name)}&qty=${encodeURIComponent(qty)}`);
-          if (res && Number(res.effective_rate || 0) > 0) {
-            window.__books?.upItem(idx, "rate", Number(res.effective_rate));
+          const res = await api(`/accounting/companies/${cid()}/inventory/price-levels?level_name=${encodeURIComponent(level)}&item_name=${encodeURIComponent(name)}&qty=${encodeURIComponent(qty)}`);
+          const resolvedRate = Number(res?.rate ?? res?.effective_rate ?? 0);
+          if (resolvedRate > 0) {
+            window.__books?.upItem(idx, "rate", resolvedRate);
             const rEl = tr.querySelector('[data-iv-field="rate"]');
-            if (rEl) rEl.value = Number(res.effective_rate).toFixed(2);
+            if (rEl) rEl.value = resolvedRate.toFixed(2);
+            const disc = Number(res?.discount_pct || 0);
+            if (disc >= 0) {
+              window.__books?.upItem(idx, "discount_pct", disc);
+              const dEl = tr.querySelector('[data-iv-field="discount_pct"]');
+              if (dEl) dEl.value = String(disc);
+            }
             updated++;
           }
         } catch (_e) {}
       }
-      if (updated) window.BooksToast?.info(`Applied ${level} tier rate to ${updated} item(s).`);
+      if (updated) window.BooksToast?.success(`Applied ${level} tier pricing to ${updated} item(s).`);
     },
 
     async loadPriceLevels() {
@@ -589,8 +628,12 @@
 
     async savePriceLevel(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/inventory/price-levels`, { method: "POST", body: JSON.stringify({ level_name: document.getElementById("plName").value.trim(), item_name: document.getElementById("plItem").value, from_qty: Number(document.getElementById("plFromQty").value), rate: Number(document.getElementById("plRate").value), discount_pct: Number(document.getElementById("plDisc").value) }) });
-      await this.loadPriceLevels();
+      try {
+        await api(`/accounting/companies/${cid()}/inventory/price-levels`, { method: "POST", body: JSON.stringify({ level_name: document.getElementById("plName").value.trim(), item_name: document.getElementById("plItem").value, from_qty: Number(document.getElementById("plFromQty").value), rate: Number(document.getElementById("plRate").value), discount_pct: Number(document.getElementById("plDisc").value) }) });
+        clearTabCache("pl_opts:");
+        window.BooksToast?.success("Price level slab saved.");
+        await this.loadPriceLevels();
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async loadBoms() {
@@ -605,8 +648,11 @@
 
     async createBom(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/inventory/boms`, { method: "POST", body: JSON.stringify({ bom_name: document.getElementById("bomName").value.trim(), finished_item_name: document.getElementById("bomFgItem").value, components: [{ component_item: document.getElementById("bomRmItem").value, qty_per_unit: Number(document.getElementById("bomRmQty").value) }] }) });
-      await this.loadBoms();
+      try {
+        await api(`/accounting/companies/${cid()}/inventory/boms`, { method: "POST", body: JSON.stringify({ bom_name: document.getElementById("bomName").value.trim(), finished_item_name: document.getElementById("bomFgItem").value, components: [{ component_item: document.getElementById("bomRmItem").value, qty_per_unit: Number(document.getElementById("bomRmQty").value) }] }) });
+        msg("mfgFeedback", "BOM Recipe created cleanly.", false);
+        await this.loadBoms();
+      } catch (err) { msg("mfgFeedback", String(err.message || err), true); }
     },
 
     async runManufacture(e) {
@@ -620,17 +666,24 @@
 
     async postPhysicalStock(e) {
       e.preventDefault();
-      const res = await api(`/accounting/companies/${cid()}/inventory/physical-stock`, { method: "POST", body: JSON.stringify({ voucher_date: core().isoToday(), godown: "Main Location", counts: [{ item_name: document.getElementById("phyItem").value, physical_qty: Number(document.getElementById("phyQty").value) }] }) });
-      const d = res.deltas[0];
-      msg("phyFeedback", `Physical verification posted (${d.item_name}): Book ${d.book_qty} -> Physical ${d.physical_qty} (Variance ${d.variance_qty}).`, false);
-      await core().syncWithBackend();
+      try {
+        const res = await api(`/accounting/companies/${cid()}/inventory/physical-stock`, { method: "POST", body: JSON.stringify({ voucher_date: core().isoToday(), godown: "Main Location", counts: [{ item_name: document.getElementById("phyItem").value, physical_qty: Number(document.getElementById("phyQty").value) }] }) });
+        const d = res.deltas[0];
+        msg("phyFeedback", `Physical verification posted (${d.item_name}): Book ${d.book_qty} -> Physical ${d.physical_qty} (Variance ${d.variance_qty}).`, false);
+        await core().syncWithBackend();
+      } catch (err) { msg("phyFeedback", String(err.message || err), true); }
     },
 
     async loadInventoryAnalytics(type) {
-      const res = await api(`/accounting/companies/${cid()}/inventory/reports?type=${type || "summary"}`);
-      const rows = type === "reorder" ? (res.alerts || []) : (res.items || []);
+      const mode = type || "summary";
+      document.querySelectorAll("[data-kmode]").forEach((b) => {
+        const on = b.getAttribute("data-kmode") === mode;
+        b.className = on ? "btn btn-sm btn-primary" : "btn btn-sm";
+      });
+      const res = await api(`/accounting/companies/${cid()}/inventory/reports?type=${mode}`);
+      const rows = mode === "reorder" ? (res.alerts || []) : (res.items || []);
       document.getElementById("stockAnalyticsContainer").innerHTML = rows.length
-        ? `<div class="notice num" style="margin-bottom:10px;">Total Closing Valuation: <strong>${inrNum(res.total_closing_value || 0)}</strong></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Item</th><th>HSN</th><th class="text-right">In</th><th class="text-right">Out</th><th class="text-right">Closing</th><th class="text-right">Avg Rate</th><th class="text-right">Value</th><th>Ageing (0-30 / 31-60 / >90d)</th></tr></thead><tbody>${rows.map((r) => `<tr><td style="font-weight:600;">${esc(r.name)}</td><td class="num">${esc(r.hsn_code || "—")}</td><td class="num text-right">${esc(r.inward_qty)}</td><td class="num text-right">${esc(r.outward_qty)}</td><td class="num text-right">${esc(r.closing_qty)}</td><td class="num text-right">${inrNum(r.avg_cost_rate)}</td><td class="num text-right">${inrNum(r.closing_value)}</td><td class="num">${esc(r.ageing["0_30d"])} / ${esc(r.ageing["31_60d"])} / ${esc(r.ageing.gt_90d)}</td></tr>`).join("")}</tbody></table></div>`
+        ? `<div class="notice num" style="margin-bottom:10px;">Total Closing Valuation: <strong>${inrNum(res.total_closing_value || 0)}</strong></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Item</th><th>HSN</th><th class="text-right">In</th><th class="text-right">Out</th><th class="text-right">Closing</th><th class="text-right">Avg Rate</th><th class="text-right">Value</th><th>${mode === "reorder" ? "Reorder Status" : "Ageing (0-30 / 31-60 / >90d)"}</th></tr></thead><tbody>${rows.map((r) => `<tr><td style="font-weight:600;">${esc(r.name)}</td><td class="num">${esc(r.hsn_code || "—")}</td><td class="num text-right">${esc(r.inward_qty ?? 0)}</td><td class="num text-right">${esc(r.outward_qty ?? 0)}</td><td class="num text-right">${esc(r.closing_qty ?? 0)}</td><td class="num text-right">${inrNum(r.avg_cost_rate)}</td><td class="num text-right">${inrNum(r.closing_value)}</td><td class="num">${r.ageing ? `${esc(r.ageing["0_30d"] ?? 0)} / ${esc(r.ageing["31_60d"] ?? 0)} / ${esc(r.ageing.gt_90d ?? 0)}` : `Shortfall: ${esc(r.shortfall ?? r.reorder_level ?? "Low")}`}</td></tr>`).join("")}</tbody></table></div>`
         : '<div class="notice">No inventory items matching this filter.</div>';
     },
 
@@ -650,14 +703,20 @@
 
     async saveInterestRule(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/interest-rules`, { method: "PUT", body: JSON.stringify({ ledger_name: document.getElementById("intPartySelect").value, rate_pct_pa: Number(document.getElementById("intRatePct").value) }) });
-      await this.loadBillsAndInterest();
+      try {
+        await api(`/accounting/companies/${cid()}/interest-rules`, { method: "PUT", body: JSON.stringify({ ledger_name: document.getElementById("intPartySelect").value, rate_pct_pa: Number(document.getElementById("intRatePct").value) }) });
+        window.BooksToast?.success("Interest rate rule saved & accrued balances updated.");
+        await this.loadBillsAndInterest();
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async postInterest(ledger, amt, side) {
-      await api(`/accounting/companies/${cid()}/interest-post`, { method: "POST", body: JSON.stringify({ ledger_name: ledger, amount: amt, side }) });
-      await core().syncWithBackend();
-      await this.loadBillsAndInterest();
+      try {
+        await api(`/accounting/companies/${cid()}/interest-post`, { method: "POST", body: JSON.stringify({ ledger_name: ledger, amount: amt, side }) });
+        await core().syncWithBackend();
+        await this.loadBillsAndInterest();
+        window.BooksToast?.success(`Posted interest note for ${ledger}`);
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async loadCostCentres() {
@@ -670,23 +729,45 @@
 
     async createCostCentre(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/cost-centres`, { method: "POST", body: JSON.stringify({ category_name: document.getElementById("ccCat").value.trim(), name: document.getElementById("ccName").value.trim() }) });
-      document.getElementById("ccName").value = "";
-      await this.loadCostCentres();
+      try {
+        await api(`/accounting/companies/${cid()}/cost-centres`, { method: "POST", body: JSON.stringify({ category_name: document.getElementById("ccCat").value.trim(), name: document.getElementById("ccName").value.trim() }) });
+        document.getElementById("ccName").value = "";
+        window.BooksToast?.success("Cost centre created.");
+        await this.loadCostCentres();
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
-    async loadBudgets() {
-      const res = await api(`/accounting/companies/${cid()}/budgets`);
-      const bds = res.budgets || [];
-      if (!bds.length) { document.getElementById("budgetsContainer").innerHTML = '<div class="notice">No budgets configured yet.</div>'; return; }
-      const latestVar = await api(`/accounting/companies/${cid()}/budgets/${encodeURIComponent(bds[0].budget_id)}/variance`);
-      document.getElementById("budgetsContainer").innerHTML = `<div class="notice" style="margin-bottom:10px;">Active Budget: <strong>${esc(latestVar.name)}</strong> (${esc(latestVar.period_from)} to ${esc(latestVar.period_to)})</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Target</th><th class="text-right">Budget</th><th class="text-right">Actual</th><th class="text-right">Variance</th><th class="text-center">Status</th></tr></thead><tbody>${latestVar.lines.map((l) => `<tr><td style="font-weight:600;">${esc(l.target_name)}</td><td class="num text-right">${inrNum(l.budget_amount)}</td><td class="num text-right">${inrNum(l.actual_amount)}</td><td class="num text-right">${inrNum(l.variance)} (${esc(l.variance_pct)}%)</td><td class="text-center"><span class="badge ${l.status === "WITHIN_BUDGET" ? "badge-success" : "badge-danger"}">${esc(l.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    async loadBudgets(selectedId = null) {
+      try {
+        const res = await api(`/accounting/companies/${cid()}/budgets`);
+        const bds = res.budgets || [];
+        if (!bds.length) { document.getElementById("budgetsContainer").innerHTML = '<div class="notice">No budgets configured yet.</div>'; return; }
+        const activeId = (selectedId && bds.some((b) => b.budget_id === selectedId)) ? selectedId : bds[0].budget_id;
+        const latestVar = await api(`/accounting/companies/${cid()}/budgets/${encodeURIComponent(activeId)}/variance`);
+        const selectorHtml = bds.length > 1
+          ? `<select onchange="BooksTallyPro.loadBudgets(this.value)" class="select-sm" style="width:220px;">${bds.map((b) => `<option value="${esc(b.budget_id)}" ${b.budget_id === activeId ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>`
+          : "";
+        document.getElementById("budgetsContainer").innerHTML = `<div class="notice" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"><span>Active Budget: <strong>${esc(latestVar.name)}</strong> (${esc(latestVar.period_from)} to ${esc(latestVar.period_to)})</span>${selectorHtml}</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Scope</th><th>Target</th><th class="text-right">Budget</th><th class="text-right">Actual</th><th class="text-right">Variance</th><th class="text-center">Status</th></tr></thead><tbody>${latestVar.lines.map((l) => `<tr><td><span class="badge badge-neutral">${esc(l.target_type || "GROUP")}</span></td><td style="font-weight:600;">${esc(l.target_name)}</td><td class="num text-right">${inrNum(l.budget_amount)}</td><td class="num text-right">${inrNum(l.actual_amount)}</td><td class="num text-right">${inrNum(l.variance)} (${esc(l.variance_pct)}%)</td><td class="text-center"><span class="badge ${l.status === "WITHIN_BUDGET" ? "badge-success" : "badge-danger"}">${esc(l.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async createBudget(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/budgets`, { method: "POST", body: JSON.stringify({ name: document.getElementById("bdgName").value.trim(), period_from: "2026-04-01", period_to: "2027-03-31", lines: [{ target_type: "GROUP", target_name: document.getElementById("bdgTarget").value.trim(), amount: Number(document.getElementById("bdgAmt").value) }] }) });
-      await this.loadBudgets();
+      try {
+        const pWin = window.__tallyPeriod || {};
+        const tType = document.getElementById("bdgTargetType")?.value || "GROUP";
+        const created = await api(`/accounting/companies/${cid()}/budgets`, {
+          method: "POST",
+          body: JSON.stringify({
+            name: document.getElementById("bdgName").value.trim(),
+            period_from: pWin.from || "2026-04-01",
+            period_to: pWin.to || "2027-03-31",
+            lines: [{ target_type: tType, target_name: document.getElementById("bdgTarget").value.trim(), amount: Number(document.getElementById("bdgAmt").value) }],
+          }),
+        });
+        window.BooksToast?.success("Budget variance computed.");
+        await this.loadBudgets(created?.budget_id);
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     // Compliance: Live GSTR-2B, EWB JSON, GST Returns (RCM/CMP-08/Set-off/HSN), TDS 26Q, Audit Diffs
@@ -789,6 +870,7 @@
         </div>
         <div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" onclick="BooksTallyPro.downloadCsv('tds26q')" class="btn btn-sm">Export Form 26Q CSV</button></div>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Qtr</th><th>Section</th><th>Deductee</th><th class="text-right">Gross</th><th class="text-right">TDS</th><th>Status</th><th class="text-right action-col">Challan</th></tr></thead><tbody>${rows.length ? rows.map((r) => `<tr><td class="num">${esc(r.deduction_date)}</td><td>${esc(r.quarter)}</td><td class="num">${esc(r.section_code)}</td><td>${esc(r.deductee_ledger)}</td><td class="num text-right">${inrNum(r.gross_amount)}</td><td class="num text-right">${inrNum(r.tds_amount)}</td><td><span class="badge ${r.status === "PAID" ? "badge-success" : "badge-warning"}">${esc(r.status)}</span></td><td class="text-right action-col">${r.status === "DEDUCTED" ? `<button type="button" onclick="BooksTallyPro.recordItns281('${esc(r.tds_id)}','${esc(r.section_code)}','${esc(r.quarter)}')" class="btn btn-xs btn-success">Pay 281</button>` : esc(r.challan_id)}</td></tr>`).join("") : '<tr><td colspan="8" class="text-center" style="padding:14px;color:var(--text-muted);">No TDS entries yet.</td></tr>'}</tbody></table></div>
+        ${(tds.challans || []).length ? `<div style="margin-top:10px;"><strong style="font-size:12px;">ITNS 281 Paid Challans</strong><div class="table-wrap" style="margin-top:6px;"><table class="data-table"><thead><tr><th>Challan Date</th><th>BSR / Serial</th><th>Qtr · Section</th><th class="text-right">Amount Paid</th></tr></thead><tbody>${tds.challans.map((ch) => `<tr><td class="num">${esc(ch.challan_date)}</td><td class="num">${esc(ch.bsr_code)} / ${esc(ch.challan_serial_no)}</td><td class="num">${esc(ch.quarter)} · ${esc(ch.section_code)}</td><td class="num text-right" style="font-weight:700;">${inrNum(ch.amount)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
       `;
       const tcsEl = document.getElementById("tcsRegisterContainer");
       if (tcsEl) {
@@ -886,7 +968,14 @@
       if (pWin.from) qs.set("date_from", pWin.from);
       if (pWin.to) qs.set("date_to", pWin.to);
       try {
-        const data = await api(`/accounting/companies/${cid()}/reports/financials?${qs.toString()}`);
+        const qsFf = new URLSearchParams(qs);
+        qsFf.set("report", "fundsflow");
+        const [data, ff] = tab === "cashflow"
+          ? await Promise.all([
+              api(`/accounting/companies/${cid()}/reports/financials?${qs.toString()}`),
+              api(`/accounting/companies/${cid()}/reports/financials?${qsFf.toString()}`),
+            ])
+          : [await api(`/accounting/companies/${cid()}/reports/financials?${qs.toString()}`), null];
         let html = "";
         if (tab === "pnl") {
           const sumGroup = (arr, title) => {
@@ -952,7 +1041,6 @@
           `;
           lastPrintHtml = { title: `Balance Sheet (${lastBsLayout === "horizontal" ? "T-Format" : "Schedule III"})`, subtitle: `As of ${data.as_of}`, html };
         } else if (tab === "cashflow") {
-          const ff = await api(`/accounting/companies/${cid()}/reports/financials?report=fundsflow`);
           const flows = [
             { label: "Operating", val: Number(data.operating.net || 0), color: "var(--brand)" },
             { label: "Investing", val: Number(data.investing.net || 0), color: "var(--warning)" },
@@ -960,11 +1048,11 @@
             { label: "Working Cap", val: Number(ff.net_working_capital || 0), color: "#6366F1" },
           ];
           const maxF = Math.max(1000, ...flows.map((f) => Math.abs(f.val)));
-          const barsSvg = `<svg viewBox="0 0 540 120" style="width:100%;height:auto;margin-top:12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px;">
+          const barsSvg = `<svg viewBox="0 0 560 124" style="width:100%;height:auto;margin-top:12px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:8px;padding:8px;">
             ${flows.map((f, i) => {
               const y = 14 + i * 26;
-              const w = Math.max(6, (Math.abs(f.val) / maxF) * 290);
-              return `<text x="10" y="${y + 12}" font-size="11" font-weight="600" fill="var(--text-primary)">${f.label}</text><rect x="110" y="${y}" width="${w.toFixed(1)}" height="16" rx="4" fill="${f.val < 0 ? "var(--danger)" : f.color}" /><text x="${118 + w}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--text-primary)">${inrNum(f.val)}</text>`;
+              const w = Math.max(6, (Math.abs(f.val) / maxF) * 220);
+              return `<text x="10" y="${y + 12}" font-size="11" font-weight="600" fill="var(--text-primary)">${f.label}</text><rect x="112" y="${y}" width="${w.toFixed(1)}" height="16" rx="4" fill="${f.val < 0 ? "var(--danger)" : f.color}" /><text x="${120 + w}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--text-primary)">${inrNum(f.val)}</text>`;
             }).join("")}
           </svg>`;
           html = `
@@ -1029,8 +1117,16 @@
       try {
         const [empsRes, runsRes] = await Promise.all([api(`/accounting/companies/${cid()}/payroll/employees`), api(`/accounting/companies/${cid()}/payroll/runs`)]);
         const emps = empsRes.employees || [];
+        const attSel = document.getElementById("attEmpCode");
+        if (attSel) {
+          const prevEmp = attSel.value;
+          attSel.innerHTML = emps.length
+            ? emps.map((e) => `<option value="${esc(e.emp_code)}">${esc(e.emp_code)} — ${esc(e.full_name)}</option>`).join("")
+            : '<option value="EMP001">Add employee above first</option>';
+          if (prevEmp && emps.some((e) => e.emp_code === prevEmp)) attSel.value = prevEmp;
+        }
         document.getElementById("employeesContainer").innerHTML = emps.length
-          ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th class="text-right">Basic</th><th class="text-right">HRA</th><th>PF / ESI</th></tr></thead><tbody>${emps.map((e) => `<tr><td class="num">${esc(e.emp_code)}</td><td style="font-weight:600;">${esc(e.full_name)}</td><td>${esc(e.department)}</td><td class="num text-right">${inrNum(e.basic_pay)}</td><td class="num text-right">${inrNum(e.hra)}</td><td>${e.pf_applicable ? "PF" : "—"} / ${e.esi_applicable ? "ESI" : "—"}</td></tr>`).join("")}</tbody></table></div>`
+          ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Name &amp; Designation</th><th>Dept</th><th class="text-right">Basic</th><th class="text-right">HRA</th><th>UAN / PF / ESI</th></tr></thead><tbody>${emps.map((e) => `<tr><td class="num">${esc(e.emp_code)}</td><td><div style="font-weight:600;">${esc(e.full_name)}</div>${e.designation ? `<div style="font-size:10.5px;color:var(--text-muted);">${esc(e.designation)}</div>` : ""}</td><td>${esc(e.department)}</td><td class="num text-right">${inrNum(e.basic_pay)}</td><td class="num text-right">${inrNum(e.hra)}</td><td>${e.pf_applicable ? "PF" : "—"} / ${e.esi_applicable ? "ESI" : "—"}${e.uan ? `<div class="num" style="font-size:10.5px;color:var(--text-muted);">UAN ${esc(e.uan)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`
           : '<div class="notice">No employees added yet. Add staff above or Load Sample Data.</div>';
 
         const runs = runsRes.runs || [];
@@ -1050,8 +1146,28 @@
 
     async saveEmployee(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/payroll/employees`, { method: "POST", body: JSON.stringify({ emp_code: document.getElementById("empCode").value.trim(), full_name: document.getElementById("empName").value.trim(), department: document.getElementById("empDept").value.trim(), basic_pay: Number(document.getElementById("empBasic").value), hra: Number(document.getElementById("empHra").value || 0), conveyance: Number(document.getElementById("empConv").value || 0), pf_applicable: document.getElementById("empPf").checked, esi_applicable: document.getElementById("empEsi").checked }) });
-      await this.loadPayroll();
+      try {
+        await api(`/accounting/companies/${cid()}/payroll/employees`, {
+          method: "POST",
+          body: JSON.stringify({
+            emp_code: document.getElementById("empCode").value.trim(),
+            full_name: document.getElementById("empName").value.trim(),
+            department: document.getElementById("empDept").value.trim(),
+            designation: (document.getElementById("empDesig")?.value || "").trim() || "Executive",
+            uan: (document.getElementById("empUan")?.value || "").trim(),
+            esic_no: (document.getElementById("empEsic")?.value || "").trim(),
+            bank_account: (document.getElementById("empBankAc")?.value || "").trim(),
+            ifsc: (document.getElementById("empIfsc")?.value || "").trim().toUpperCase(),
+            basic_pay: Number(document.getElementById("empBasic").value),
+            hra: Number(document.getElementById("empHra").value || 0),
+            conveyance: Number(document.getElementById("empConv").value || 0),
+            pf_applicable: document.getElementById("empPf").checked,
+            esi_applicable: document.getElementById("empEsi").checked,
+          }),
+        });
+        window.BooksToast?.success("Employee profile saved.");
+        await this.loadPayroll();
+      } catch (err) { window.BooksToast?.error(String(err.message || err)); }
     },
 
     async saveAttendance(e) {
@@ -1101,6 +1217,18 @@
       if (document.getElementById("ctrlLockDate")) document.getElementById("ctrlLockDate").value = ctrl.books_locked_before || "";
       if (document.getElementById("ctrlGstType")) document.getElementById("ctrlGstType").value = ctrl.gst_reg_type || "REGULAR";
       if (document.getElementById("ctrlTan")) document.getElementById("ctrlTan").value = ctrl.tan_number || "";
+      const boolMap = {
+        ctrlGodowns: "enable_godowns",
+        ctrlBatches: "enable_batches",
+        ctrlCostCentres: "enable_cost_centres",
+        ctrlPayroll: "enable_payroll",
+        ctrlTds: "tds_enabled",
+        ctrlTcs: "tcs_enabled",
+      };
+      for (const [elId, field] of Object.entries(boolMap)) {
+        const el = document.getElementById(elId);
+        if (el && field in ctrl) el.checked = Boolean(ctrl[field]);
+      }
       document.getElementById("currenciesContainer").innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>Code</th><th>Symbol</th><th>Formal Name</th><th>Latest Std Rate (INR)</th></tr></thead><tbody>${(fx.currencies || []).map((c) => `<tr><td class="num" style="font-weight:700;">${esc(c.code)}</td><td>${esc(c.symbol)}</td><td>${esc(c.formal_name)}</td><td class="num">${c.latest_rate ? esc(c.latest_rate.std_rate) : "1.0000"}</td></tr>`).join("")}</tbody></table></div>`;
       const fxContainer = document.getElementById("forexGainLossContainer");
       if (fxContainer) {
@@ -1134,15 +1262,30 @@
     async saveControls(e) {
       e.preventDefault();
       try {
-        await api(`/accounting/companies/${cid()}/controls`, { method: "PUT", body: JSON.stringify({ books_locked_before: document.getElementById("ctrlLockDate").value || "", gst_reg_type: document.getElementById("ctrlGstType").value, tan_number: document.getElementById("ctrlTan").value.trim().toUpperCase() }) });
-        msg("controlsFeedback", "F11 Controls & Period Lock updated.", false);
+        const payload = {
+          books_locked_before: document.getElementById("ctrlLockDate").value || "",
+          gst_reg_type: document.getElementById("ctrlGstType").value,
+          tan_number: document.getElementById("ctrlTan").value.trim().toUpperCase(),
+        };
+        if (document.getElementById("ctrlGodowns")) payload.enable_godowns = Boolean(document.getElementById("ctrlGodowns").checked);
+        if (document.getElementById("ctrlBatches")) payload.enable_batches = Boolean(document.getElementById("ctrlBatches").checked);
+        if (document.getElementById("ctrlCostCentres")) payload.enable_cost_centres = Boolean(document.getElementById("ctrlCostCentres").checked);
+        if (document.getElementById("ctrlPayroll")) payload.enable_payroll = Boolean(document.getElementById("ctrlPayroll").checked);
+        if (document.getElementById("ctrlTds")) payload.tds_enabled = Boolean(document.getElementById("ctrlTds").checked);
+        if (document.getElementById("ctrlTcs")) payload.tcs_enabled = Boolean(document.getElementById("ctrlTcs").checked);
+        await api(`/accounting/companies/${cid()}/controls`, { method: "PUT", body: JSON.stringify(payload) });
+        msg("controlsFeedback", "F11 Controls, Feature Toggles & Period Lock updated.", false);
+        window.BooksToast?.success("F11 Controls updated.");
       } catch (err) { msg("controlsFeedback", String(err.message || err), true); }
     },
 
     async saveForexRate(e) {
       e.preventDefault();
-      await api(`/accounting/companies/${cid()}/currencies/rates`, { method: "POST", body: JSON.stringify({ code: document.getElementById("fxCode").value.trim().toUpperCase(), symbol: document.getElementById("fxSymbol").value.trim(), std_rate: Number(document.getElementById("fxRate").value) }) });
-      await this.loadControlsAndForex();
+      try {
+        await api(`/accounting/companies/${cid()}/currencies/rates`, { method: "POST", body: JSON.stringify({ code: document.getElementById("fxCode").value.trim().toUpperCase(), symbol: document.getElementById("fxSymbol").value.trim(), std_rate: Number(document.getElementById("fxRate").value) }) });
+        window.BooksToast?.success("Forex rate saved.");
+        await this.loadControlsAndForex();
+      } catch (err) { msg("controlsFeedback", String(err.message || err), true); }
     },
 
     async splitFinancialYear(e) {
@@ -1150,15 +1293,41 @@
       try {
         const res = await api(`/accounting/companies/${cid()}/split-fy`, { method: "POST", body: JSON.stringify({ split_date: document.getElementById("splitDate").value, new_company_name: document.getElementById("splitName").value.trim() }) });
         msg("splitFyFeedback", `Split Complete: New Company "${res.new_company_name}" (${res.new_company_id}) · Profit Carried ${inrNum(res.net_profit_carried)} · TB Variance: ${res.new_trial_balance_parity.variance}`, false);
+        window.BooksToast?.success(`Created next FY workspace ${res.new_company_name} (${res.new_company_id})`);
       } catch (err) { msg("splitFyFeedback", String(err.message || err), true); }
     },
 
     async loadUsersRbac() {
       const res = await api(`/accounting/companies/${cid()}/users`);
       const users = res.users || [];
+      const banner = document.getElementById("rbacActiveBanner");
+      if (banner) {
+        const hasStaff = Boolean(window.__tallyStaffToken);
+        banner.classList.toggle("hidden", !hasStaff);
+        banner.style.display = hasStaff ? "flex" : "";
+      }
       document.getElementById("rbacUsersContainer").innerHTML = users.length
-        ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="text-right action-col">Test Role</th></tr></thead><tbody>${users.map((u) => `<tr><td style="font-weight:600;">${esc(u.username)}</td><td>${esc(u.email)}</td><td><span class="badge badge-info">${esc(u.role)}</span></td><td>${u.is_active ? "Active" : "Disabled"}</td><td class="text-right action-col"><button type="button" onclick="BooksTallyPro.staffSignInTest('${esc(u.email)}','${esc(u.role)}')" class="btn btn-xs">Switch Role</button></td></tr>`).join("")}</tbody></table></div>`
+        ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="text-right action-col">Actions</th></tr></thead><tbody>${users.map((u) => `<tr><td style="font-weight:600;">${esc(u.username)}</td><td>${esc(u.email)}</td><td><span class="badge badge-info">${esc(u.role)}</span></td><td><span class="badge ${u.is_active ? "badge-success" : "badge-neutral"}">${u.is_active ? "Active" : "Disabled"}</span></td><td class="text-right action-col"><div style="display:inline-flex;gap:4px;"><button type="button" onclick="BooksTallyPro.staffSignInTest('${esc(u.email)}','${esc(u.role)}')" class="btn btn-xs">Switch Role</button><button type="button" onclick="BooksTallyPro.toggleStaffActive('${esc(u.user_id || u.id || "")}','${esc(u.role)}',${!u.is_active})" class="btn btn-xs">${u.is_active ? "Disable" : "Enable"}</button></div></td></tr>`).join("")}</tbody></table></div>`
         : '<div class="notice">Only Owner login configured. Add Accountant, Data Entry, or CA Auditor users above.</div>';
+    },
+
+    async toggleStaffActive(userId, role, nextActive) {
+      if (!userId) return;
+      try {
+        await api(`/accounting/companies/${cid()}/users/${encodeURIComponent(userId)}`, { method: "PUT", body: JSON.stringify({ role, is_active: Boolean(nextActive) }) });
+        window.BooksToast?.success(nextActive ? "Staff access re-enabled." : "Staff access disabled.");
+        await this.loadUsersRbac();
+      } catch (err) { msg("rbacFeedback", String(err.message || err), true); }
+    },
+
+    exitStaffRole() {
+      window.__tallyStaffToken = "";
+      const badge = document.getElementById("staffRoleBadge");
+      if (badge) badge.textContent = "OWNER";
+      const banner = document.getElementById("rbacActiveBanner");
+      if (banner) { banner.classList.add("hidden"); banner.style.display = ""; }
+      msg("rbacFeedback", "Reverted to Owner admin session.", false);
+      window.BooksToast?.success("Reverted to Owner session.");
     },
 
     async createStaffUser(e) {
@@ -1181,6 +1350,13 @@
           window.__tallyStaffToken = res.staff_token;
           const badge = document.getElementById("staffRoleBadge");
           if (badge) badge.textContent = res.role;
+          const banner = document.getElementById("rbacActiveBanner");
+          if (banner) {
+            banner.classList.remove("hidden");
+            banner.style.display = "flex";
+            const txt = document.getElementById("rbacActiveText");
+            if (txt) txt.textContent = `Running as ${res.username} (${res.role})`;
+          }
           msg("rbacFeedback", `Active session switched to ${res.username} (${res.role}). RBAC guards enforced live.`, false);
           window.BooksToast?.success(`Switched active role to ${res.role}`);
         },

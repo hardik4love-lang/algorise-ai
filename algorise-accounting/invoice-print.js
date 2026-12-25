@@ -56,6 +56,7 @@
     const dlg = document.getElementById("printSheetDialog");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box) return;
+    dlg.classList.remove("studio-dialog");
     setPrintButtons("a4");
 
     const seller = payload.seller || {};
@@ -245,6 +246,7 @@
     const dlg = document.getElementById("printSheetDialog");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box) return;
+    dlg.classList.remove("studio-dialog");
     setPrintButtons("none");
 
     const led = stmt.ledger || {};
@@ -298,10 +300,11 @@
     const dlg = document.getElementById("printSheetDialog");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box || !ord) return;
+    dlg.classList.remove("studio-dialog");
     setPrintButtons("none");
     const validTill = (ord.license_valid_until || "").slice(0, 10) || "365 Days from Activation";
     box.innerHTML = `
-      <div style="background:#FFFFFF;color:#0F172A;padding:24px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.5;">
+      <div style="background:#FFFFFF;color:#0F172A;padding:24px;font-family:Inter,system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;font-size:12px;line-height:1.45;">
         <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:12px;margin-bottom:14px;">
           <div>
             <div style="font-size:18px;font-weight:800;">ALGORISE BOOKSOS</div>
@@ -351,6 +354,7 @@
     const dlg = document.getElementById("printSheetDialog");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box || !data) return;
+    dlg.classList.remove("studio-dialog");
 
     const is58 = Number(widthMm) <= 58;
     setPrintButtons(is58 ? "pos58" : "pos80");

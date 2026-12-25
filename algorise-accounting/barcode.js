@@ -500,11 +500,11 @@
     const unitTag = studioState.unit === "in" ? "in" : "mm";
 
     return `
-      <div id="bcCustomSizeBox" class="${studioState.showDimPanel || isCustom ? "" : "hidden"}" style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+      <div id="bcCustomSizeBox" class="${studioState.showDimPanel || isCustom ? "" : "hidden"}" style="background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;">
-          <div style="font-size:11.5px;font-weight:700;color:#0F172A;">Custom Physical Dimensions &amp; Roll Calibration</div>
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-primary);">Custom Physical Dimensions &amp; Roll Calibration</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:10.5px;color:#64748B;">Quick Sizes:</span>
+            <span style="font-size:10.5px;color:var(--text-muted);">Quick Sizes:</span>
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._applyQuickDim(38.1,25.4,1,'ROLL')" class="btn btn-xs">1.5×1"</button>
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._applyQuickDim(50.8,25.4,1,'ROLL')" class="btn btn-xs">2×1"</button>
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._applyQuickDim(50.8,38.1,1,'ROLL')" class="btn btn-xs">2×1.5"</button>
@@ -516,52 +516,52 @@
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;align-items:end;">
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Media Type</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Media Type</label>
             <select id="bcPaperMode" onchange="window.BooksBarcode && window.BooksBarcode._setCustomField('paperMode', this.value)" style="padding:5px 6px;font-size:11.5px;">
               <option value="ROLL" ${spec.paperMode === "ROLL" ? "selected" : ""}>Thermal Roll</option>
               <option value="A4" ${spec.paperMode === "A4" ? "selected" : ""}>A4 Sheet</option>
             </select>
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Unit</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Unit</label>
             <select id="bcUnitSelect" onchange="window.BooksBarcode && window.BooksBarcode._setUnit(this.value)" style="padding:5px 6px;font-size:11.5px;">
               <option value="mm" ${studioState.unit === "mm" ? "selected" : ""}>mm</option>
               <option value="in" ${studioState.unit === "in" ? "selected" : ""}>inch</option>
             </select>
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Width (${unitTag})</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Width (${unitTag})</label>
             <input type="number" id="bcCustomW" step="${step}" min="0.4" value="${esc(formatDisplayDim(spec.labelW))}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomDim('labelW', this.value)" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Height (${unitTag})</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Height (${unitTag})</label>
             <input type="number" id="bcCustomH" step="${step}" min="0.3" value="${esc(formatDisplayDim(spec.labelH))}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomDim('labelH', this.value)" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Cols (Up)</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Cols (Up)</label>
             <input type="number" id="bcCustomCols" min="1" max="10" value="${Number(spec.cols)}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('cols', Number(this.value))" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Gap X (mm)</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Gap X (mm)</label>
             <input type="number" id="bcCustomGapX" step="0.5" min="0" max="20" value="${round1(spec.gapX)}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('gapX', Number(this.value))" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Gap Y (mm)</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Gap Y (mm)</label>
             <input type="number" id="bcCustomGapY" step="0.5" min="0" max="20" value="${round1(spec.gapY)}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('gapY', Number(this.value))" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Margin T/S (mm)</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Margin T/S (mm)</label>
             <div style="display:flex;gap:3px;">
               <input type="number" id="bcCustomMarginT" step="0.5" min="0" max="30" value="${round1(spec.marginTop)}" title="Top Margin mm" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('marginTop', Number(this.value))" class="num" style="padding:5px 4px;font-size:11px;width:50%;" />
               <input type="number" id="bcCustomMarginS" step="0.5" min="0" max="30" value="${round1(spec.marginSide)}" title="Left/Right Margin mm" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('marginSide', Number(this.value))" class="num" style="padding:5px 4px;font-size:11px;width:50%;" />
             </div>
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Bar H (mm)</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Bar H (mm)</label>
             <input type="number" id="bcCustomBarMm" step="0.5" min="4" max="40" value="${round1(spec.barMm)}" oninput="window.BooksBarcode && window.BooksBarcode._setCustomField('barMm', Number(this.value))" class="num" style="padding:5px 6px;font-size:11.5px;" />
           </div>
           <div>
-            <label style="display:block;font-size:10.5px;font-weight:600;color:#475569;margin-bottom:2px;">Layout</label>
+            <label style="display:block;font-size:10.5px;font-weight:600;color:var(--text-secondary);margin-bottom:2px;">Layout</label>
             <select id="bcCustomLayout" onchange="window.BooksBarcode && window.BooksBarcode._setCustomField('layout', this.value)" style="padding:5px 6px;font-size:11.5px;">
               <option value="auto" ${(studioState.preset === "CUSTOM" ? studioState.custom.layout : spec.layout) === "auto" ? "selected" : ""}>Auto Fit</option>
               <option value="micro" ${spec.layout === "micro" ? "selected" : ""}>Micro Tag</option>
@@ -572,13 +572,13 @@
             </select>
           </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px dashed #CBD5E1;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px dashed var(--border-strong);">
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input type="text" id="bcSavePresetName" maxlength="32" placeholder="Name this size (e.g. 45×19mm Tag)" style="padding:4px 8px;font-size:11.5px;width:190px;" />
             <button type="button" id="bcSavePresetBtn" onclick="window.BooksBarcode && window.BooksBarcode._saveCustomPreset()" class="btn btn-xs btn-primary" style="white-space:nowrap;">Save Size Preset</button>
             ${isSaved ? `<button type="button" id="bcDeletePresetBtn" onclick="window.BooksBarcode && window.BooksBarcode._deleteSavedPreset()" class="btn btn-xs" style="color:var(--danger);white-space:nowrap;">Delete Saved</button>` : ""}
           </div>
-          <div id="bcActiveSizeSummary" class="num" style="font-size:10.5px;color:#475569;">${esc(buildActiveSummaryText(spec))}</div>
+          <div id="bcActiveSizeSummary" class="num" style="font-size:10.5px;color:var(--text-secondary);">${esc(buildActiveSummaryText(spec))}</div>
         </div>
       </div>
     `;
@@ -603,40 +603,40 @@
     const totalLabels = studioState.rows.reduce((s, r) => s + Math.max(0, Math.floor(Number(r.copies || 0))), 0);
 
     box.innerHTML = `
-      <div class="no-print" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:9px;padding:12px 14px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;">
-          <div style="min-width:250px;flex:1;">
-            <label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:3px;">Label Sheet / Thermal Roll / Tag Size</label>
+      <div class="barcode-studio-layout" style="padding:14px 16px;">
+        <div class="no-print" style="background:var(--bg-subtle);color:var(--text-primary);border:1px solid var(--border);border-radius:9px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;color:var(--text-secondary);margin-bottom:4px;">Label Sheet / Thermal Roll / Tag Size</label>
             <div style="display:flex;gap:6px;align-items:center;">
-              <select id="bcPresetSelect" onchange="window.BooksBarcode && window.BooksBarcode._setPreset(this.value)" style="padding:6px 8px;font-size:12px;flex:1;min-width:0;">${buildPresetSelectOptionsHtml()}</select>
-              <button type="button" id="bcToggleDimsBtn" onclick="window.BooksBarcode && window.BooksBarcode._toggleDimPanel()" class="btn btn-xs" style="white-space:nowrap;">${studioState.showDimPanel || studioState.preset === "CUSTOM" ? "Hide Size Editor" : "Custom Size (mm/in)"}</button>
+              <select id="bcPresetSelect" onchange="window.BooksBarcode && window.BooksBarcode._setPreset(this.value)" class="select-sm" style="flex:1;min-width:0;">${buildPresetSelectOptionsHtml()}</select>
+              <button type="button" id="bcToggleDimsBtn" onclick="window.BooksBarcode && window.BooksBarcode._toggleDimPanel()" class="btn btn-sm" style="white-space:nowrap;">${studioState.showDimPanel || studioState.preset === "CUSTOM" ? "Hide Size Editor" : "Custom Size"}</button>
             </div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;">
-            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" ${studioState.showCompany ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showCompany', this.checked)" style="width:auto;" /> Shop Name</label>
-            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" ${studioState.showPrice ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showPrice', this.checked)" style="width:auto;" /> MRP Price</label>
-            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" ${studioState.showHsnUnit ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showHsnUnit', this.checked)" style="width:auto;" /> HSN / Unit</label>
-            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" ${studioState.showCutBorder ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showCutBorder', this.checked)" style="width:auto;" /> Cut Guides</label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:12px;color:var(--text-primary);">
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${studioState.showCompany ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showCompany', this.checked)" style="width:auto;" /> Shop Name</label>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${studioState.showPrice ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showPrice', this.checked)" style="width:auto;" /> MRP Price</label>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${studioState.showHsnUnit ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showHsnUnit', this.checked)" style="width:auto;" /> HSN / Unit</label>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${studioState.showCutBorder ? "checked" : ""} onchange="window.BooksBarcode && window.BooksBarcode._setFlag('showCutBorder', this.checked)" style="width:auto;" /> Cut Guides</label>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._fillAllCopies(1)" class="btn btn-xs">1 Each</button>
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._fillAllCopies(12)" class="btn btn-xs">12 Each</button>
             <button type="button" onclick="window.BooksBarcode && window.BooksBarcode._fillStockQty()" class="btn btn-xs">Match Stock Qty</button>
           </div>
+          <div id="bcDimPanelContainer">${renderDimensionControlsHtml(spec)}</div>
+          <details ${studioState.rows.length <= 6 ? "open" : ""} style="background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border);border-radius:7px;padding:8px 10px;">
+            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-primary);">Stock Items &amp; Copies (<span id="bcTotalCountBadge">${totalLabels}</span> labels queued)</summary>
+            <div style="max-height:210px;overflow-y:auto;margin-top:8px;">
+              <table class="data-table" style="font-size:11.5px;">
+                <thead><tr><th>Item</th><th>Barcode / SKU</th><th class="text-right">MRP</th><th class="text-right">Copies</th></tr></thead>
+                <tbody>${itemRows}</tbody>
+              </table>
+            </div>
+          </details>
         </div>
-        <div id="bcDimPanelContainer">${renderDimensionControlsHtml(spec)}</div>
-        <details ${studioState.rows.length <= 6 ? "open" : ""} style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:7px;padding:6px 10px;">
-          <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#0F172A;">Select Stock Items &amp; Label Copies (<span id="bcTotalCountBadge">${totalLabels}</span> labels queued)</summary>
-          <div style="max-height:175px;overflow-y:auto;margin-top:6px;">
-            <table style="width:100%;border-collapse:collapse;font-size:12px;">
-              <thead><tr style="border-bottom:1px solid #CBD5E1;color:#475569;font-size:10.5px;text-transform:uppercase;"><th style="text-align:left;padding:4px 6px;">Item</th><th style="text-align:left;padding:4px 6px;">Barcode / SKU</th><th style="text-align:right;padding:4px 6px;">MRP</th><th style="text-align:right;padding:4px 6px;">Copies</th></tr></thead>
-              <tbody>${itemRows}</tbody>
-            </table>
-          </div>
-        </details>
-      </div>
-      <div id="barcodePreviewSheetWrap" style="background:#FFFFFF;padding:10px;border:1px solid #E2E8F0;border-radius:8px;overflow-x:auto;">
-        ${buildLabelsHtml()}
+        <div id="barcodePreviewSheetWrap">
+          ${buildLabelsHtml()}
+        </div>
       </div>
     `;
   }
@@ -684,6 +684,7 @@
     const dlg = document.getElementById("printSheetDialog");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box) return;
+    dlg.classList.add("studio-dialog");
     ensurePrintStyleLifecycle(dlg, box);
     document.getElementById("printToggleThermal58Btn")?.classList.add("hidden");
     document.getElementById("printToggleThermalBtn")?.classList.add("hidden");

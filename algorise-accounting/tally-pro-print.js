@@ -48,8 +48,9 @@
     const hdr = document.getElementById("printDialogHeading");
     const box = document.getElementById("printSheetContent");
     if (!dlg || !box) return;
+    dlg.classList.remove("studio-dialog");
     if (hdr) hdr.textContent = heading;
-    box.innerHTML = `<div class="a4-sheet" style="font-family:Inter,system-ui,sans-serif;color:#0f172a;padding:18px 22px;">${bodyHtml}</div>`;
+    box.innerHTML = `<div class="a4-sheet tabular-nums" style="font-family:Inter,system-ui,sans-serif;background:#FFFFFF;color:#0F172A;padding:18px 22px;">${bodyHtml}</div>`;
     if (!dlg.open) dlg.showModal();
   }
 

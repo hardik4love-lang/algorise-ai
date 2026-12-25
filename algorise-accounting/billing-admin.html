@@ -6,21 +6,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Founder Billing &amp; License Activation Desk | Algorise BooksOS</title>
   <meta name="theme-color" content="#0F172A" />
-  <link rel="icon" type="image/jpeg" href="/assets/logo.jpg" />
-  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261204" />
+  <link rel="icon" type="image/png" href="/assets/booksos-icon-192.png" />
+  <link rel="icon" href="/assets/booksos.ico" sizes="any" />
+  <link rel="stylesheet" href="/algorise-accounting/booksos.css?v=20261225" />
 </head>
 <body class="theme-light">
 
   <header class="app-header" style="position:sticky;top:0;z-index:20;">
     <div class="header-left">
-      <a href="algorise-accounting/index.html" style="font-weight:700;font-size:15px;color:var(--text-primary);text-decoration:none;">
-        Algorise <span style="color:var(--brand);font-weight:500;">Billing Admin</span>
+      <a href="/algorise-accounting/index.html" style="font-weight:700;font-size:15px;color:var(--text-primary);text-decoration:none;display:inline-flex;align-items:center;gap:8px;">
+        <img src="/assets/booksos-icon-64.png" alt="" width="22" height="22" style="border-radius:5px;" />
+        <span>Algorise <span style="color:var(--brand);font-weight:500;">Billing Admin</span></span>
       </a>
       <span class="badge badge-success">Founder License Desk</span>
     </div>
     <div class="header-actions">
-      <a href="algorise-accounting/index.html" class="btn btn-sm">BooksOS App</a>
-      <a href="algorise-accounting/ca-console.html" class="btn btn-sm">CA Super-Console</a>
+      <a href="/algorise-accounting/index.html" class="btn btn-sm">BooksOS App</a>
+      <a href="/algorise-accounting/ca-console.html" class="btn btn-sm">CA Super-Console</a>
     </div>
   </header>
 
@@ -29,13 +31,15 @@
       <form onsubmit="loadBillingOrders(event)" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
         <label style="font-weight:700;font-size:12px;">Admin Access Key:</label>
         <input type="password" id="adminSecretInput" required placeholder="Enter ADMIN_SECRET (X-Admin-Key)" class="num" style="flex:1;min-width:200px;" />
-        <select id="statusFilterSelect" onchange="loadBillingOrders()" style="width:230px;">
+        <select id="statusFilterSelect" onchange="loadBillingOrders()" class="select-sm" style="flex:0 1 230px;min-width:160px;">
           <option value="">All Orders</option>
           <option value="UTR_SUBMITTED" selected>UTR Submitted (Pending Activation)</option>
           <option value="AWAITING_PAYMENT">Awaiting Payment</option>
           <option value="ACTIVATED">Activated</option>
         </select>
         <button type="submit" class="btn btn-primary">Load Orders</button>
+        <input type="search" id="adminSearchInput" oninput="filterBillingOrders()" class="input-sm" placeholder="Filter Business, Order, GSTIN, UTR..." style="flex:0 1 220px;min-width:160px;" />
+        <button type="button" onclick="clearAdminSession()" class="btn btn-sm btn-ghost">Clear Key</button>
       </form>
       <div id="adminBanner" class="hidden notice" style="margin-top:12px;"></div>
     </div>
@@ -73,7 +77,7 @@
     </div>
   </main>
 
-  <script src="/config.js"></script>
-  <script src="/algorise-accounting/billing-admin.js?v=20261204"></script>
+  <script defer src="/config.js"></script>
+  <script defer src="/algorise-accounting/billing-admin.js?v=20261225"></script>
 </body>
 </html>

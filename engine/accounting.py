@@ -363,6 +363,12 @@ def reconcile_gstr2b(
     missing_in_books: List[Dict[str, Any]] = []
     missing_in_2b: List[Dict[str, Any]] = []
 
+    portal_by_norm: Dict[str, List[int]] = {}
+    for idx, p in enumerate(portal_2b_entries):
+        p_norm = _normalize_invoice_no(str(p.get("invoice_no") or "").strip())
+        if p_norm:
+            portal_by_norm.setdefault(p_norm, []).append(idx)
+
     used_portal_idx: set[int] = set()
 
     for b in books_purchases:
@@ -377,7 +383,9 @@ def reconcile_gstr2b(
         best_mode: Optional[str] = None
         best_diff = Decimal("999999999.00")
 
-        for idx, p in enumerate(portal_2b_entries):
+        cand_indices = portal_by_norm.get(b_norm, []) if b_norm else range(len(portal_2b_entries))
+        for idx in cand_indices:
+            p = portal_2b_entries[idx]
             if idx in used_portal_idx:
                 continue
             p_gstin = str(p.get("supplier_gstin") or "").upper().strip()
@@ -724,18 +732,21 @@ class AccountingStore:
             db_path = base / "books_os.db"
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._has_controls_table = False
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=15.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA cache_size = -32000;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
         return conn
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS companies (
@@ -883,7 +894,16 @@ class AccountingStore:
                 CREATE INDEX IF NOT EXISTS idx_vouchers_comp_date ON vouchers(company_id, voucher_date);
                 CREATE INDEX IF NOT EXISTS idx_entries_comp_led ON voucher_entries(company_id, ledger_name);
                 CREATE INDEX IF NOT EXISTS idx_audit_comp ON audit_blocks(company_id, block_index);
+                CREATE INDEX IF NOT EXISTS idx_audit_comp_entity ON audit_blocks(company_id, entity_id, block_index DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_comp_action ON audit_blocks(company_id, action, block_index DESC);
                 CREATE INDEX IF NOT EXISTS idx_einvoices_comp ON einvoices(company_id, doc_date);
+                CREATE INDEX IF NOT EXISTS idx_einvoices_comp_vch ON einvoices(company_id, voucher_id, doc_no);
+                CREATE INDEX IF NOT EXISTS idx_entries_voucher_id ON voucher_entries(voucher_id);
+                CREATE INDEX IF NOT EXISTS idx_entries_comp_bill ON voucher_entries(company_id, bill_ref);
+                CREATE INDEX IF NOT EXISTS idx_vouchers_comp_status_dt ON vouchers(company_id, status, is_pdc, voucher_date);
+                CREATE INDEX IF NOT EXISTS idx_vouchers_comp_type ON vouchers(company_id, voucher_type, status);
+                CREATE INDEX IF NOT EXISTS idx_vouchers_comp_no ON vouchers(company_id, voucher_no);
+                CREATE INDEX IF NOT EXISTS idx_bridge_runs_comp ON bridge_sync_runs(company_id, id DESC);
                 CREATE INDEX IF NOT EXISTS idx_ca_links ON ca_client_links(ca_id, company_id);
                 """
             )
@@ -913,8 +933,10 @@ class AccountingStore:
         return row is not None
 
     def _assert_period_unlocked(self, conn: sqlite3.Connection, company_id: str, voucher_date_iso: str) -> None:
-        if not self._table_exists(conn, "books_tally_company_controls"):
-            return
+        if not self._has_controls_table:
+            if not self._table_exists(conn, "books_tally_company_controls"):
+                return
+            self._has_controls_table = True
         row = conn.execute(
             "SELECT books_locked_before FROM books_tally_company_controls WHERE company_id = ?",
             (company_id,),
@@ -1223,15 +1245,26 @@ class AccountingStore:
                 q += " AND status = 'POSTED'"
             q += " ORDER BY voucher_date DESC, created_at DESC"
             v_rows = conn.execute(q, (company_id,)).fetchall()
+            if not v_rows:
+                return []
+            e_q = """
+                SELECT ve.voucher_id, ve.ledger_name, ve.dr_cr, ve.amount, ve.bill_ref, ve.bill_type
+                FROM voucher_entries ve
+                JOIN vouchers v ON v.voucher_id = ve.voucher_id
+                WHERE ve.company_id = ?
+            """
+            if not include_cancelled:
+                e_q += " AND v.status = 'POSTED'"
+            entries_by_vid: Dict[str, List[Dict[str, Any]]] = {}
+            for er in conn.execute(e_q, (company_id,)).fetchall():
+                d_e = dict(er)
+                vid = d_e.pop("voucher_id")
+                entries_by_vid.setdefault(vid, []).append(d_e)
             out = []
             for v in v_rows:
                 item = dict(v)
                 item["is_pdc"] = bool(item["is_pdc"])
-                e_rows = conn.execute(
-                    "SELECT ledger_name, dr_cr, amount, bill_ref, bill_type FROM voucher_entries WHERE voucher_id = ?",
-                    (item["voucher_id"],),
-                ).fetchall()
-                item["entries"] = [dict(e) for e in e_rows]
+                item["entries"] = entries_by_vid.get(item["voucher_id"], [])
                 out.append(item)
             return out
 

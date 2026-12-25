@@ -139,6 +139,9 @@ PLAN_CATALOG: Dict[str, Dict[str, Any]] = {
 
 def ensure_commercial_schema(store: AccountingStore) -> None:
     """Create multi-tenant SaaS auth, billing, inventory & invoice tables idempotently."""
+    db_key = str(store.db_path)
+    if getattr(store, "_comm_schema_ready_path", None) == db_key:
+        return
     with store._connect() as conn:
         conn.executescript(
             """
@@ -225,8 +228,12 @@ def ensure_commercial_schema(store: AccountingStore) -> None:
 
             CREATE INDEX IF NOT EXISTS idx_books_email ON books_accounts(email);
             CREATE INDEX IF NOT EXISTS idx_orders_status ON books_orders(status, created_at);
+            CREATE INDEX IF NOT EXISTS idx_orders_comp_dt ON books_orders(company_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_orders_utr ON books_orders(utr_reference);
             CREATE INDEX IF NOT EXISTS idx_stock_mov_comp ON stock_movements(company_id, item_name);
+            CREATE INDEX IF NOT EXISTS idx_stock_mov_vch ON stock_movements(voucher_id);
             CREATE INDEX IF NOT EXISTS idx_inv_items_vch ON invoice_items(voucher_id);
+            CREATE INDEX IF NOT EXISTS idx_inv_items_comp ON invoice_items(company_id);
             """
         )
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(stock_items)").fetchall()}
@@ -236,9 +243,11 @@ def ensure_commercial_schema(store: AccountingStore) -> None:
             conn.execute("ALTER TABLE stock_items ADD COLUMN purchase_rate TEXT DEFAULT '0.00'")
         if "barcode" not in cols:
             conn.execute("ALTER TABLE stock_items ADD COLUMN barcode TEXT DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_stock_items_barcode ON stock_items(company_id, LOWER(barcode))")
         inv_cols = {row["name"] for row in conn.execute("PRAGMA table_info(invoice_items)").fetchall()}
         if "discount_pct" not in inv_cols:
             conn.execute("ALTER TABLE invoice_items ADD COLUMN discount_pct TEXT DEFAULT '0.00'")
+    store._comm_schema_ready_path = db_key
 
 
 def _hash_pin(pin: str) -> str:
@@ -1006,16 +1015,22 @@ def get_printable_invoice_payload(store: AccountingStore, company_id: str, vouch
             (company_id, voucher_id, vch["voucher_no"]),
         ).fetchone()
 
-        # Identify party ledger
+        # Identify party ledger (single batch query instead of N per-entry lookups)
         party_name = entries[0]["ledger_name"] if entries else "Customer"
         party_gstin = vch["party_gstin"] or ""
         party_phone = ""
         party_bill_amount = ZERO
+        led_names = sorted({e["ledger_name"] for e in entries if e["ledger_name"]})
+        led_lookup: Dict[str, Any] = {}
+        if led_names:
+            ph = ",".join("?" for _ in led_names)
+            for lr in conn.execute(
+                f"SELECT name, parent_group, gstin, phone FROM ledgers WHERE company_id = ? AND name IN ({ph})",
+                [company_id, *led_names],
+            ).fetchall():
+                led_lookup[lr["name"]] = lr
         for e in entries:
-            led = conn.execute(
-                "SELECT name, parent_group, gstin, phone FROM ledgers WHERE company_id = ? AND name = ?",
-                (company_id, e["ledger_name"]),
-            ).fetchone()
+            led = led_lookup.get(e["ledger_name"])
             if led and led["parent_group"] in {"Sundry Debtors", "Sundry Creditors"}:
                 party_name = led["name"]
                 party_gstin = party_gstin or led["gstin"]
@@ -1230,15 +1245,20 @@ def get_company_bootstrap(store: AccountingStore, company_id: str) -> Dict[str, 
         "invoice_prefix": "INV/26-27/",
         "bank_details": {},
     }
+    summary = store.get_financial_summary(company_id)
+    vouchers = store.get_vouchers(company_id)
+    stock_items = list_stock_items_live(store, company_id)
+    einvoices = list_einvoices(store, company_id)
+    ledgers = store.get_ledgers(company_id)
     return {
         "company": comp,
         "license": license_info,
         "plans": PLAN_CATALOG,
-        "ledgers": store.get_ledgers(company_id),
-        "stock_items": list_stock_items_live(store, company_id),
-        "vouchers": store.get_vouchers(company_id),
-        "einvoices": list_einvoices(store, company_id),
-        "summary": store.get_financial_summary(company_id),
+        "ledgers": ledgers,
+        "stock_items": stock_items,
+        "vouchers": vouchers,
+        "einvoices": einvoices,
+        "summary": summary,
     }
 
 
