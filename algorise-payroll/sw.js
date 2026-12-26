@@ -1,5 +1,5 @@
 // Network-first HTML + Cache-first versioned static assets for Algorise PeopleOS PWA
-const CACHE_NAME = 'peopleos-portal-v2026122501';
+const CACHE_NAME = 'peopleos-portal-v2026122601';
 const PRECACHE = [
   'login.html',
   'mobile.html',

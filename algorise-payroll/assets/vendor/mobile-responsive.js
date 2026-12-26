@@ -76,7 +76,8 @@
       allowed: [
         'attendance.html', 'attendance-logs.html', 'attendance-report.html', 'monthly-report.html',
         'qr.html', 'nfc.html', 'location-logs.html', 'daily-credit.html', 'office-times.html',
-        'face-kiosk.html', 'supervisor.html', 'mobile.html'
+        'face-kiosk.html', 'supervisor.html', 'mobile.html',
+        'departments.html', 'machines.html', 'posts.html'
       ]
     },
     employee: {
@@ -267,11 +268,20 @@
             if (sub) {
               sub.classList.add('show');
               const subUl = sub.querySelector('ul.sub-menu');
-              if (subUl && !subUl.querySelector('a[href="supervisor.html"]')) {
-                const sLi = document.createElement('li');
-                sLi.className = 'nav-item';
-                sLi.innerHTML = `<a href="supervisor.html" data-href="supervisor.html" class="nav-link">Supervisor Photo &amp; ID Onboard</a>`;
-                subUl.appendChild(sLi);
+              if (subUl) {
+                [
+                  ['supervisor.html', 'Supervisor Photo & ID Onboard'],
+                  ['departments.html', 'Departments (Add / Edit / Del)'],
+                  ['machines.html', 'Machines (Add / Edit / Del)'],
+                  ['posts.html', 'Designations (Add / Edit / Del)']
+                ].forEach(([href, lbl]) => {
+                  if (!subUl.querySelector(`a[href="${href}"]`)) {
+                    const sLi = document.createElement('li');
+                    sLi.className = 'nav-item';
+                    sLi.innerHTML = `<a href="${href}" data-href="${href}" class="nav-link">${esc(lbl)}</a>`;
+                    subUl.appendChild(sLi);
+                  }
+                });
               }
             }
             const tog = item.querySelector('a[href="#attendance_section"]');

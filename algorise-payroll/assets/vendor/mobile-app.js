@@ -118,7 +118,7 @@
   }
 
   function allowedTabsForRole(roleKey) {
-    if (roleKey === 'supervisor') return ['punch', 'punches', 'onboard', 'camera'];
+    if (roleKey === 'supervisor') return ['punch', 'punches', 'onboard', 'masters', 'camera'];
     if (roleKey === 'incharge') return ['punch', 'punches', 'onboard', 'camera', 'masters', 'stock'];
     if (roleKey === 'canteen') return ['punches'];
     if (roleKey === 'employee') return ['punches', 'camera'];
@@ -729,13 +729,19 @@
     const payList = (typeof AlgorisePayroll !== 'undefined' && AlgorisePayroll.getRecords) ? AlgorisePayroll.getRecords() : [];
     const paySum = (typeof AlgorisePayroll !== 'undefined' && AlgorisePayroll.getSummary) ? AlgorisePayroll.getSummary() : { net: 0 };
 
-    const masterKinds = [
+    const allMasterKinds = [
       { key: 'company', label: 'Company', e1Label: 'Owner / Head', e1Key: 'owner', e2Label: 'Phone', e2Key: 'phone', e3Label: 'Email', e3Key: 'email' },
       { key: 'branch', label: 'Branch', e1Label: 'Company', e1Key: 'company', e2Label: 'Location / Address', e2Key: 'location', e3Label: 'Phone', e3Key: 'phone' },
       { key: 'department', label: 'Dept', e1Label: 'Branch', e1Key: 'branch', e2Label: 'Department Head', e2Key: 'head' },
       { key: 'machine', label: 'Machine', e1Label: 'Work Type', e1Key: 'workType', e2Label: 'Department', e2Key: 'dept', e3Label: 'Rate / Day (INR)', e3Key: 'ratePerDay' },
       { key: 'designation', label: 'Desig', e1Label: 'Department Scope', e1Key: 'dept' }
     ];
+    const masterKinds = roleKey === 'supervisor'
+      ? allMasterKinds.filter(k => k.key === 'department' || k.key === 'machine' || k.key === 'designation')
+      : allMasterKinds;
+    if (!masterKinds.some(k => k.key === state.masterKind)) {
+      state.masterKind = masterKinds[0].key;
+    }
     const activeMasterSpec = masterKinds.find(k => k.key === state.masterKind) || masterKinds[0];
     const masterItems = (AlgoriseAttendance.getMasterList && AlgoriseAttendance.getMasterList(activeMasterSpec.key)) || [];
     const editingMaster = state.editingMasterId ? masterItems.find(x => x.id === state.editingMasterId) : null;
@@ -866,6 +872,14 @@
                   </div>
                 </div>
 
+                <div class="flex items-center justify-between gap-1.5 pt-0.5 text-[11px]">
+                  <span class="font-bold text-slate-500">Add/Edit/Del:</span>
+                  <div class="flex gap-1.5">
+                    <button type="button" onclick="AlgoriseMobileApp.openMasterTab('department')" class="px-2 py-1 rounded-lg bg-slate-100 text-teal-800 border border-slate-200 font-bold">+ Dept</button>
+                    <button type="button" onclick="AlgoriseMobileApp.openMasterTab('machine')" class="px-2 py-1 rounded-lg bg-slate-100 text-teal-800 border border-slate-200 font-bold">+ Machine</button>
+                    <button type="button" onclick="AlgoriseMobileApp.openMasterTab('designation')" class="px-2 py-1 rounded-lg bg-slate-100 text-teal-800 border border-slate-200 font-bold">+ Desig</button>
+                  </div>
+                </div>
                 <button type="submit" class="w-full min-h-[48px] py-3 ${state.editingPunchId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'} text-white rounded-xl text-sm font-extrabold shadow">
                   ${state.editingPunchId ? 'Update Punch Record' : 'Submit Manual Punch'}
                 </button>
@@ -987,7 +1001,7 @@
                 <span class="font-black text-slate-900 uppercase">Masters Setup (Auto-Sync)</span>
                 <span class="text-[11px] font-bold text-teal-700">${masterItems.length} ${esc(activeMasterSpec.label)}</span>
               </div>
-              <div class="grid grid-cols-5 gap-1">
+              <div class="grid ${masterKinds.length === 3 ? 'grid-cols-3' : 'grid-cols-5'} gap-1">
                 ${masterKinds.map(k => `
                   <button type="button" onclick="AlgoriseMobileApp.setMasterKind('${k.key}')" class="min-h-[40px] py-1.5 px-1 rounded-lg text-[11px] font-extrabold border ${state.masterKind === k.key ? 'bg-teal-700 text-white border-teal-700' : 'bg-slate-50 text-slate-700 border-slate-200'}">${k.label}</button>
                 `).join('')}
@@ -1379,6 +1393,7 @@
 
   window.AlgoriseMobileApp = {
     switchTab: t => { state.activeTab = t; state.editingMasterId = null; renderAppView(); },
+    openMasterTab: k => { state.masterKind = k || 'department'; state.editingMasterId = null; state.activeTab = 'masters'; renderAppView(); },
     setListDate: d => { state.listDate = d; renderAppView(); },
     setMasterKind: k => { state.masterKind = k; state.editingMasterId = null; renderAppView(); },
     editMaster: (k, id) => { state.masterKind = k; state.editingMasterId = id; renderAppView(); },

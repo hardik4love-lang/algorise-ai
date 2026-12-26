@@ -493,6 +493,183 @@ const AlgorisePages = (function() {
     return `<div style="width:${px}px;height:${px}px;min-width:${px}px;border-radius:10px;background:#e2e8f0;border:1px solid #cbd5e1;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;" title="${emp && emp.photoDataUrl ? 'Employee Photo' : 'No Photo Uploaded Yet'}">${inner}</div>`;
   }
 
+  function openQuickMasterModal(initialKind) {
+    if (typeof document === 'undefined' || !window.AlgoriseAttendance) return;
+    let kind = initialKind || 'department';
+    let editId = '';
+    const KINDS = [
+      { key: 'department', label: 'Departments', singular: 'Department' },
+      { key: 'machine', label: 'Machines & Clerical', singular: 'Machine / Work' },
+      { key: 'designation', label: 'Designations / Posts', singular: 'Designation' }
+    ];
+    let modal = document.getElementById('algQuickMasterModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.className = 'modal fade';
+      modal.id = 'algQuickMasterModal';
+      modal.tabIndex = -1;
+      modal.style.zIndex = '1075';
+      modal.innerHTML = '<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content" id="algQuickMasterContent"></div></div>';
+      document.body.appendChild(modal);
+    }
+
+    function refreshAllOpenSelects() {
+      const workOpts = AlgoriseAttendance.getWorkOptions ? AlgoriseAttendance.getWorkOptions() : { machines: [], clerical: [], designations: [], departments: [] };
+      const depts = workOpts.departments || [];
+      ['attManDeptSel', 'inlineManDeptSel', 'manDeptSel', 'supManDeptSel', 'attDeptSel', 'supDept', 'ecDept', 'aoDept'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const cur = el.value;
+        const hasAll = id === 'attDeptSel';
+        el.innerHTML = (hasAll ? '<option value="ALL">All Departments</option>' : '') + depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+        if ([...el.options].some(o => o.value === cur)) el.value = cur;
+      });
+      ['attManDesigSel', 'inlineManDesigSel', 'manDesigSel', 'supManDesigSel', 'supDesig', 'ecDesig', 'aoDesig'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const cur = el.value;
+        el.innerHTML = designationOptionsHtml(cur);
+      });
+      ['attManWorkItemSel', 'inlineManWorkItem', 'manWorkItemSel', 'supManMachSel', 'attAddWorkItem'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const cur = el.value;
+        el.innerHTML = workSelectOptionsHtml(cur);
+      });
+    }
+
+    function renderQuick() {
+      const spec = KINDS.find(k => k.key === kind) || KINDS[0];
+      const items = AlgoriseAttendance.getMasterList(spec.key);
+      const depts = AlgoriseAttendance.getDepartments ? AlgoriseAttendance.getDepartments().map(d => d.name) : [];
+      const editingItem = editId ? items.find(x => x.id === editId) : null;
+      const box = modal.querySelector('#algQuickMasterContent');
+      if (!box) return;
+      box.innerHTML = `
+        <div class="modal-header py-2.5 bg-light">
+          <div>
+            <h5 class="modal-title fw-bold mb-0">Manage Departments, Machines &amp; Designations</h5>
+            <div class="text-muted" style="font-size:11px;">Add, Edit, or Delete &bull; Updates Attendance Dropdowns &amp; Auto-Syncs Across All Devices</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('algQuickMasterModal')"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            ${KINDS.map(k => `
+              <button type="button" class="btn btn-sm ${k.key === spec.key ? 'btn-primary fw-bold' : 'btn-outline-secondary'} qm-tab-btn" data-qm-kind="${k.key}">
+                ${esc(k.label)} (${AlgoriseAttendance.getMasterList(k.key).length})
+              </button>
+            `).join('')}
+          </div>
+          <div class="p-3 rounded border ${editingItem ? 'border-warning bg-warning bg-opacity-10' : 'bg-light'} mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <strong class="small">${editingItem ? `Edit ${esc(spec.singular)}: ${esc(editingItem.name)}` : `+ Add New ${esc(spec.singular)}`}</strong>
+              ${editingItem ? '<button type="button" id="qmCancelEdit" class="btn btn-xs btn-link text-secondary p-0">Cancel Edit</button>' : ''}
+            </div>
+            <div class="row g-2 align-items-end">
+              <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">${esc(spec.singular)} Name *</label>
+                <input id="qmNameIn" class="form-control form-control-sm" value="${esc((editingItem && editingItem.name) || '')}" placeholder="Enter ${esc(spec.singular.toLowerCase())} name">
+              </div>
+              ${spec.key === 'machine' ? `
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold mb-1">Work Type</label>
+                  <select id="qmWtIn" class="form-select form-select-sm">
+                    <option value="Machine" ${editingItem && editingItem.workType === 'Clerical Work' ? '' : 'selected'}>Machine</option>
+                    <option value="Clerical Work" ${editingItem && editingItem.workType === 'Clerical Work' ? 'selected' : ''}>Clerical Work</option>
+                  </select>
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small fw-semibold mb-1">Department</label>
+                  <select id="qmDeptIn" class="form-select form-select-sm">${depts.map(d => `<option value="${esc(d)}" ${editingItem && editingItem.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+                </div>
+              ` : spec.key === 'department' ? `
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold mb-1">Department Head (Optional)</label>
+                  <input id="qmExtraIn" class="form-control form-control-sm" value="${esc((editingItem && editingItem.head) || '')}" placeholder="Head / Supervisor name">
+                </div>
+              ` : `
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold mb-1">Department Scope</label>
+                  <input id="qmExtraIn" class="form-control form-control-sm" value="${esc((editingItem && editingItem.dept) || 'ALL')}" placeholder="ALL or Department">
+                </div>
+              `}
+              <div class="col-md-2">
+                <button type="button" id="qmSaveBtn" class="btn btn-sm ${editingItem ? 'btn-warning' : 'btn-primary'} fw-bold w-100">${editingItem ? 'Update' : 'Add'}</button>
+              </div>
+            </div>
+          </div>
+          <div class="table-responsive" style="max-height:300px;overflow:auto;">
+            <table class="table table-sm table-hover align-middle mb-0" style="font-size:12.5px;">
+              <thead class="table-light">
+                <tr><th>Name</th><th>Details</th><th>Status</th><th class="text-end">Action</th></tr>
+              </thead>
+              <tbody>
+                ${items.map(item => `
+                  <tr data-qm-id="${esc(item.id)}">
+                    <td class="fw-bold">${esc(item.name)}</td>
+                    <td class="text-muted small">${esc(item.workType || item.head || item.dept || '-')}</td>
+                    <td><span class="badge ${item.status === 'Inactive' ? 'bg-secondary' : 'bg-success'}">${esc(item.status || 'Active')}</span></td>
+                    <td class="text-end text-nowrap">
+                      <button type="button" class="btn btn-xs btn-outline-primary qm-edit-btn me-1">Edit</button>
+                      <button type="button" class="btn btn-xs btn-outline-danger qm-del-btn">Delete</button>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4" class="text-center text-muted py-3">No items yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer py-2 justify-content-between">
+          <a href="${spec.key === 'department' ? 'departments.html' : spec.key === 'machine' ? 'machines.html' : 'posts.html'}" class="btn btn-sm btn-outline-secondary">Open Full ${esc(spec.label)} Page &rarr;</a>
+          <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal" onclick="AlgorisePages.closeModal('algQuickMasterModal')">Done</button>
+        </div>`;
+
+      box.querySelectorAll('.qm-tab-btn').forEach(b => {
+        b.onclick = () => { kind = b.dataset.qmKind; editId = ''; renderQuick(); };
+      });
+      const cancelEditBtn = box.querySelector('#qmCancelEdit');
+      if (cancelEditBtn) cancelEditBtn.onclick = () => { editId = ''; renderQuick(); };
+      box.querySelectorAll('.qm-edit-btn').forEach(b => {
+        b.onclick = () => { editId = b.closest('tr').dataset.qmId; renderQuick(); };
+      });
+      box.querySelectorAll('.qm-del-btn').forEach(b => {
+        b.onclick = () => {
+          const id = b.closest('tr').dataset.qmId;
+          const it = items.find(x => x.id === id);
+          if (!confirm(`Delete "${it ? it.name : id}"?`)) return;
+          AlgoriseAttendance.deleteMasterItem(spec.key, id);
+          if (editId === id) editId = '';
+          toast(`Deleted "${it ? it.name : id}"`, 'info');
+          refreshAllOpenSelects();
+          renderQuick();
+        };
+      });
+      box.querySelector('#qmSaveBtn').onclick = () => {
+        const nameVal = (box.querySelector('#qmNameIn').value || '').trim();
+        const payload = { id: editId || undefined, name: nameVal, status: 'Active' };
+        if (spec.key === 'machine') {
+          payload.workType = box.querySelector('#qmWtIn').value || 'Machine';
+          payload.dept = box.querySelector('#qmDeptIn').value || 'FOLDING';
+        } else if (spec.key === 'department') {
+          payload.head = (box.querySelector('#qmExtraIn').value || '').trim() || 'Section Incharge';
+          payload.branch = 'JMFU2 (Tantithaiya)';
+        } else {
+          payload.dept = (box.querySelector('#qmExtraIn').value || '').trim() || 'ALL';
+        }
+        const res = AlgoriseAttendance.upsertMasterItem(spec.key, payload);
+        if (res && res.error) { toast(res.message, 'danger'); return; }
+        editId = '';
+        toast(`Saved ${res.name} (synced)!`, 'success');
+        refreshAllOpenSelects();
+        renderQuick();
+      };
+    }
+
+    renderQuick();
+    openModal('algQuickMasterModal');
+  }
+
   function breadcrumbHtml(title) {
     const isSup = isSupervisorSession();
     return `<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -500,8 +677,12 @@ const AlgorisePages = (function() {
         <h4 class="fw-bold mb-0">${esc(title)}</h4>
         <div class="text-muted small">Process House HRMS &bull; Unit JMFU2 (17-33-37, Tantithaiya, Surat)</div>
       </div>
-      <div class="d-flex flex-wrap gap-2">
+      <div class="d-flex flex-wrap gap-1 align-items-center">
         <a href="attendance.html" class="btn btn-sm btn-outline-primary">Daily Muster</a>
+        <a href="departments.html" class="btn btn-sm btn-outline-secondary">Departments</a>
+        <a href="machines.html" class="btn btn-sm btn-outline-secondary">Machines</a>
+        <a href="posts.html" class="btn btn-sm btn-outline-secondary">Designations</a>
+        <button type="button" class="btn btn-sm btn-outline-dark fw-semibold" data-open-quick-master="department">+ Dept / Machine / Desig</button>
         ${isSup
           ? '<a href="supervisor.html" class="btn btn-sm btn-outline-success">Supervisor Phone Onboard</a>'
           : '<a href="payroll.html" class="btn btn-sm btn-outline-success">Payroll Console</a>'}
@@ -863,20 +1044,29 @@ const AlgorisePages = (function() {
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-4">
-                  <label class="form-label small fw-semibold">Department (Changeable)</label>
+                  <div class="d-flex justify-content-between align-items-center">
+                    <label class="form-label small fw-semibold mb-1">Department (Changeable)</label>
+                    <button type="button" class="btn btn-xs btn-link p-0 mb-1 fw-semibold" data-open-quick-master="department" style="font-size:11px;">+ Add/Edit</button>
+                  </div>
                   <select id="attManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                 </div>
                 <div class="col-md-4">
-                  <div class="d-flex justify-content-between align-items-center">
+                  <div class="d-flex justify-content-between align-items-center gap-1">
                     <label class="form-label small fw-semibold mb-1">Machine / Clerical Work</label>
-                    <label class="small text-muted mb-1" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="attManAllMachinesChk" class="form-check-input me-1">All</label>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <button type="button" class="btn btn-xs btn-link p-0 fw-semibold" data-open-quick-master="machine" style="font-size:11px;">+ Add/Edit</button>
+                      <label class="small text-muted mb-0" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="attManAllMachinesChk" class="form-check-input me-1">All</label>
+                    </div>
                   </div>
                   <select id="attManWorkItemSel" class="form-select form-select-sm">
                     ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                   </select>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label small fw-semibold">Designation (Changeable)</label>
+                  <div class="d-flex justify-content-between align-items-center">
+                    <label class="form-label small fw-semibold mb-1">Designation (Changeable)</label>
+                    <button type="button" class="btn btn-xs btn-link p-0 mb-1 fw-semibold" data-open-quick-master="designation" style="font-size:11px;">+ Add/Edit</button>
+                  </div>
                   <select id="attManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
                 </div>
               </div>
@@ -1259,20 +1449,29 @@ const AlgorisePages = (function() {
                     <select id="inlineManShift" class="form-select form-select-sm">${shiftOptionsHtml('Day Shift A (General Production)', false)}</select>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">Department</label>
+                    <div class="d-flex justify-content-between align-items-center">
+                      <label class="form-label small fw-semibold mb-1">Department</label>
+                      <button type="button" class="btn btn-xs btn-link p-0 mb-1 fw-semibold" data-open-quick-master="department" style="font-size:11px;">+ Edit</button>
+                    </div>
                     <select id="inlineManDeptSel" class="form-select form-select-sm">${deptOptionsHtml(false)}</select>
                   </div>
                   <div class="col-md-4">
-                    <div class="d-flex justify-content-between align-items-center">
+                    <div class="d-flex justify-content-between align-items-center gap-1">
                       <label class="form-label small fw-semibold mb-1">Machine Name / Clerical</label>
-                      <label class="small text-muted mb-1" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="inlineManAllMachinesChk" class="form-check-input me-1">All</label>
+                      <div class="d-flex align-items-center gap-2 mb-1">
+                        <button type="button" class="btn btn-xs btn-link p-0 fw-semibold" data-open-quick-master="machine" style="font-size:11px;">+ Edit</button>
+                        <label class="small text-muted mb-0" style="font-size:11px;cursor:pointer;"><input type="checkbox" id="inlineManAllMachinesChk" class="form-check-input me-1">All</label>
+                      </div>
                     </div>
                     <select id="inlineManWorkItem" class="form-select form-select-sm">
                       ${workOpts.machines.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">Designation / Post</label>
+                    <div class="d-flex justify-content-between align-items-center">
+                      <label class="form-label small fw-semibold mb-1">Designation / Post</label>
+                      <button type="button" class="btn btn-xs btn-link p-0 mb-1 fw-semibold" data-open-quick-master="designation" style="font-size:11px;">+ Edit</button>
+                    </div>
                     <select id="inlineManDesigSel" class="form-select form-select-sm">${designationOptionsHtml('Machine Operator')}</select>
                   </div>
                   <div class="col-md-4">
@@ -4250,15 +4449,19 @@ const AlgorisePages = (function() {
   }
 
   function mountMastersManagerPage(root, initialTab) {
-    let activeTab = initialTab || 'company';
-    let searchQ = '';
-    const MASTER_TABS = [
+    const isSup = isSupervisorSession();
+    const ALL_MASTER_TABS = [
       { key: 'company', label: 'Companies', singular: 'Company', extra1Label: 'Owner / Head', extra1Key: 'owner', extra2Label: 'Phone', extra2Key: 'phone', extra3Label: 'Email', extra3Key: 'email' },
       { key: 'branch', label: 'Branches / Units', singular: 'Branch', extra1Label: 'Company', extra1Key: 'company', extra2Label: 'Location / Address', extra2Key: 'location', extra3Label: 'Phone', extra3Key: 'phone' },
       { key: 'department', label: 'Departments', singular: 'Department', extra1Label: 'Branch', extra1Key: 'branch', extra2Label: 'Department Head', extra2Key: 'head' },
       { key: 'machine', label: 'Machines & Clerical', singular: 'Machine / Work', extra1Label: 'Work Type', extra1Key: 'workType', extra2Label: 'Department', extra2Key: 'dept', extra3Label: 'Rate / Day (INR)', extra3Key: 'ratePerDay' },
       { key: 'designation', label: 'Designations / Posts', singular: 'Designation', extra1Label: 'Department Scope', extra1Key: 'dept' }
     ];
+    const MASTER_TABS = isSup
+      ? ALL_MASTER_TABS.filter(t => t.key === 'department' || t.key === 'machine' || t.key === 'designation')
+      : ALL_MASTER_TABS;
+    let activeTab = MASTER_TABS.some(t => t.key === initialTab) ? initialTab : MASTER_TABS[0].key;
+    let searchQ = '';
 
     function masterRowsHtml(filtered, spec) {
       return filtered.map(item => `
@@ -4555,6 +4758,13 @@ const AlgorisePages = (function() {
   }
 
   if (typeof document !== 'undefined') {
+    document.addEventListener('click', e => {
+      const qmBtn = e.target && e.target.closest ? e.target.closest('[data-open-quick-master]') : null;
+      if (qmBtn) {
+        e.preventDefault();
+        openQuickMasterModal(qmBtn.getAttribute('data-open-quick-master') || 'department');
+      }
+    });
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', autoMount);
     } else {
@@ -4562,7 +4772,7 @@ const AlgorisePages = (function() {
     }
   }
 
-  return { closeModal, openModal, autoMount, filterRosterByQuery };
+  return { closeModal, openModal, autoMount, filterRosterByQuery, openQuickMasterModal };
 })();
 
 if (typeof window !== 'undefined') {

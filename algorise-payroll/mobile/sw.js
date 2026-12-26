@@ -1,5 +1,5 @@
 // Network-first HTML + Cache-first versioned static assets for /mobile/ scope
-const CACHE_NAME = 'peopleos-mobile-v2026122501';
+const CACHE_NAME = 'peopleos-mobile-v2026122601';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
