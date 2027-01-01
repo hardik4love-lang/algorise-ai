@@ -20,25 +20,55 @@
 
   function resolveApiBase() {
     const loc = window.location;
-    if (loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost") && loc.protocol === "http:") {
+    const forceCfg = Boolean(window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.forceApiBase);
+    if (!forceCfg && loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost") && loc.protocol === "http:") {
       return `${loc.origin}/api/v1`;
     }
-    const raw = ((window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) || "/api/v1").replace(/\/+$/, "");
+    const configured = (window.ALGORISE_CONFIG && window.ALGORISE_CONFIG.apiBase) ? String(window.ALGORISE_CONFIG.apiBase).trim() : "";
+    let raw = configured.replace(/\/+$/, "");
+    if (!raw && loc) {
+      const host = String(loc.hostname || "").toLowerCase();
+      if (host === "algorise-ai.com" || host === "www.algorise-ai.com" || host.endsWith(".github.io")) {
+        raw = "https://algorise-ai-backend.onrender.com/api/v1";
+      } else {
+        raw = "/api/v1";
+      }
+    }
+    if (!raw) raw = "/api/v1";
     return raw.endsWith("/api/v1") ? raw : `${raw}/api/v1`;
+  }
+
+  function formatApiError(data, status) {
+    const detail = data && (data.detail !== undefined ? data.detail : data.message);
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) => {
+          if (!item || typeof item !== "object") return String(item || "");
+          const locParts = Array.isArray(item.loc) ? item.loc.filter((p) => p !== "body") : [];
+          const field = locParts.length ? `${locParts.join(".")}: ` : "";
+          return `${field}${item.msg || JSON.stringify(item)}`;
+        })
+        .filter(Boolean)
+        .join("; ") || `HTTP ${status}`;
+    }
+    if (detail && typeof detail === "object") {
+      return detail.message || detail.error || JSON.stringify(detail);
+    }
+    return detail ? String(detail) : `HTTP ${status}`;
   }
 
   async function apiFetch(path, options) {
     const opts = Object.assign({ headers: {} }, options || {});
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs || 15000) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs || 35000) : null;
     if (ctrl && !opts.signal) opts.signal = ctrl.signal;
     try {
       const url = path.startsWith("http") ? path : `${resolveApiBase()}${path.startsWith("/") ? path : `/${path}`}`;
       const resp = await fetch(url, opts);
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        const msg = data.detail || data.message || `HTTP ${resp.status}`;
-        const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+        const msg = formatApiError(data, resp.status);
+        const err = new Error(msg);
         err.status = resp.status;
         err.payload = data;
         throw err;

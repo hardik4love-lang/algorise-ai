@@ -15,6 +15,7 @@ Supports:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -27,9 +28,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from engine.client_auth import verify_admin_key
@@ -98,10 +101,23 @@ VALID_PAYMENT_MODES = ("", "UPI", "CASH", "NEFT", "CARD", "CHEQUE")
 VALID_ATTACHMENT_TAGS = ("BEFORE", "AFTER", "SERIAL_PLATE", "CHALLAN", "PAYMENT_PROOF", "OTHER")
 VALID_VISIT_ACTIONS = ("EN_ROUTE", "CHECK_IN", "CHECK_OUT", "COMPLETE")
 IMAGE_DATA_URL_RE = re.compile(r"^data:image/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
+VALID_CUSTOM_OPTION_GROUPS = (
+    "COMPLAINT_STATUS",
+    "DEVICE_CATEGORY",
+    "ROOT_CAUSE",
+    "PAYMENT_MODE",
+    "FAULT_PRESET",
+    "SERVICE_CATEGORY",
+)
+VALID_PRESENCE_STATES = ("ONLINE", "AT_DESK", "ON_DUTY", "EN_ROUTE", "ON_JOB", "BUSY", "BREAK", "OFFLINE")
 TECH_PATCH_ALLOWED_FIELDS = {
     "workspace_id",
     "status",
     "resolution_notes",
+    "completion_remarks",
+    "customer_closure_notes",
+    "service_category",
+    "device_category",
     "root_cause",
     "signature_data",
     "vendor_or_courier",
@@ -113,6 +129,7 @@ TECH_PATCH_ALLOWED_FIELDS = {
     "signed_by_name",
     "actor_name",
     "history_note",
+    "expected_version",
 }
 VALID_ROOT_CAUSES = (
     "",
@@ -147,12 +164,97 @@ STATUS_ALIASES: Dict[str, str] = {
 }
 
 
+def _normalize_option_code(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", (raw or "").strip().upper()).strip("_")
+    return cleaned[:40]
+
+
 def _normalize_complaint_status(raw: str) -> str:
     cleaned = re.sub(r"[\s_-]+", " ", (raw or "").strip().upper())
     mapped = STATUS_ALIASES.get(cleaned) or cleaned.replace(" ", "_")
     if mapped not in VALID_COMPLAINT_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {VALID_COMPLAINT_STATUSES}")
     return mapped
+
+
+def _get_ws_custom_options(
+    conn: sqlite3.Connection,
+    workspace_id: str,
+    group: str = "",
+) -> List[Dict[str, Any]]:
+    if group:
+        rows = conn.execute(
+            """
+            SELECT * FROM field_custom_options
+            WHERE workspace_id = ? AND option_group = ? AND is_active = 1
+            ORDER BY sort_order ASC, created_at ASC
+            """,
+            (workspace_id, group),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT * FROM field_custom_options
+            WHERE workspace_id = ? AND is_active = 1
+            ORDER BY option_group ASC, sort_order ASC, created_at ASC
+            """,
+            (workspace_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _normalize_complaint_status_ws(conn: sqlite3.Connection, workspace_id: str, raw: str) -> str:
+    cleaned = re.sub(r"[\s_-]+", " ", (raw or "").strip().upper())
+    mapped = STATUS_ALIASES.get(cleaned) or cleaned.replace(" ", "_")
+    if mapped in VALID_COMPLAINT_STATUSES:
+        return mapped
+    custom_code = _normalize_option_code(raw)
+    if custom_code:
+        row = conn.execute(
+            """
+            SELECT option_code FROM field_custom_options
+            WHERE workspace_id = ? AND option_group IN ('COMPLAINT_STATUS', 'SERVICE_CATEGORY')
+              AND option_code = ? AND is_active = 1
+            LIMIT 1
+            """,
+            (workspace_id, custom_code),
+        ).fetchone()
+        if row:
+            return str(row["option_code"]).upper()
+    raise HTTPException(
+        status_code=400,
+        detail=f"status '{raw}' is not valid; choose a built-in stage or create it via + Custom",
+    )
+
+
+def _validate_root_cause_ws(conn: sqlite3.Connection, workspace_id: str, raw: str) -> str:
+    val = (raw or "").strip().upper()
+    if val in VALID_ROOT_CAUSES:
+        return val
+    custom_code = _normalize_option_code(raw)
+    if custom_code:
+        row = conn.execute(
+            "SELECT option_code FROM field_custom_options WHERE workspace_id = ? AND option_group = 'ROOT_CAUSE' AND option_code = ? AND is_active = 1 LIMIT 1",
+            (workspace_id, custom_code),
+        ).fetchone()
+        if row:
+            return str(row["option_code"]).upper()
+    raise HTTPException(status_code=400, detail=f"root_cause '{raw}' is not recognized; add via + Custom first")
+
+
+def _validate_payment_mode_ws(conn: sqlite3.Connection, workspace_id: str, raw: str) -> str:
+    val = (raw or "").strip().upper()
+    if val in VALID_PAYMENT_MODES:
+        return val
+    custom_code = _normalize_option_code(raw)
+    if custom_code:
+        row = conn.execute(
+            "SELECT option_code FROM field_custom_options WHERE workspace_id = ? AND option_group = 'PAYMENT_MODE' AND option_code = ? AND is_active = 1 LIMIT 1",
+            (workspace_id, custom_code),
+        ).fetchone()
+        if row:
+            return str(row["option_code"]).upper()
+    raise HTTPException(status_code=400, detail=f"payment_mode '{raw}' is not recognized; add via + Custom first")
 
 
 def _normalize_phone_digits(raw: str) -> str:
@@ -331,7 +433,7 @@ def _find_matching_asset(
     customer_name: str,
     product_name: str,
 ) -> Optional[Dict[str, Any]]:
-    """Detect Warranty/AMC coverage by serial number or customer+product match."""
+    """Detect Warranty/AMC coverage by serial number or customer+product/brand match."""
     ser = (serial_no or "").strip().lower()
     if len(ser) >= 3:
         row = conn.execute(
@@ -341,16 +443,24 @@ def _find_matching_asset(
         if row:
             return dict(row)
     ph = _normalize_phone_digits(customer_phone)
+    cname = (customer_name or "").strip().lower()
     prod = (product_name or "").strip().lower()
-    if len(ph) >= 8:
+    if len(ph) >= 8 or len(cname) >= 3:
         rows = conn.execute(
-            "SELECT * FROM field_service_products WHERE workspace_id = ?",
+            "SELECT * FROM field_service_products WHERE workspace_id = ? ORDER BY updated_at DESC",
             (workspace_id,),
         ).fetchall()
         for r in rows:
-            if _normalize_phone_digits(str(r["customer_phone"] or "")) == ph:
-                if not prod or prod in str(r["product_name"] or "").lower() or str(r["product_name"] or "").lower() in prod:
-                    return dict(r)
+            ph_match = len(ph) >= 8 and _normalize_phone_digits(str(r["customer_phone"] or "")) == ph
+            cname_match = len(cname) >= 3 and cname in str(r["customer_name"] or "").strip().lower()
+            if not (ph_match or cname_match):
+                continue
+            pname = str(r["product_name"] or "").strip().lower()
+            bmodel = str(r["brand_model"] or "").strip().lower()
+            if not prod:
+                return dict(r)
+            if (pname and (prod in pname or pname in prod)) or (bmodel and (prod in bmodel or bmodel in prod)):
+                return dict(r)
     return None
 
 
@@ -729,6 +839,40 @@ def _init_field_db() -> None:
                 created_at TEXT NOT NULL,
                 PRIMARY KEY (idem_key, workspace_id, endpoint)
             );
+
+            CREATE TABLE IF NOT EXISTS field_custom_options (
+                option_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                option_group TEXT NOT NULL,
+                option_code TEXT NOT NULL,
+                label TEXT NOT NULL,
+                color_tone TEXT DEFAULT 'slate',
+                sort_order INTEGER NOT NULL DEFAULT 100,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_by TEXT DEFAULT 'Operator',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, option_group, option_code)
+            );
+
+            CREATE TABLE IF NOT EXISTS field_sync_events (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                rep_code TEXT DEFAULT '',
+                actor_name TEXT DEFAULT 'System',
+                payload_json TEXT DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS field_login_failures (
+                lock_key TEXT PRIMARY KEY,
+                fail_count INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
             """
         )
 
@@ -791,6 +935,32 @@ def _init_field_db() -> None:
             "ALTER TABLE field_complaints ADD COLUMN scheduled_duration_min INTEGER NOT NULL DEFAULT 60",
             "ALTER TABLE field_complaints ADD COLUMN checklist_json TEXT DEFAULT '[]'",
             "ALTER TABLE field_complaints ADD COLUMN signed_by_name TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN version INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE field_complaints ADD COLUMN en_route_at TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN completion_remarks TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN customer_closure_notes TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN service_category TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN device_category TEXT DEFAULT ''",
+            "ALTER TABLE field_complaints ADD COLUMN assigned_rep_role TEXT DEFAULT ''",
+            "ALTER TABLE field_service_products ADD COLUMN device_category TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN duty_status TEXT NOT NULL DEFAULT 'OFF_DUTY'",
+            "ALTER TABLE field_team_members ADD COLUMN presence_state TEXT NOT NULL DEFAULT 'OFFLINE'",
+            "ALTER TABLE field_team_members ADD COLUMN last_lat REAL",
+            "ALTER TABLE field_team_members ADD COLUMN last_lng REAL",
+            "ALTER TABLE field_team_members ADD COLUMN last_accuracy_m REAL",
+            "ALTER TABLE field_team_members ADD COLUMN last_label TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN last_ping_at TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN last_seen_at TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN gps_sharing_enabled INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE field_team_members ADD COLUMN current_complaint_id TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN current_ticket_no TEXT DEFAULT ''",
+            "ALTER TABLE field_team_members ADD COLUMN current_customer_name TEXT DEFAULT ''",
+            "ALTER TABLE field_reps ADD COLUMN presence_state TEXT NOT NULL DEFAULT 'OFFLINE'",
+            "ALTER TABLE field_reps ADD COLUMN last_seen_at TEXT DEFAULT ''",
+            "ALTER TABLE field_reps ADD COLUMN gps_sharing_enabled INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE field_reps ADD COLUMN current_complaint_id TEXT DEFAULT ''",
+            "ALTER TABLE field_reps ADD COLUMN current_ticket_no TEXT DEFAULT ''",
+            "ALTER TABLE field_reps ADD COLUMN current_customer_name TEXT DEFAULT ''",
         )
         for col_sql in alter_statements:
             try:
@@ -800,6 +970,12 @@ def _init_field_db() -> None:
 
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_field_complaints_tracking ON field_complaints(tracking_token)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_field_sync_ws_seq ON field_sync_events(workspace_id, seq)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_field_custom_opt_ws ON field_custom_options(workspace_id, option_group, is_active)"
         )
         missing_tokens = conn.execute(
             "SELECT complaint_id FROM field_complaints WHERE COALESCE(tracking_token, '') = ''"
@@ -855,6 +1031,7 @@ async def _resolve_auth(workspace_id: str, api_key: str, write: bool = False) ->
                 "role": role,
                 "rep_code": sess["rep_code"] or "",
                 "user_code": sess["user_code"] if "user_code" in sess.keys() else "",
+                "token_hash": token_hash,
             }
 
         row = conn.execute(
@@ -1004,6 +1181,7 @@ def _upsert_team_member_tx(
 
     if existing:
         mid = existing["member_id"]
+        old_role = str(existing["role"] or "").upper()
         conn.execute(
             """
             UPDATE field_team_members
@@ -1012,6 +1190,8 @@ def _upsert_team_member_tx(
             """,
             (full_name.strip(), clean_role, eff_title, eff_terr, phone.strip(), rep_link, pin_salt, pin_hash, active_int, ts, mid),
         )
+        if old_role != clean_role or not active_int:
+            _revoke_member_sessions(conn, ws, clean_code)
     else:
         mid = f"USR-{uuid.uuid4().hex[:8].upper()}"
         conn.execute(
@@ -1325,15 +1505,48 @@ def _ensure_field_workspace(conn: sqlite3.Connection, workspace_id: str) -> None
     ).fetchone()
     if not has_team:
         demo_team = [
-            ("ADM-01", "Ritesh Desai", "ADMIN", "Admin & Operations Head", "HQ Surat", ""),
-            ("OFF-01", "Yash Sharma", "OFFICE", "Office Desk & Billing Coordinator", "HQ Surat", ""),
-            ("ENG-01", "Shivam", "ENGINEER", "Senior Field Service Engineer", "Surat & Textile Belt", ""),
-            ("ENG-02", "Hardik", "ENGINEER", "Field Service Engineer", "Surat West & GIDC", ""),
+            ("ADM-01", "Ritesh Desai", "ADMIN", "Admin & Operations Head", "HQ Surat", "", "AT_DESK", "ON_DUTY", 21.1868, 72.8392, "HQ Ring Road Command Desk"),
+            ("OFF-01", "Yash Sharma", "OFFICE", "Office Desk & Billing Coordinator", "HQ Surat", "", "AT_DESK", "ON_DUTY", 21.1865, 72.8390, "Billing & Dispatch Desk"),
+            ("ENG-01", "Shivam", "ENGINEER", "Senior Field Service Engineer", "Surat & Textile Belt", "", "ON_JOB", "ON_DUTY", 21.1708, 72.8452, "Udhna Road No 7"),
+            ("ENG-02", "Hardik", "ENGINEER", "Field Service Engineer", "Surat West & GIDC", "", "EN_ROUTE", "ON_DUTY", 21.1240, 72.8620, "En Route to GIDC Sachin"),
         ]
-        for ucode, fname, rrole, rtitle, terr, ph in demo_team:
+        for ucode, fname, rrole, rtitle, terr, ph, pstate, pduty, plat, plng, plbl in demo_team:
             _upsert_team_member_tx(
                 conn, workspace_id, ucode, fname, rrole, role_title=rtitle, territory=terr, phone=ph, pin=None, is_active=True, now=now
             )
+            conn.execute(
+                """
+                UPDATE field_team_members
+                SET presence_state = ?, duty_status = ?, last_lat = ?, last_lng = ?, last_accuracy_m = 10.0,
+                    last_label = ?, last_ping_at = ?, last_seen_at = ?, gps_sharing_enabled = 1
+                WHERE workspace_id = ? AND user_code = ?
+                """,
+                (pstate, pduty, plat, plng, plbl, now, now, workspace_id, ucode),
+            )
+            if rrole == "ENGINEER":
+                conn.execute(
+                    """
+                    UPDATE field_reps
+                    SET presence_state = ?, duty_status = ?, last_lat = ?, last_lng = ?, last_accuracy_m = 10.0,
+                        last_label = ?, last_ping_at = ?, last_seen_at = ?, gps_sharing_enabled = 1
+                    WHERE workspace_id = ? AND rep_code = ?
+                    """,
+                    (pstate, pduty, plat, plng, plbl, now, now, workspace_id, ucode),
+                )
+    else:
+        conn.execute(
+            """
+            UPDATE field_team_members
+            SET last_seen_at = CASE WHEN COALESCE(last_seen_at, '') = '' THEN ? ELSE last_seen_at END,
+                presence_state = CASE WHEN COALESCE(presence_state, 'OFFLINE') = 'OFFLINE' THEN (CASE WHEN role = 'ENGINEER' THEN 'ON_DUTY' ELSE 'AT_DESK' END) ELSE presence_state END,
+                duty_status = CASE WHEN COALESCE(duty_status, 'OFF_DUTY') = 'OFF_DUTY' THEN 'ON_DUTY' ELSE duty_status END,
+                last_lat = COALESCE(last_lat, CASE WHEN user_code = 'ADM-01' THEN 21.1868 WHEN user_code = 'OFF-01' THEN 21.1865 WHEN user_code = 'ENG-01' THEN 21.1708 ELSE 21.1240 END),
+                last_lng = COALESCE(last_lng, CASE WHEN user_code = 'ADM-01' THEN 72.8392 WHEN user_code = 'OFF-01' THEN 72.8390 WHEN user_code = 'ENG-01' THEN 72.8452 ELSE 72.8620 END),
+                last_label = CASE WHEN COALESCE(last_label, '') = '' THEN COALESCE(territory, 'Surat Zone') ELSE last_label END
+            WHERE workspace_id = ?
+            """,
+            (now, workspace_id),
+        )
 
     has_eng_ticket = conn.execute(
         "SELECT 1 FROM field_complaints WHERE workspace_id = ? AND assigned_rep_code IN ('ENG-01', 'ENG-02') LIMIT 1",
@@ -1388,15 +1601,254 @@ def _compute_complaint_counts(conn: sqlite3.Connection, workspace_id: str) -> Di
         (workspace_id,),
     ).fetchall()
     counts: Dict[str, int] = {st: 0 for st in VALID_COMPLAINT_STATUSES}
+    custom_statuses = conn.execute(
+        "SELECT option_code FROM field_custom_options WHERE workspace_id = ? AND option_group = 'COMPLAINT_STATUS' AND is_active = 1",
+        (workspace_id,),
+    ).fetchall()
+    for cr in custom_statuses:
+        code = str(cr["option_code"] or "").upper()
+        if code:
+            counts.setdefault(code, 0)
     total = 0
     for r in rows:
         st = str(r["status"] or "").upper()
         cnt = int(r["cnt"] or 0)
-        if st in counts:
+        if st:
             counts[st] = cnt
         total += cnt
     counts["ALL_COMPLAINS"] = total
     return counts
+
+
+_FIELD_STREAM_SUBSCRIBERS: Dict[str, List[Tuple[asyncio.Queue, Dict[str, Any]]]] = {}
+
+
+def _emit_field_sync_event(
+    conn: sqlite3.Connection,
+    workspace_id: str,
+    event_type: str,
+    entity_type: str,
+    entity_id: str,
+    rep_code: str = "",
+    actor_name: str = "System",
+    payload: Optional[Dict[str, Any]] = None,
+    created_at: str = "",
+) -> Dict[str, Any]:
+    ts = created_at or datetime.now(timezone.utc).isoformat()
+    pl_json = json.dumps(payload or {}, default=str)
+    cur = conn.execute(
+        """
+        INSERT INTO field_sync_events
+        (workspace_id, event_type, entity_type, entity_id, rep_code, actor_name, payload_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (workspace_id, event_type, entity_type, entity_id, (rep_code or "").upper(), actor_name or "System", pl_json, ts),
+    )
+    seq = int(cur.lastrowid or 0)
+    return {
+        "seq": seq,
+        "workspace_id": workspace_id,
+        "event_type": event_type,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "rep_code": (rep_code or "").upper(),
+        "actor_name": actor_name or "System",
+        "payload": payload or {},
+        "created_at": ts,
+    }
+
+
+def _event_visible_to_subscriber(evt: Dict[str, Any], sub_auth: Dict[str, Any]) -> bool:
+    if not _is_tech_role(sub_auth.get("role")):
+        return True
+    etype = str(evt.get("entity_type") or "")
+    if etype in ("custom_option", "presence", "team", "pricebook", "service_product", "workspace"):
+        return True
+    ev_rep = str(evt.get("rep_code") or "").strip().upper()
+    sub_rep = str(sub_auth.get("rep_code") or "").strip().upper()
+    return bool(sub_rep and ev_rep and ev_rep == sub_rep)
+
+
+def _broadcast_field_sync_event(workspace_id: str, evt: Dict[str, Any]) -> None:
+    subs = _FIELD_STREAM_SUBSCRIBERS.get(workspace_id)
+    if not subs:
+        return
+    for q, sub_auth in list(subs):
+        if not _event_visible_to_subscriber(evt, sub_auth):
+            continue
+        try:
+            q.put_nowait(evt)
+        except asyncio.QueueFull:
+            pass
+        except Exception:
+            pass
+
+
+def _get_client_ip(request: Request) -> str:
+    fwd = str(request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if fwd:
+        return fwd
+    return request.client.host if request.client else "unknown"
+
+
+def _lock_key_for_login(ws: str, req_rep: str, client_ip: str) -> str:
+    return f"login:{ws}:{req_rep or 'OWNER'}:{client_ip}"
+
+
+def _assert_not_login_locked(conn: sqlite3.Connection, lock_key: str, now_dt: datetime) -> None:
+    row = conn.execute("SELECT fail_count, locked_until FROM field_login_failures WHERE lock_key = ?", (lock_key,)).fetchone()
+    if not row:
+        return
+    lu = str(row["locked_until"] or "").strip()
+    if lu:
+        lu_dt = _parse_iso(lu)
+        if lu_dt and lu_dt > now_dt:
+            rem = max(1, int((lu_dt - now_dt).total_seconds()))
+            raise HTTPException(
+                status_code=429,
+                detail=f"Account temporarily locked after repeated wrong PIN attempts. Retry in {rem}s.",
+            )
+
+
+def _record_login_failure(conn: sqlite3.Connection, lock_key: str, now_dt: datetime, max_attempts: int = 5, lock_minutes: int = 15) -> int:
+    row = conn.execute("SELECT fail_count, locked_until FROM field_login_failures WHERE lock_key = ?", (lock_key,)).fetchone()
+    now_iso = now_dt.isoformat()
+    prev = int(row["fail_count"] or 0) if row else 0
+    if row and row["locked_until"]:
+        lu_dt = _parse_iso(str(row["locked_until"]))
+        if not lu_dt or lu_dt <= now_dt:
+            prev = 0
+    nxt = prev + 1
+    lu_iso = (now_dt + timedelta(minutes=lock_minutes)).isoformat() if nxt >= max_attempts else ""
+    conn.execute(
+        """
+        INSERT INTO field_login_failures (lock_key, fail_count, locked_until, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(lock_key) DO UPDATE SET fail_count = excluded.fail_count, locked_until = excluded.locked_until, updated_at = excluded.updated_at
+        """,
+        (lock_key, nxt, lu_iso, now_iso),
+    )
+    conn.commit()
+    return nxt
+
+
+def _clear_login_failures(conn: sqlite3.Connection, lock_key: str) -> None:
+    conn.execute("DELETE FROM field_login_failures WHERE lock_key = ?", (lock_key,))
+
+
+def _parse_expected_version(expected_version: Optional[int], if_match: str = "") -> Optional[int]:
+    if expected_version is not None:
+        return int(expected_version)
+    raw = (if_match or "").strip().strip('"').strip("'")
+    if not raw:
+        return None
+    if raw.startswith("W/"):
+        raw = raw[2:].strip().strip('"').strip("'")
+    m = re.search(r"(\d+)", raw)
+    return int(m.group(1)) if m else None
+
+
+def _build_team_presence(conn: sqlite3.Connection, workspace_id: str, now_dt: datetime) -> List[Dict[str, Any]]:
+    tm_rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM field_team_members WHERE workspace_id = ? AND is_active = 1 ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC",
+            (workspace_id,),
+        ).fetchall()
+    ]
+    rep_rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM field_reps WHERE workspace_id = ? AND is_active = 1 ORDER BY rep_code ASC",
+            (workspace_id,),
+        ).fetchall()
+    ]
+    rep_by_code = {str(r["rep_code"] or "").upper(): r for r in rep_rows}
+    seen_codes = set()
+    active_tickets: Dict[str, Dict[str, Any]] = {}
+    t_rows = conn.execute(
+        """
+        SELECT complaint_id, ticket_no, customer_name, city, status, assigned_rep_code, checkin_at, checkout_at, en_route_at, updated_at
+        FROM field_complaints
+        WHERE workspace_id = ? AND COALESCE(archived_at, '') = '' AND status NOT IN ('RESOLVED', 'CANCELED') AND COALESCE(assigned_rep_code, '') != ''
+        ORDER BY CASE WHEN COALESCE(checkin_at, '') != '' AND COALESCE(checkout_at, '') = '' THEN 0 WHEN status = 'VISIT' THEN 1 WHEN status = 'IN_SERVICE' THEN 2 ELSE 3 END, updated_at DESC
+        """,
+        (workspace_id,),
+    ).fetchall()
+    for tr in t_rows:
+        arc = str(tr["assigned_rep_code"] or "").strip().upper()
+        if arc and arc not in active_tickets:
+            active_tickets[arc] = dict(tr)
+
+    presence_list: List[Dict[str, Any]] = []
+
+    def _entry_from_row(code: str, full_name: str, role: str, role_title: str, territory: str, tm: Optional[Dict[str, Any]], rep: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        seen_at = str((tm or {}).get("last_seen_at") or (rep or {}).get("last_seen_at") or (rep or {}).get("last_ping_at") or (tm or {}).get("last_ping_at") or "")
+        seen_dt = _parse_iso(seen_at) if seen_at else None
+        age_sec = int(max(0.0, (now_dt - seen_dt).total_seconds())) if seen_dt else None
+        duty = str((rep or {}).get("duty_status") or (tm or {}).get("duty_status") or "OFF_DUTY").upper()
+        pstate = str((tm or {}).get("presence_state") or (rep or {}).get("presence_state") or "").upper()
+        lat = (rep or {}).get("last_lat") if (rep and rep.get("last_lat") is not None) else (tm or {}).get("last_lat")
+        lng = (rep or {}).get("last_lng") if (rep and rep.get("last_lng") is not None) else (tm or {}).get("last_lng")
+        acc = (rep or {}).get("last_accuracy_m") if (rep and rep.get("last_accuracy_m") is not None) else (tm or {}).get("last_accuracy_m")
+        lbl = str((rep or {}).get("last_label") or (tm or {}).get("last_label") or territory or "")
+        ping_at = str((rep or {}).get("last_ping_at") or (tm or {}).get("last_ping_at") or seen_at or "")
+        t_cur = active_tickets.get(code)
+        if t_cur and t_cur.get("checkin_at") and not t_cur.get("checkout_at"):
+            stage = "ON_JOB"
+        elif t_cur and (t_cur.get("en_route_at") or pstate == "EN_ROUTE"):
+            stage = "EN_ROUTE"
+        elif pstate and pstate != "OFFLINE":
+            stage = pstate
+        elif role != "ENGINEER":
+            stage = "AT_DESK" if (age_sec is not None and age_sec <= 300) else "OFFLINE"
+        else:
+            stage = "ON_DUTY" if duty == "ON_DUTY" else "OFF_DUTY"
+
+        freshness = "LIVE" if (age_sec is not None and age_sec <= 120) else ("RECENT" if (age_sec is not None and age_sec <= 1800) else "OFFLINE")
+        if workspace_id.startswith("demo_") and freshness == "OFFLINE":
+            freshness = "DEMO_LIVE"
+            age_sec = 18
+        return {
+            "user_code": code,
+            "rep_code": code if role == "ENGINEER" else "",
+            "full_name": full_name,
+            "role": role,
+            "role_title": role_title,
+            "territory": territory,
+            "duty_status": duty,
+            "presence_state": stage,
+            "freshness": freshness,
+            "age_sec": age_sec,
+            "is_online": freshness in ("LIVE", "RECENT", "DEMO_LIVE") and stage != "OFFLINE",
+            "gps_sharing_enabled": bool((tm or {}).get("gps_sharing_enabled") or (rep or {}).get("gps_sharing_enabled") or (lat is not None and lng is not None)),
+            "last_lat": lat,
+            "last_lng": lng,
+            "last_accuracy_m": acc,
+            "last_label": lbl,
+            "last_ping_at": ping_at,
+            "last_seen_at": seen_at,
+            "active_complaint_id": str((t_cur or {}).get("complaint_id") or (tm or {}).get("current_complaint_id") or ""),
+            "active_ticket_no": str((t_cur or {}).get("ticket_no") or (tm or {}).get("current_ticket_no") or ""),
+            "active_customer_name": str((t_cur or {}).get("customer_name") or (tm or {}).get("current_customer_name") or ""),
+            "active_city": str((t_cur or {}).get("city") or ""),
+        }
+
+    for tm in tm_rows:
+        code = str(tm.get("user_code") or "").strip().upper()
+        if not code:
+            continue
+        seen_codes.add(code)
+        role = str(tm.get("role") or "OFFICE").upper()
+        presence_list.append(_entry_from_row(code, tm["full_name"], role, tm.get("role_title") or "", tm.get("territory") or "", tm, rep_by_code.get(code)))
+
+    for r in rep_rows:
+        code = str(r.get("rep_code") or "").strip().upper()
+        if not code or code in seen_codes:
+            continue
+        presence_list.append(_entry_from_row(code, r["full_name"], "ENGINEER", r.get("role_title") or "Field Engineer", r.get("territory") or "", None, r))
+
+    return presence_list
 
 
 def _next_ticket_no(conn: sqlite3.Connection, workspace_id: str) -> str:
@@ -1523,10 +1975,18 @@ def _record_gps_ping_tx(
     conn.execute(
         """
         UPDATE field_reps
-        SET duty_status=?, last_lat=?, last_lng=?, last_accuracy_m=?, last_label=?, last_ping_at=?
+        SET duty_status=?, presence_state=?, last_lat=?, last_lng=?, last_accuracy_m=?, last_label=?, last_ping_at=?, last_seen_at=?
         WHERE rep_id=?
         """,
-        (new_duty, lat, lng, accuracy_m, lbl, now, rep["rep_id"]),
+        (new_duty, "OFFLINE" if event_type == "PUNCH_OUT" else "ON_DUTY", lat, lng, accuracy_m, lbl, now, now, rep["rep_id"]),
+    )
+    conn.execute(
+        """
+        UPDATE field_team_members
+        SET duty_status=?, presence_state=?, last_lat=?, last_lng=?, last_accuracy_m=?, last_label=?, last_ping_at=?, last_seen_at=?, gps_sharing_enabled=1
+        WHERE workspace_id=? AND user_code=?
+        """,
+        (new_duty, "OFFLINE" if event_type == "PUNCH_OUT" else "ON_DUTY", lat, lng, accuracy_m, lbl, now, now, ws, rep["rep_code"]),
     )
     conn.execute(
         """
@@ -1719,6 +2179,7 @@ class FieldComplaintItemsReplaceRequest(BaseModel):
     workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
     items: List[FieldComplaintItemPayload] = Field(default_factory=list, max_length=50)
     sync_quotation: bool = True
+    expected_version: Optional[int] = Field(default=None)
     actor_name: str = Field("Desk Operator", max_length=80)
 
 
@@ -1729,9 +2190,11 @@ class FieldComplaintCreateRequest(BaseModel):
     customer_address: str = Field("", max_length=240)
     city: str = Field("Surat", max_length=80)
     product_name: str = Field(..., min_length=2, max_length=140)
+    device_category: str = Field("", max_length=64)
+    service_category: str = Field("", max_length=64)
     serial_no: str = Field("", max_length=80)
     issue_summary: str = Field(..., min_length=2, max_length=400)
-    status: str = Field("PENDING", max_length=32)
+    status: str = Field("PENDING", max_length=40)
     priority: str = Field("NORMAL", max_length=16)
     assigned_rep_code: str = Field("", max_length=24)
     quotation_amount_inr: float = Field(0.0, ge=0.0, le=100000000.0)
@@ -1739,6 +2202,8 @@ class FieldComplaintCreateRequest(BaseModel):
     scheduled_at: str = Field("", max_length=80)
     sla_hours: Optional[int] = Field(default=None, ge=1, le=720)
     resolution_notes: str = Field("", max_length=400)
+    completion_remarks: str = Field("", max_length=600)
+    customer_closure_notes: str = Field("", max_length=600)
     root_cause: str = Field("", max_length=40)
     customer_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     customer_lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
@@ -1746,7 +2211,7 @@ class FieldComplaintCreateRequest(BaseModel):
     customer_gstin: str = Field("", max_length=20)
     customer_state_code: str = Field("24", max_length=4)
     payment_status: str = Field("UNPAID", max_length=16)
-    payment_mode: str = Field("", max_length=16)
+    payment_mode: str = Field("", max_length=32)
     paid_amount_inr: float = Field(0.0, ge=0.0, le=100000000.0)
     payment_ref: str = Field("", max_length=80)
     billing_type: str = Field("", max_length=24)
@@ -1759,7 +2224,7 @@ class FieldComplaintCreateRequest(BaseModel):
 
 class FieldComplaintUpdateRequest(BaseModel):
     workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
-    status: Optional[str] = Field(default=None, max_length=32)
+    status: Optional[str] = Field(default=None, max_length=40)
     priority: Optional[str] = Field(default=None, max_length=16)
     assigned_rep_code: Optional[str] = Field(default=None, max_length=24)
     customer_name: Optional[str] = Field(default=None, max_length=140)
@@ -1767,6 +2232,8 @@ class FieldComplaintUpdateRequest(BaseModel):
     customer_address: Optional[str] = Field(default=None, max_length=240)
     city: Optional[str] = Field(default=None, max_length=80)
     product_name: Optional[str] = Field(default=None, max_length=140)
+    device_category: Optional[str] = Field(default=None, max_length=64)
+    service_category: Optional[str] = Field(default=None, max_length=64)
     serial_no: Optional[str] = Field(default=None, max_length=80)
     issue_summary: Optional[str] = Field(default=None, max_length=400)
     quotation_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
@@ -1777,6 +2244,8 @@ class FieldComplaintUpdateRequest(BaseModel):
     billing_type: Optional[str] = Field(default=None, max_length=24)
     asset_id: Optional[str] = Field(default=None, max_length=64)
     resolution_notes: Optional[str] = Field(default=None, max_length=400)
+    completion_remarks: Optional[str] = Field(default=None, max_length=600)
+    customer_closure_notes: Optional[str] = Field(default=None, max_length=600)
     root_cause: Optional[str] = Field(default=None, max_length=40)
     signature_data: Optional[str] = Field(default=None, max_length=250000)
     customer_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
@@ -1784,11 +2253,12 @@ class FieldComplaintUpdateRequest(BaseModel):
     customer_gstin: Optional[str] = Field(default=None, max_length=20)
     customer_state_code: Optional[str] = Field(default=None, max_length=4)
     payment_status: Optional[str] = Field(default=None, max_length=16)
-    payment_mode: Optional[str] = Field(default=None, max_length=16)
+    payment_mode: Optional[str] = Field(default=None, max_length=32)
     paid_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
     payment_ref: Optional[str] = Field(default=None, max_length=80)
     checklist_json: Optional[str] = Field(default=None, max_length=8000)
     signed_by_name: Optional[str] = Field(default=None, max_length=120)
+    expected_version: Optional[int] = Field(default=None)
     actor_name: str = Field("Desk Operator", max_length=80)
     history_note: Optional[str] = Field(default=None, max_length=300)
 
@@ -1808,8 +2278,12 @@ class FieldComplaintVisitEventRequest(BaseModel):
     checklist_json: Optional[str] = Field(default=None, max_length=8000)
     closure_otp: str = Field("", max_length=12)
     resolution_notes: Optional[str] = Field(default=None, max_length=400)
+    completion_remarks: Optional[str] = Field(default=None, max_length=600)
+    customer_closure_notes: Optional[str] = Field(default=None, max_length=600)
+    enforce_signoff: bool = False
+    expected_version: Optional[int] = Field(default=None)
     payment_status: Optional[str] = Field(default=None, max_length=16)
-    payment_mode: Optional[str] = Field(default=None, max_length=16)
+    payment_mode: Optional[str] = Field(default=None, max_length=32)
     paid_amount_inr: Optional[float] = Field(default=None, ge=0.0, le=100000000.0)
     payment_ref: Optional[str] = Field(default=None, max_length=80)
     deduct_stock: bool = False
@@ -1864,8 +2338,9 @@ class FieldServiceProductCreateRequest(BaseModel):
     customer_name: str = Field(..., min_length=2, max_length=140)
     customer_phone: str = Field("", max_length=32)
     product_name: str = Field(..., min_length=2, max_length=140)
+    device_category: str = Field("", max_length=64)
     brand_model: str = Field("", max_length=100)
-    serial_no: str = Field(..., min_length=2, max_length=80)
+    serial_no: str = Field("", max_length=80)
     amc_status: str = Field("IN_WARRANTY", max_length=32)
     expiry_date: str = Field("", max_length=32)
     site_address: str = Field("", max_length=240)
@@ -1880,6 +2355,7 @@ class FieldServiceProductUpdateRequest(BaseModel):
     customer_name: Optional[str] = Field(default=None, max_length=140)
     customer_phone: Optional[str] = Field(default=None, max_length=32)
     product_name: Optional[str] = Field(default=None, max_length=140)
+    device_category: Optional[str] = Field(default=None, max_length=64)
     brand_model: Optional[str] = Field(default=None, max_length=100)
     serial_no: Optional[str] = Field(default=None, max_length=80)
     amc_status: Optional[str] = Field(default=None, max_length=32)
@@ -1890,6 +2366,42 @@ class FieldServiceProductUpdateRequest(BaseModel):
     next_pm_date: Optional[str] = Field(default=None, max_length=32)
     last_pm_date: Optional[str] = Field(default=None, max_length=32)
     notes: Optional[str] = Field(default=None, max_length=300)
+
+
+class FieldCustomOptionCreateRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    option_group: str = Field(..., max_length=40)
+    label: str = Field(..., min_length=2, max_length=80)
+    option_code: str = Field("", max_length=40)
+    color_tone: str = Field("blue", max_length=24)
+    sort_order: int = Field(100, ge=0, le=9999)
+    actor_name: str = Field("Desk Operator", max_length=80)
+
+
+class FieldCustomOptionUpdateRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    label: Optional[str] = Field(default=None, max_length=80)
+    color_tone: Optional[str] = Field(default=None, max_length=24)
+    sort_order: Optional[int] = Field(default=None, ge=0, le=9999)
+    is_active: Optional[bool] = None
+
+
+class FieldPresenceHeartbeatRequest(BaseModel):
+    workspace_id: str = Field("demo_field_team", min_length=2, max_length=64)
+    presence_state: str = Field("ONLINE", max_length=24)
+    duty_status: Optional[str] = Field(default=None, max_length=24)
+    gps_sharing_enabled: Optional[bool] = None
+    lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    accuracy_m: float = Field(20.0, ge=0.0, le=50000.0)
+    location_label: str = Field("", max_length=160)
+    current_complaint_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class FieldSwitchUserRequest(BaseModel):
+    workspace_id: str = Field(..., min_length=2, max_length=64)
+    staff_code: str = Field("", max_length=24)
+    pin: str = Field(..., min_length=4, max_length=16)
 
 
 class FieldPricebookItemRequest(BaseModel):
@@ -2038,6 +2550,78 @@ async def register_field_workspace(req: FieldWorkspaceRegisterRequest) -> Dict[s
     }
 
 
+@router.get("/workspace/directory")
+async def get_workspace_staff_directory(
+    workspace_id: str = Query(..., max_length=64),
+) -> Dict[str, Any]:
+    """Return non-PII staff cards for professional mobile/desktop role selection."""
+    ws = _validate_workspace_id(workspace_id)
+    now_dt = datetime.now(timezone.utc)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        ws_row = conn.execute(
+            "SELECT workspace_id, company_name, operator_name FROM field_workspaces WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+        if not ws_row and not ws.startswith("demo_"):
+            raise HTTPException(status_code=404, detail=f"Workspace '{ws}' not found")
+        tm_rows = conn.execute(
+            """
+            SELECT user_code, full_name, role, role_title, territory, duty_status, presence_state, pin_hash, last_seen_at
+            FROM field_team_members
+            WHERE workspace_id = ? AND is_active = 1
+            ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC
+            """,
+            (ws,),
+        ).fetchall()
+        rep_rows = conn.execute(
+            "SELECT rep_code, full_name, role_title, territory, duty_status, presence_state, pin_hash, last_seen_at FROM field_reps WHERE workspace_id = ? AND is_active = 1 ORDER BY rep_code ASC",
+            (ws,),
+        ).fetchall()
+
+    is_demo = ws.startswith("demo_")
+    staff: List[Dict[str, Any]] = []
+    seen = set()
+    for r in tm_rows:
+        code = str(r["user_code"] or "").strip().upper()
+        if not code:
+            continue
+        seen.add(code)
+        staff.append({
+            "staff_code": code,
+            "full_name": r["full_name"],
+            "role": str(r["role"] or "OFFICE").upper(),
+            "role_title": r["role_title"] or "",
+            "territory": r["territory"] or "",
+            "duty_status": str(r["duty_status"] or "OFF_DUTY").upper(),
+            "presence_state": str(r["presence_state"] or "OFFLINE").upper(),
+            "has_pin": True if is_demo else bool(r["pin_hash"]),
+        })
+    for r in rep_rows:
+        code = str(r["rep_code"] or "").strip().upper()
+        if not code or code in seen:
+            continue
+        staff.append({
+            "staff_code": code,
+            "full_name": r["full_name"],
+            "role": "ENGINEER",
+            "role_title": r["role_title"] or "Field Service Engineer",
+            "territory": r["territory"] or "",
+            "duty_status": str(r["duty_status"] or "OFF_DUTY").upper(),
+            "presence_state": str(r["presence_state"] or "OFFLINE").upper(),
+            "has_pin": True if is_demo else bool(r["pin_hash"]),
+        })
+    return {
+        "workspace_id": ws,
+        "company_name": ws_row["company_name"] if ws_row else "Algorise FieldCRM Demo",
+        "owner_name": ws_row["operator_name"] if ws_row else "Ritesh Desai",
+        "is_demo": is_demo,
+        "requires_pin": not is_demo,
+        "server_time": now_dt.isoformat(),
+        "staff": staff,
+    }
+
+
 @router.post("/workspace/login")
 async def login_field_workspace(
     req: FieldWorkspaceLoginRequest,
@@ -2045,6 +2629,8 @@ async def login_field_workspace(
 ) -> Dict[str, Any]:
     ws = _validate_workspace_id(req.workspace_id)
     req_rep = (req.staff_code or req.rep_code or "").strip().upper()
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
     if ws.lower().startswith("demo_"):
         demo_role = "OWNER"
         demo_op = (req.operator_name or "Ritesh Desai").strip()
@@ -2061,20 +2647,26 @@ async def login_field_workspace(
                     demo_role = "TECHNICIAN" if t_role == "ENGINEER" else t_role
                     demo_op = (req.operator_name or tm["full_name"]).strip()
                     demo_rep = tm["rep_code"] or (req_rep if demo_role == "TECHNICIAN" else "")
+                    conn.execute(
+                        "UPDATE field_team_members SET last_seen_at = ?, presence_state = ? WHERE workspace_id = ? AND user_code = ?",
+                        (now, "AT_DESK" if demo_role != "TECHNICIAN" else "ON_DUTY", ws, req_rep),
+                    )
+                    conn.commit()
         return {
             "authenticated": True,
             "workspace_id": ws,
             "company_name": "Algorise FieldCRM Demo",
             "operator_name": demo_op,
             "role": demo_role,
+            "user_code": req_rep,
             "rep_code": demo_rep,
             "session_key": "",
         }
 
-    client_host = request.client.host if request.client else "unknown"
+    client_host = _get_client_ip(request)
     allowed, limit_info = await rate_limiter.check_rate_limit(
         f"field_login:{ws}:{client_host}",
-        limit=10,
+        limit=15,
         window=60,
     )
     if not allowed:
@@ -2084,14 +2676,15 @@ async def login_field_workspace(
             detail=f"Too many login attempts for workspace '{ws}'. Retry in {retry}s.",
         )
 
-    now_dt = datetime.now(timezone.utc)
-    now = now_dt.isoformat()
     exp = (now_dt + timedelta(days=SESSION_TTL_DAYS)).isoformat()
     session_token = f"fld_{secrets.token_urlsafe(24)}"
     token_hash = _hash_token(session_token)
     pin_val = req.pin.strip()
+    lock_key = _lock_key_for_login(ws, req_rep, client_host)
+    pending_evt: Optional[Dict[str, Any]] = None
 
     with _connect() as conn:
+        _assert_not_login_locked(conn, lock_key, now_dt)
         row = conn.execute(
             "SELECT * FROM field_workspaces WHERE workspace_id = ?",
             (ws,),
@@ -2102,7 +2695,7 @@ async def login_field_workspace(
         role = "OWNER"
         rep_code_logged = ""
         user_code_logged = ""
-        op_name = (req.operator_name or row["operator_name"]).strip()
+        op_name = str(row["operator_name"] or "Owner").strip()
         auth_ok = False
 
         if req_rep:
@@ -2112,20 +2705,32 @@ async def login_field_workspace(
             ).fetchone()
             if tm:
                 if not int(tm["is_active"] if tm["is_active"] is not None else 1):
-                    raise HTTPException(status_code=401, detail=f"Staff account {req_rep} is disabled")
+                    raise HTTPException(status_code=403, detail=f"Staff account {req_rep} is disabled")
                 t_role = str(tm["role"] or "OFFICE").upper()
                 resolved_role = "TECHNICIAN" if t_role == "ENGINEER" else t_role
-                if tm["pin_hash"] and tm["pin_salt"]:
-                    if hmac.compare_digest(_hash_pin(pin_val, tm["pin_salt"]), tm["pin_hash"]):
-                        auth_ok = True
-                elif hmac.compare_digest(_hash_pin(pin_val, row["pin_salt"]), row["pin_hash"]):
-                    auth_ok = True
-                if not auth_ok:
-                    raise HTTPException(status_code=401, detail=f"Invalid PIN for {req_rep}")
+                if not (tm["pin_hash"] and tm["pin_salt"]):
+                    _record_login_failure(conn, lock_key, now_dt)
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Personal 4+ digit PIN not set for {req_rep}. Ask Admin to set their PIN in Team Access.",
+                    )
+                if not hmac.compare_digest(_hash_pin(pin_val, tm["pin_salt"]), tm["pin_hash"]):
+                    fails = _record_login_failure(conn, lock_key, now_dt)
+                    if fails >= 5:
+                        raise HTTPException(
+                            status_code=429,
+                            detail="Too many wrong PIN attempts — account locked for 15 minutes.",
+                        )
+                    rem_tries = max(0, 5 - fails)
+                    raise HTTPException(
+                        status_code=401,
+                        detail=f"Invalid PIN for {req_rep}" + (f" ({rem_tries} attempt(s) left before 15m lock)" if fails >= 2 and rem_tries > 0 else ""),
+                    )
+                auth_ok = True
                 role = resolved_role
                 user_code_logged = req_rep
                 rep_code_logged = (tm["rep_code"] or (req_rep if resolved_role == "TECHNICIAN" else "")).upper()
-                op_name = (req.operator_name or tm["full_name"]).strip()
+                op_name = str(tm["full_name"] or req_rep).strip()
             else:
                 rep = conn.execute(
                     "SELECT * FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
@@ -2133,24 +2738,42 @@ async def login_field_workspace(
                 ).fetchone()
                 if not rep or not int(rep["is_active"] if rep["is_active"] is not None else 1):
                     raise HTTPException(status_code=401, detail=f"Active staff/technician {req_rep} not found")
-                if rep["pin_hash"] and rep["pin_salt"]:
-                    if not hmac.compare_digest(_hash_pin(pin_val, rep["pin_salt"]), rep["pin_hash"]):
-                        raise HTTPException(status_code=401, detail=f"Invalid PIN for {req_rep}")
-                    auth_ok = True
-                    role = "TECHNICIAN"
-                    rep_code_logged = req_rep
-                    op_name = (req.operator_name or rep["full_name"]).strip()
-                else:
-                    op_name = (req.operator_name or rep["full_name"]).strip()
+                if not (rep["pin_hash"] and rep["pin_salt"]):
+                    _record_login_failure(conn, lock_key, now_dt)
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Personal 4+ digit PIN not set for {req_rep}. Ask Admin to set their PIN in Team Access.",
+                    )
+                if not hmac.compare_digest(_hash_pin(pin_val, rep["pin_salt"]), rep["pin_hash"]):
+                    fails = _record_login_failure(conn, lock_key, now_dt)
+                    if fails >= 5:
+                        raise HTTPException(
+                            status_code=429,
+                            detail="Too many wrong PIN attempts — account locked for 15 minutes.",
+                        )
+                    raise HTTPException(status_code=401, detail=f"Invalid PIN for {req_rep}")
+                auth_ok = True
+                role = "TECHNICIAN"
+                user_code_logged = req_rep
+                rep_code_logged = req_rep
+                op_name = str(rep["full_name"] or req_rep).strip()
 
         if not auth_ok:
             candidate_hash = _hash_pin(pin_val, row["pin_salt"])
             if not hmac.compare_digest(candidate_hash, row["pin_hash"]):
-                raise HTTPException(status_code=401, detail="Invalid workspace or staff PIN")
-            if req_rep:
-                role = "TECHNICIAN"
-                rep_code_logged = req_rep
+                fails = _record_login_failure(conn, lock_key, now_dt)
+                if fails >= 5:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Too many wrong PIN attempts — account locked for 15 minutes.",
+                    )
+                rem_tries = max(0, 5 - fails)
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid workspace PIN" + (f" ({rem_tries} attempt(s) left before 15m lock)" if fails >= 2 and rem_tries > 0 else ""),
+                )
 
+        _clear_login_failures(conn, lock_key)
         conn.execute("DELETE FROM field_sessions WHERE workspace_id = ? AND expires_at < ?", (ws, now))
         conn.execute(
             """
@@ -2164,7 +2787,27 @@ async def login_field_workspace(
             "UPDATE field_workspaces SET updated_at = ? WHERE workspace_id = ?",
             (now, ws),
         )
+        presence_code = user_code_logged or rep_code_logged
+        if presence_code:
+            p_st = "ON_DUTY" if role == "TECHNICIAN" else "AT_DESK"
+            conn.execute(
+                "UPDATE field_team_members SET last_seen_at = ?, presence_state = CASE WHEN COALESCE(presence_state, 'OFFLINE') = 'OFFLINE' THEN ? ELSE presence_state END WHERE workspace_id = ? AND user_code = ?",
+                (now, p_st, ws, presence_code),
+            )
+            if rep_code_logged:
+                conn.execute(
+                    "UPDATE field_reps SET last_seen_at = ?, presence_state = CASE WHEN COALESCE(presence_state, 'OFFLINE') = 'OFFLINE' THEN 'ON_DUTY' ELSE presence_state END WHERE workspace_id = ? AND rep_code = ?",
+                    (now, ws, rep_code_logged),
+                )
+            pending_evt = _emit_field_sync_event(
+                conn, ws, "presence.updated", "presence", presence_code,
+                rep_code=rep_code_logged, actor_name=op_name,
+                payload={"user_code": presence_code, "presence_state": p_st, "last_seen_at": now},
+                created_at=now,
+            )
         conn.commit()
+    if pending_evt:
+        _broadcast_field_sync_event(ws, pending_evt)
     return {
         "authenticated": True,
         "workspace_id": ws,
@@ -2177,24 +2820,136 @@ async def login_field_workspace(
     }
 
 
+@router.post("/workspace/switch-user")
+async def switch_workspace_user(
+    req: FieldSwitchUserRequest,
+    request: Request,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Authenticate target staff member cleanly and revoke previous session token if valid."""
+    old_ws = _validate_workspace_id(req.workspace_id)
+    login_req = FieldWorkspaceLoginRequest(
+        workspace_id=req.workspace_id,
+        pin=req.pin,
+        staff_code=req.staff_code or "",
+        rep_code=req.staff_code or "",
+    )
+    result = await login_field_workspace(login_req, request)
+    if not old_ws.startswith("demo_") and x_algorise_key:
+        old_hash = _hash_token(x_algorise_key)
+        with _connect() as conn:
+            conn.execute(
+                "DELETE FROM field_sessions WHERE workspace_id = ? AND token_hash = ?",
+                (old_ws, old_hash),
+            )
+            conn.commit()
+    return result
+
+
+@router.get("/workspace/sessions")
+async def list_workspace_sessions(
+    workspace_id: str = Query(..., max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
+    _require_admin(auth, "inspect active mobile and desktop sessions")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    caller_hash = str(auth.get("token_hash") or "")
+    with _connect() as conn:
+        conn.execute("DELETE FROM field_sessions WHERE workspace_id = ? AND expires_at < ?", (ws, now_iso))
+        rows = conn.execute(
+            "SELECT token_hash, operator_name, role, rep_code, user_code, created_at, expires_at FROM field_sessions WHERE workspace_id = ? ORDER BY created_at DESC",
+            (ws,),
+        ).fetchall()
+        conn.commit()
+    sessions = [
+        {
+            "session_id": str(r["token_hash"])[:12],
+            "operator_name": r["operator_name"],
+            "role": r["role"],
+            "rep_code": r["rep_code"] or "",
+            "user_code": r["user_code"] or "",
+            "created_at": r["created_at"],
+            "expires_at": r["expires_at"],
+            "is_current": bool(caller_hash and r["token_hash"] == caller_hash),
+        }
+        for r in rows
+    ]
+    return {"workspace_id": ws, "sessions": sessions}
+
+
+@router.delete("/workspace/sessions/{session_id}")
+async def revoke_workspace_session(
+    session_id: str,
+    workspace_id: str = Query(..., max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_admin(auth, "revoke active device sessions")
+    sid = session_id.strip()
+    caller_hash = str(auth.get("token_hash") or "")
+    with _connect() as conn:
+        if sid.upper() == "ALL_OTHERS":
+            cur = conn.execute(
+                "DELETE FROM field_sessions WHERE workspace_id = ? AND token_hash != ?",
+                (ws, caller_hash),
+            )
+            revoked = cur.rowcount
+        else:
+            if len(sid) < 8 or not re.match(r"^[0-9a-fA-F]+$", sid):
+                raise HTTPException(status_code=400, detail="Invalid session_id prefix")
+            cur = conn.execute(
+                "DELETE FROM field_sessions WHERE workspace_id = ? AND token_hash LIKE ?",
+                (ws, f"{sid.lower()}%"),
+            )
+            revoked = cur.rowcount
+        conn.commit()
+    return {"revoked": revoked, "workspace_id": ws}
+
+
 @router.post("/workspace/logout")
 async def logout_field_workspace(
     workspace_id: str = Query(..., max_length=64),
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
 ) -> Dict[str, Any]:
-    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    ws = _validate_workspace_id(workspace_id)
+    now = datetime.now(timezone.utc).isoformat()
+    pending_evt: Optional[Dict[str, Any]] = None
     if not ws.startswith("demo_") and x_algorise_key:
         tok_hash = _hash_token(x_algorise_key)
         with _connect() as conn:
+            sess = conn.execute(
+                "SELECT operator_name, rep_code, user_code FROM field_sessions WHERE workspace_id = ? AND token_hash = ?",
+                (ws, tok_hash),
+            ).fetchone()
             conn.execute(
                 "DELETE FROM field_sessions WHERE workspace_id = ? AND token_hash = ?",
                 (ws, tok_hash),
             )
             conn.execute(
                 "UPDATE field_workspaces SET session_token_hash = '', updated_at = ? WHERE workspace_id = ? AND session_token_hash = ?",
-                (datetime.now(timezone.utc).isoformat(), ws, tok_hash),
+                (now, ws, tok_hash),
             )
+            if sess:
+                ucode = str(sess["user_code"] or sess["rep_code"] or "").strip().upper()
+                if ucode:
+                    conn.execute(
+                        "UPDATE field_team_members SET presence_state = 'OFFLINE', last_seen_at = ? WHERE workspace_id = ? AND user_code = ?",
+                        (now, ws, ucode),
+                    )
+                    conn.execute(
+                        "UPDATE field_reps SET presence_state = 'OFFLINE', last_seen_at = ? WHERE workspace_id = ? AND rep_code = ?",
+                        (now, ws, ucode),
+                    )
+                    pending_evt = _emit_field_sync_event(
+                        conn, ws, "presence.updated", "presence", ucode,
+                        rep_code=str(sess["rep_code"] or ""), actor_name=str(sess["operator_name"] or "User"),
+                        payload={"user_code": ucode, "presence_state": "OFFLINE", "last_seen_at": now},
+                        created_at=now,
+                    )
             conn.commit()
+    if pending_evt:
+        _broadcast_field_sync_event(ws, pending_evt)
     return {"logged_out": True, "workspace_id": ws}
 
 
@@ -2363,6 +3118,9 @@ async def export_workspace_backup(
             {k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")}
             for r in conn.execute("SELECT * FROM field_team_members WHERE workspace_id = ?", (ws,)).fetchall()
         ]
+        custom_options = [
+            dict(r) for r in conn.execute("SELECT * FROM field_custom_options WHERE workspace_id = ?", (ws,)).fetchall()
+        ]
     return {
         "schema_version": "field_crm_backup_v3",
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -2380,6 +3138,7 @@ async def export_workspace_backup(
         "pricebook_items": pricebook,
         "customers": customers,
         "notification_logs": notifications,
+        "custom_options": custom_options,
     }
 
 
@@ -2574,6 +3333,32 @@ async def restore_workspace_backup(
                         str(att.get("created_at") or now),
                     ),
                 )
+        for opt in bkp.get("custom_options") or []:
+            if isinstance(opt, dict) and opt.get("option_group") and opt.get("option_code"):
+                grp = str(opt["option_group"]).strip().upper()
+                if grp not in VALID_CUSTOM_OPTION_GROUPS:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO field_custom_options
+                    (option_id, workspace_id, option_group, option_code, label, color_tone, sort_order, is_active, created_by, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(opt.get("option_id") or f"OPT-{uuid.uuid4().hex[:8].upper()}"),
+                        ws,
+                        grp,
+                        _normalize_option_code(str(opt["option_code"])),
+                        str(opt.get("label") or opt["option_code"]),
+                        str(opt.get("color_tone") or "blue"),
+                        int(opt.get("sort_order") or 100),
+                        int(opt.get("is_active", 1)),
+                        str(opt.get("created_by") or "Restore"),
+                        str(opt.get("created_at") or now),
+                        str(opt.get("updated_at") or now),
+                    ),
+                )
+        restored_counts["custom_options"] = len(bkp.get("custom_options") or [])
         conn.commit()
     return {"restored": True, "workspace_id": ws, "counts": restored_counts}
 
@@ -2698,26 +3483,45 @@ async def get_field_overview(
                 (ws,),
             ).fetchall()
         ]
+        all_team_rows = conn.execute(
+            "SELECT * FROM field_team_members WHERE workspace_id = ? ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC",
+            (ws,),
+        ).fetchall()
+        role_by_code = {
+            str(r["user_code"] or "").strip().upper(): str(r["role_title"] or r["role"] or "").strip()
+            for r in all_team_rows
+        }
+        for c in complaints:
+            arc = str(c.get("assigned_rep_code") or "").strip().upper()
+            if not str(c.get("assigned_rep_role") or "").strip() and arc:
+                c["assigned_rep_role"] = role_by_code.get(arc) or "Field Service Engineer"
         team_members = [] if is_tech else [
             {
                 **{k: v for k, v in dict(r).items() if k not in ("pin_salt", "pin_hash")},
                 "has_pin": bool(r["pin_hash"]),
             }
-            for r in conn.execute(
-                "SELECT * FROM field_team_members WHERE workspace_id = ? ORDER BY CASE role WHEN 'ADMIN' THEN 0 WHEN 'OFFICE' THEN 1 ELSE 2 END, user_code ASC",
-                (ws,),
-            ).fetchall()
+            for r in all_team_rows
         ]
+        custom_options = _get_ws_custom_options(conn, ws)
+        now_dt = datetime.now(timezone.utc)
+        team_presence = _build_team_presence(conn, ws, now_dt)
+        sync_seq_row = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM field_sync_events WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+        sync_seq = int(sync_seq_row["max_seq"] or 0) if sync_seq_row else 0
         if is_tech and caller_rep:
             complaint_counts = {st: 0 for st in VALID_COMPLAINT_STATUSES}
+            for opt in custom_options:
+                if opt.get("option_group") == "COMPLAINT_STATUS":
+                    complaint_counts.setdefault(str(opt["option_code"]).upper(), 0)
             for c in complaints:
-                if c["status"] in complaint_counts:
-                    complaint_counts[c["status"]] += 1
+                st_key = str(c.get("status") or "").upper()
+                if st_key:
+                    complaint_counts[st_key] = complaint_counts.get(st_key, 0) + 1
             complaint_counts["ALL_COMPLAINS"] = len(complaints)
         else:
             complaint_counts = _compute_complaint_counts(conn, ws)
-
-    now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat()
     today_local = (now_dt + timedelta(minutes=int((ws_row["tz_offset_min"] if ws_row else 330) or 330))).date().isoformat()
     expiring_assets: List[Dict[str, Any]] = []
@@ -2825,9 +3629,412 @@ async def get_field_overview(
         "expiring_assets": expiring_assets,
         "reps": reps,
         "team_members": team_members,
+        "team_presence": team_presence,
+        "custom_options": custom_options,
+        "sync_seq": sync_seq,
         "recent_pings": pings,
         "leads": leads,
     }
+
+
+# ---------------------------------------------------------------------------
+# Custom Field Taxonomy, Live Team Presence & Real-Time SSE/Delta Sync
+# ---------------------------------------------------------------------------
+
+
+@router.get("/custom-options")
+async def list_custom_options(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    option_group: str = Query("", max_length=40),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws = await _authorize_workspace(workspace_id, x_algorise_key)
+    grp = option_group.strip().upper()
+    if grp and grp not in VALID_CUSTOM_OPTION_GROUPS:
+        raise HTTPException(status_code=400, detail=f"option_group must be one of {VALID_CUSTOM_OPTION_GROUPS}")
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        options = _get_ws_custom_options(conn, ws, grp)
+    return {"workspace_id": ws, "option_group": grp, "custom_options": options}
+
+
+@router.post("/custom-options")
+async def create_custom_option(
+    req: FieldCustomOptionCreateRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "create custom CRM types and dropdown options")
+    grp = req.option_group.strip().upper()
+    if grp not in VALID_CUSTOM_OPTION_GROUPS:
+        raise HTTPException(status_code=400, detail=f"option_group must be one of {VALID_CUSTOM_OPTION_GROUPS}")
+    lbl = req.label.strip()
+    if len(lbl) < 2:
+        raise HTTPException(status_code=400, detail="Custom label must be at least 2 characters")
+    code = _normalize_option_code(req.option_code or lbl)
+    if len(code) < 2:
+        raise HTTPException(status_code=400, detail="Custom option code must have at least 2 alphanumeric characters")
+    tone = (req.color_tone or "blue").strip().lower()
+    if tone not in ("slate", "blue", "emerald", "amber", "rose", "indigo", "cyan", "teal", "violet"):
+        tone = "blue"
+    actor = _safe_actor(req.actor_name, auth)
+    now = datetime.now(timezone.utc).isoformat()
+    oid = f"OPT-{uuid.uuid4().hex[:8].upper()}"
+
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        existing = conn.execute(
+            "SELECT * FROM field_custom_options WHERE workspace_id = ? AND option_group = ? AND option_code = ?",
+            (ws, grp, code),
+        ).fetchone()
+        if existing:
+            oid = str(existing["option_id"])
+            conn.execute(
+                """
+                UPDATE field_custom_options
+                SET label = ?, color_tone = ?, sort_order = ?, is_active = 1, updated_at = ?
+                WHERE option_id = ?
+                """,
+                (lbl, tone, int(req.sort_order or 100), now, oid),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO field_custom_options
+                (option_id, workspace_id, option_group, option_code, label, color_tone, sort_order, is_active, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                """,
+                (oid, ws, grp, code, lbl, tone, int(req.sort_order or 100), actor, now, now),
+            )
+        row = dict(conn.execute("SELECT * FROM field_custom_options WHERE option_id = ?", (oid,)).fetchone())
+        evt = _emit_field_sync_event(
+            conn, ws, "custom_option.upserted", "custom_option", oid,
+            actor_name=actor, payload={"option": row}, created_at=now,
+        )
+        all_opts = _get_ws_custom_options(conn, ws)
+        conn.commit()
+    _broadcast_field_sync_event(ws, evt)
+    return {"created": True, "option": row, "custom_options": all_opts, "sync_seq": evt["seq"]}
+
+
+@router.patch("/custom-options/{option_id}")
+async def update_custom_option(
+    option_id: str,
+    req: FieldCustomOptionUpdateRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "modify custom CRM options")
+    oid = option_id.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_custom_options WHERE option_id = ? AND workspace_id = ?",
+            (oid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Custom option not found")
+        lbl = req.label.strip() if req.label is not None else str(cur["label"])
+        if len(lbl) < 2:
+            raise HTTPException(status_code=400, detail="Custom label must be at least 2 characters")
+        tone = req.color_tone.strip().lower() if req.color_tone is not None else str(cur["color_tone"] or "blue")
+        sort_ord = int(req.sort_order) if req.sort_order is not None else int(cur["sort_order"] or 100)
+        act_int = (1 if req.is_active else 0) if req.is_active is not None else int(cur["is_active"] if cur["is_active"] is not None else 1)
+        conn.execute(
+            "UPDATE field_custom_options SET label = ?, color_tone = ?, sort_order = ?, is_active = ?, updated_at = ? WHERE option_id = ?",
+            (lbl, tone, sort_ord, act_int, now, oid),
+        )
+        row = dict(conn.execute("SELECT * FROM field_custom_options WHERE option_id = ?", (oid,)).fetchone())
+        evt = _emit_field_sync_event(
+            conn, ws, "custom_option.upserted", "custom_option", oid,
+            actor_name=str(auth.get("actor_name") or "Operator"), payload={"option": row}, created_at=now,
+        )
+        conn.commit()
+    _broadcast_field_sync_event(ws, evt)
+    return {"updated": True, "option": row, "sync_seq": evt["seq"]}
+
+
+@router.delete("/custom-options/{option_id}")
+async def delete_custom_option(
+    option_id: str,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
+    _require_non_tech(auth, "remove custom CRM options")
+    oid = option_id.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "SELECT * FROM field_custom_options WHERE option_id = ? AND workspace_id = ?",
+            (oid, ws),
+        ).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Custom option not found")
+        conn.execute("UPDATE field_custom_options SET is_active = 0, updated_at = ? WHERE option_id = ?", (now, oid))
+        evt = _emit_field_sync_event(
+            conn, ws, "custom_option.deleted", "custom_option", oid,
+            actor_name=str(auth.get("actor_name") or "Operator"), payload={"option_id": oid}, created_at=now,
+        )
+        conn.commit()
+    _broadcast_field_sync_event(ws, evt)
+    return {"deleted": True, "option_id": oid, "sync_seq": evt["seq"]}
+
+
+@router.post("/presence/heartbeat")
+async def update_member_presence_heartbeat(
+    req: FieldPresenceHeartbeatRequest,
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Update live duty stage, optional mobile GPS dot (with TA/DA jitter guard), and broadcast across users."""
+    ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    caller_code = str(auth.get("user_code") or auth.get("rep_code") or "").strip().upper()
+    if not caller_code:
+        role_up = str(auth.get("role") or "OWNER").upper()
+        caller_code = "ADM-01" if role_up in ("OWNER", "ADMIN") else ("OFF-01" if role_up == "OFFICE" else "")
+    pstate = req.presence_state.strip().upper()
+    if pstate not in VALID_PRESENCE_STATES:
+        raise HTTPException(status_code=400, detail=f"presence_state must be one of {VALID_PRESENCE_STATES}")
+
+    ta_da_ping_logged = False
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        if not caller_code:
+            presence = _build_team_presence(conn, ws, now_dt)
+            return {"updated": False, "team_presence": presence}
+        tm = conn.execute(
+            "SELECT * FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+            (ws, caller_code),
+        ).fetchone()
+        rep = conn.execute(
+            "SELECT * FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+            (ws, caller_code),
+        ).fetchone()
+        cur_cid = (
+            req.current_complaint_id.strip().upper()
+            if req.current_complaint_id is not None
+            else str((tm["current_complaint_id"] if tm else "") or "")
+        )
+        cur_tno = ""
+        cur_cust = ""
+        if cur_cid:
+            crow = conn.execute(
+                "SELECT ticket_no, customer_name FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
+                (cur_cid, ws),
+            ).fetchone()
+            if crow:
+                cur_tno = str(crow["ticket_no"] or "")
+                cur_cust = str(crow["customer_name"] or "")
+        duty_val = str((tm["duty_status"] if tm else (rep["duty_status"] if rep else "ON_DUTY")) or "ON_DUTY").upper()
+        if req.duty_status is not None and req.duty_status.strip().upper() in ("ON_DUTY", "OFF_DUTY"):
+            duty_val = req.duty_status.strip().upper()
+        elif pstate == "OFFLINE":
+            duty_val = "OFF_DUTY"
+        elif pstate in ("ON_DUTY", "EN_ROUTE", "ON_JOB"):
+            duty_val = "ON_DUTY"
+
+        has_coords = req.lat is not None and req.lng is not None and req.accuracy_m <= 250.0
+        lbl = req.location_label.strip() or (f"{req.lat:.4f}, {req.lng:.4f}" if has_coords else "")
+        gps_flag = (1 if req.gps_sharing_enabled else 0) if req.gps_sharing_enabled is not None else (1 if has_coords else int((tm["gps_sharing_enabled"] if tm else 0) or 0))
+
+        # Stationary GPS jitter guard: live map dot always updates, TA/DA billing ping only on >= 150m displacement with acc <= 65m
+        if has_coords and rep and duty_val == "ON_DUTY" and req.accuracy_m <= 65.0:
+            prev_lat = rep["last_lat"]
+            prev_lng = rep["last_lng"]
+            disp = _haversine_km(float(prev_lat), float(prev_lng), float(req.lat), float(req.lng)) if (prev_lat is not None and prev_lng is not None) else 0.0
+            if prev_lat is None or disp >= 0.15:
+                _record_gps_ping_tx(
+                    conn, ws, rep, "GPS_PING", float(req.lat), float(req.lng),
+                    float(req.accuracy_m), lbl, "Auto live route ping", now,
+                )
+                ta_da_ping_logged = True
+
+        if tm:
+            conn.execute(
+                """
+                UPDATE field_team_members
+                SET presence_state = ?, duty_status = ?, last_seen_at = ?, gps_sharing_enabled = ?,
+                    last_lat = COALESCE(?, last_lat), last_lng = COALESCE(?, last_lng),
+                    last_accuracy_m = COALESCE(?, last_accuracy_m),
+                    last_label = CASE WHEN ? != '' THEN ? ELSE last_label END,
+                    last_ping_at = CASE WHEN ? THEN ? ELSE last_ping_at END,
+                    current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ?, updated_at = ?
+                WHERE member_id = ?
+                """,
+                (
+                    pstate, duty_val, now, gps_flag,
+                    req.lat if has_coords else None, req.lng if has_coords else None,
+                    req.accuracy_m if has_coords else None,
+                    lbl, lbl,
+                    1 if has_coords else 0, now,
+                    cur_cid, cur_tno, cur_cust, now, tm["member_id"],
+                ),
+            )
+        if rep:
+            conn.execute(
+                """
+                UPDATE field_reps
+                SET presence_state = ?, duty_status = ?, last_seen_at = ?, gps_sharing_enabled = ?,
+                    last_lat = COALESCE(?, last_lat), last_lng = COALESCE(?, last_lng),
+                    last_accuracy_m = COALESCE(?, last_accuracy_m),
+                    last_label = CASE WHEN ? != '' THEN ? ELSE last_label END,
+                    last_ping_at = CASE WHEN ? THEN ? ELSE last_ping_at END,
+                    current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ?
+                WHERE rep_id = ?
+                """,
+                (
+                    pstate, duty_val, now, gps_flag,
+                    req.lat if has_coords else None, req.lng if has_coords else None,
+                    req.accuracy_m if has_coords else None,
+                    lbl, lbl,
+                    1 if has_coords else 0, now,
+                    cur_cid, cur_tno, cur_cust, rep["rep_id"],
+                ),
+            )
+
+        presence = _build_team_presence(conn, ws, now_dt)
+        evt = _emit_field_sync_event(
+            conn, ws, "presence.updated", "presence", caller_code,
+            rep_code=caller_code if str(auth.get("role") or "").upper() in ("TECHNICIAN", "ENGINEER") else "",
+            actor_name=str(auth.get("actor_name") or caller_code),
+            payload={"user_code": caller_code, "presence_state": pstate, "duty_status": duty_val, "team_presence": presence},
+            created_at=now,
+        )
+        conn.commit()
+    _broadcast_field_sync_event(ws, evt)
+    return {
+        "updated": True,
+        "user_code": caller_code,
+        "presence_state": pstate,
+        "ta_da_ping_logged": ta_da_ping_logged,
+        "team_presence": presence,
+        "sync_seq": evt["seq"],
+    }
+
+
+@router.get("/delta")
+async def get_field_sync_delta(
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    since_seq: int = Query(0, ge=0),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+) -> Dict[str, Any]:
+    """Incremental live sync feed for 5s mobile fallback polling & reconnect catch-up."""
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
+    now_dt = datetime.now(timezone.utc)
+    with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        rows = conn.execute(
+            "SELECT * FROM field_sync_events WHERE workspace_id = ? AND seq > ? ORDER BY seq ASC LIMIT 120",
+            (ws, since_seq),
+        ).fetchall()
+        max_row = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) AS m FROM field_sync_events WHERE workspace_id = ?",
+            (ws,),
+        ).fetchone()
+        latest_seq = int(max_row["m"] or 0) if max_row else since_seq
+        team_presence = _build_team_presence(conn, ws, now_dt)
+        counts = _compute_complaint_counts(conn, ws)
+
+    events: List[Dict[str, Any]] = []
+    for r in rows:
+        try:
+            pl = json.loads(r["payload_json"] or "{}")
+        except Exception:
+            pl = {}
+        ev_obj = {
+            "seq": int(r["seq"]),
+            "workspace_id": ws,
+            "event_type": r["event_type"],
+            "entity_type": r["entity_type"],
+            "entity_id": r["entity_id"],
+            "rep_code": r["rep_code"] or "",
+            "actor_name": r["actor_name"] or "System",
+            "payload": pl,
+            "created_at": r["created_at"],
+        }
+        if _event_visible_to_subscriber(ev_obj, auth):
+            events.append(ev_obj)
+    return {
+        "workspace_id": ws,
+        "since_seq": since_seq,
+        "latest_seq": latest_seq,
+        "events": events,
+        "team_presence": team_presence,
+        "complaint_counts": counts,
+    }
+
+
+@router.get("/stream")
+async def stream_field_workspace_events(
+    request: Request,
+    workspace_id: str = Query("demo_field_team", max_length=64),
+    last_seq: int = Query(0, ge=0),
+    x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+    last_event_id: str = Header("", alias="Last-Event-ID"),
+) -> StreamingResponse:
+    """Real-time SSE event stream authenticated via X-Algorise-Key header (no token in URL)."""
+    ws, auth = await _resolve_auth(workspace_id, x_algorise_key)
+    effective_last_seq = last_seq
+    if not effective_last_seq and last_event_id.strip().isdigit():
+        effective_last_seq = int(last_event_id.strip())
+
+    queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+    sub_entry = (queue, auth)
+    _FIELD_STREAM_SUBSCRIBERS.setdefault(ws, []).append(sub_entry)
+
+    async def event_generator() -> AsyncIterator[str]:
+        nonlocal effective_last_seq
+        try:
+            with _connect() as conn:
+                _ensure_field_workspace(conn, ws)
+                missed_rows = conn.execute(
+                    "SELECT * FROM field_sync_events WHERE workspace_id = ? AND seq > ? ORDER BY seq ASC LIMIT 60",
+                    (ws, effective_last_seq),
+                ).fetchall()
+            for r in missed_rows:
+                try:
+                    pl = json.loads(r["payload_json"] or "{}")
+                except Exception:
+                    pl = {}
+                ev_obj = {
+                    "seq": int(r["seq"]),
+                    "workspace_id": ws,
+                    "event_type": r["event_type"],
+                    "entity_type": r["entity_type"],
+                    "entity_id": r["entity_id"],
+                    "rep_code": r["rep_code"] or "",
+                    "actor_name": r["actor_name"] or "System",
+                    "payload": pl,
+                    "created_at": r["created_at"],
+                }
+                if _event_visible_to_subscriber(ev_obj, auth):
+                    effective_last_seq = max(effective_last_seq, ev_obj["seq"])
+                    yield f"id: {ev_obj['seq']}\nevent: {ev_obj['event_type']}\ndata: {json.dumps(ev_obj, default=str)}\n\n"
+            yield f"event: connected\ndata: {json.dumps({'workspace_id': ws, 'latest_seq': effective_last_seq})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    evt = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield f"id: {evt['seq']}\nevent: {evt['event_type']}\ndata: {json.dumps(evt, default=str)}\n\n"
+                except asyncio.TimeoutError:
+                    yield f": keepalive {datetime.now(timezone.utc).isoformat()}\n\n"
+        finally:
+            subs = _FIELD_STREAM_SUBSCRIBERS.get(ws)
+            if subs and sub_entry in subs:
+                subs.remove(sub_entry)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/team")
@@ -2910,7 +4117,12 @@ async def enroll_team_preset(
                 now=now,
             )
             saved.append(res)
+        evt = _emit_field_sync_event(
+            conn, ws, "team.updated", "team", ws,
+            actor_name=str(auth.get("actor_name") or "Admin"), payload={"enrolled_count": len(saved)}, created_at=now,
+        )
         conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return {"saved": True, "enrolled_count": len(saved), "team_members": saved}
 
 
@@ -2947,7 +4159,12 @@ async def update_team_member(
         )
         if req.pin is not None or not next_active:
             _revoke_member_sessions(conn, ws, code)
+        evt = _emit_field_sync_event(
+            conn, ws, "team.updated", "team", code,
+            actor_name=str(auth.get("actor_name") or "Admin"), payload={"user_code": code, "member": member}, created_at=now,
+        )
         conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return {"updated": True, "member": member}
 
 
@@ -2971,7 +4188,12 @@ async def delete_team_member(
         if cur["rep_code"]:
             conn.execute("UPDATE field_reps SET is_active = 0 WHERE workspace_id = ? AND rep_code = ?", (ws, cur["rep_code"]))
         _revoke_member_sessions(conn, ws, code)
+        evt = _emit_field_sync_event(
+            conn, ws, "team.updated", "team", code,
+            actor_name=str(auth.get("actor_name") or "Admin"), payload={"user_code": code, "deleted": True},
+        )
         conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return {"deleted": True, "user_code": code}
 
 
@@ -3558,7 +4780,7 @@ async def list_field_complaints(
             sql.append("AND COALESCE(archived_at, '') = ''")
         st_raw = status.strip().upper()
         if st_raw and st_raw != "ALL_COMPLAINS":
-            st = _normalize_complaint_status(st_raw)
+            st = _normalize_complaint_status_ws(conn, ws, st_raw)
             sql.append("AND status = ?")
             params.append(st)
         pr = priority.strip().upper()
@@ -3635,7 +4857,7 @@ async def bulk_action_complaints(
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
 
-    new_st: Optional[str] = _normalize_complaint_status(req.status) if req.status else None
+    new_st: Optional[str] = None
     new_prio: Optional[str] = None
     if req.priority:
         cand_pr = req.priority.strip().upper()
@@ -3646,17 +4868,22 @@ async def bulk_action_complaints(
 
     updated_ids: List[str] = []
     with _connect() as conn:
+        _ensure_field_workspace(conn, ws)
+        if req.status:
+            new_st = _normalize_complaint_status_ws(conn, ws, req.status)
         sla_cfg = _get_ws_sla_params(conn, ws)
         rep_code_set: Optional[str] = None
         rep_name_set = ""
+        rep_role_set = ""
         if req.assigned_rep_code is not None:
             rep_code_set = req.assigned_rep_code.strip().upper()
             if rep_code_set:
                 rep = conn.execute(
-                    "SELECT full_name FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                    "SELECT full_name, role_title FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
                     (ws, rep_code_set),
                 ).fetchone()
                 rep_name_set = rep["full_name"] if rep else rep_code_set
+                rep_role_set = str((rep["role_title"] if rep else "") or "Field Service Engineer")
 
         for raw_cid in req.complaint_ids:
             cid = str(raw_cid or "").strip().upper()
@@ -3673,6 +4900,7 @@ async def bulk_action_complaints(
             eff_pr = new_prio or str(cur["priority"] or "NORMAL")
             eff_rc = rep_code_set if rep_code_set is not None else str(cur["assigned_rep_code"] or "")
             eff_rn = rep_name_set if rep_code_set is not None else str(cur["assigned_rep_name"] or "")
+            eff_rr = rep_role_set if rep_code_set is not None else str((cur["assigned_rep_role"] if "assigned_rep_role" in cur.keys() else "") or "")
             eff_slot = norm_slot if norm_slot is not None else str(cur["scheduled_start_at"] or "")
             eff_sched_lbl = _format_schedule_label(eff_slot) if norm_slot else str(cur["scheduled_at"] or "")
             res_at = (cur["resolved_at"] or now) if eff_st in TERMINAL_COMPLAINT_STATUSES else ""
@@ -3680,12 +4908,12 @@ async def bulk_action_complaints(
             conn.execute(
                 """
                 UPDATE field_complaints
-                SET status=?, priority=?, assigned_rep_code=?, assigned_rep_name=?,
+                SET status=?, priority=?, assigned_rep_code=?, assigned_rep_name=?, assigned_rep_role=?,
                     scheduled_start_at=?, scheduled_at=?, sla_due_at=?, sla_paused_at=?, sla_paused_minutes=?,
-                    resolved_at=?, updated_at=?
+                    resolved_at=?, version=COALESCE(version, 1)+1, updated_at=?
                 WHERE complaint_id=?
                 """,
-                (eff_st, eff_pr, eff_rc, eff_rn, eff_slot, eff_sched_lbl, sla_due, sla_paused_at, paused_min, res_at, now, cid),
+                (eff_st, eff_pr, eff_rc, eff_rn, eff_rr, eff_slot, eff_sched_lbl, sla_due, sla_paused_at, paused_min, res_at, now, cid),
             )
             conn.execute(
                 """
@@ -3696,9 +4924,14 @@ async def bulk_action_complaints(
                 (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, old_st, eff_st, actor, f"Bulk update ({eff_st}, {eff_rc or 'Unassigned'})", now),
             )
             updated_ids.append(cid)
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.bulk_updated", "complaint", ws,
+            actor_name=actor, payload={"updated_ids": updated_ids, "status": new_st}, created_at=now,
+        )
         conn.commit()
         counts = _compute_complaint_counts(conn, ws)
-    return {"updated_count": len(updated_ids), "updated_ids": updated_ids, "complaint_counts": counts}
+    _broadcast_field_sync_event(ws, evt)
+    return {"updated_count": len(updated_ids), "updated_ids": updated_ids, "complaint_counts": counts, "sync_seq": evt["seq"]}
 
 
 @router.get("/complaints/duplicates")
@@ -3833,6 +5066,13 @@ async def get_field_complaint_detail(
             ).fetchall()
         ]
     comp = dict(row)
+    if not str(comp.get("assigned_rep_role") or "").strip() and comp.get("assigned_rep_code"):
+        with _connect() as conn:
+            tm_r = conn.execute(
+                "SELECT role_title, role FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+                (ws, str(comp["assigned_rep_code"]).strip().upper()),
+            ).fetchone()
+            comp["assigned_rep_role"] = (tm_r["role_title"] or tm_r["role"]) if tm_r else "Field Service Engineer"
     comp["otp_active"] = bool(comp.get("closure_otp"))
     if _is_tech_role(auth.get("role")):
         comp["closure_otp"] = ""
@@ -3847,18 +5087,22 @@ async def create_field_complaint(
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     actor = _safe_actor(req.actor_name, auth)
+    c_name = req.customer_name.strip()
+    p_name = req.product_name.strip()
+    i_sum = req.issue_summary.strip()
+    if len(c_name) < 2 or len(p_name) < 2 or len(i_sum) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Customer Name, Product/Model Name, and Fault Summary each require at least 2 characters.",
+        )
     if x_idempotency_key:
         with _connect() as conn:
             cached = _check_idempotency(conn, x_idempotency_key, ws, "create_complaint")
             if cached:
                 return cached
-    st = _normalize_complaint_status(req.status)
     prio = req.priority.strip().upper()
     if prio not in VALID_PRIORITIES:
         raise HTTPException(status_code=400, detail=f"priority must be one of {VALID_PRIORITIES}")
-    rc_cause = (req.root_cause or "").strip().upper()
-    if rc_cause not in VALID_ROOT_CAUSES:
-        raise HTTPException(status_code=400, detail=f"root_cause must be one of {VALID_ROOT_CAUSES}")
 
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
@@ -3871,19 +5115,20 @@ async def create_field_complaint(
     pay_st = req.payment_status.strip().upper()
     if pay_st not in VALID_PAYMENT_STATUSES:
         raise HTTPException(status_code=400, detail=f"payment_status must be one of {VALID_PAYMENT_STATUSES}")
-    pay_mode = req.payment_mode.strip().upper()
-    if pay_mode not in VALID_PAYMENT_MODES:
-        raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
     paid_amt = str(_dec2(req.paid_amount_inr))
-    res_at = now if st in TERMINAL_COMPLAINT_STATUSES else ""
-    paused_at = now if st in PAUSED_COMPLAINT_STATUSES else ""
 
+    pending_evt: Optional[Dict[str, Any]] = None
     with _connect() as conn:
         _ensure_field_workspace(conn, ws)
+        st = _normalize_complaint_status_ws(conn, ws, req.status)
+        rc_cause = _validate_root_cause_ws(conn, ws, req.root_cause)
+        pay_mode = _validate_payment_mode_ws(conn, ws, req.payment_mode)
+        res_at = now if st in TERMINAL_COMPLAINT_STATUSES else ""
+        paused_at = now if st in PAUSED_COMPLAINT_STATUSES else ""
         sla_cfg = _get_ws_sla_params(conn, ws)
         sla_due = _compute_sla_due_at(prio, now_dt, req.sla_hours, **sla_cfg)
         dupes = _find_duplicate_complaints(
-            conn, ws, req.customer_phone, req.serial_no, req.product_name
+            conn, ws, req.customer_phone, req.serial_no, p_name
         )
         if dupes and req.strict_duplicate_check:
             raise HTTPException(
@@ -3900,7 +5145,7 @@ async def create_field_complaint(
             ).fetchone()
             matched_asset = dict(arow) if arow else None
         if not matched_asset:
-            matched_asset = _find_matching_asset(conn, ws, req.serial_no, req.customer_phone, req.customer_name, req.product_name)
+            matched_asset = _find_matching_asset(conn, ws, req.serial_no, req.customer_phone, c_name, p_name)
             if matched_asset:
                 linked_asset_id = str(matched_asset["asset_id"])
 
@@ -3915,12 +5160,18 @@ async def create_field_complaint(
         schedule_conflicts = _find_schedule_conflicts(conn, ws, rc, norm_start, req.scheduled_duration_min)
 
         rep_name = ""
+        rep_role = ""
         if rc:
             rep = conn.execute(
-                "SELECT full_name FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                "SELECT full_name, role_title FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
                 (ws, rc),
             ).fetchone()
-            rep_name = rep["full_name"] if rep else rc
+            tm_r = conn.execute(
+                "SELECT full_name, role_title, role FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+                (ws, rc),
+            ).fetchone()
+            rep_name = (rep["full_name"] if rep else (tm_r["full_name"] if tm_r else rc))
+            rep_role = str((tm_r["role_title"] if tm_r else (rep["role_title"] if rep else "")) or "Field Service Engineer")
 
         for attempt in range(4):
             try:
@@ -3930,19 +5181,22 @@ async def create_field_complaint(
                     """
                     INSERT INTO field_complaints
                     (complaint_id, workspace_id, ticket_no, customer_name, customer_phone, customer_address, city,
-                     product_name, serial_no, issue_summary, status, priority, assigned_rep_code, assigned_rep_name,
-                     quotation_amount_inr, vendor_or_courier, scheduled_at, sla_due_at, resolution_notes,
+                     product_name, device_category, service_category, serial_no, issue_summary, status, priority,
+                     assigned_rep_code, assigned_rep_name, assigned_rep_role, quotation_amount_inr, vendor_or_courier,
+                     scheduled_at, sla_due_at, resolution_notes, completion_remarks, customer_closure_notes,
                      created_at, updated_at, resolved_at, tracking_token, root_cause, sla_paused_at, customer_lat, customer_lng,
                      customer_gstin, customer_state_code, payment_status, payment_mode, paid_amount_inr, payment_ref,
-                     billing_type, asset_id, scheduled_start_at, scheduled_duration_min)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     billing_type, asset_id, scheduled_start_at, scheduled_duration_min, version)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                     """,
                     (
-                        cid, ws, tno, req.customer_name.strip(), req.customer_phone.strip(),
-                        req.customer_address.strip(), req.city.strip(), req.product_name.strip(),
-                        req.serial_no.strip(), req.issue_summary.strip(), st, prio, rc, rep_name,
+                        cid, ws, tno, c_name, req.customer_phone.strip(),
+                        req.customer_address.strip(), req.city.strip(), p_name,
+                        req.device_category.strip(), req.service_category.strip(),
+                        req.serial_no.strip(), i_sum, st, prio, rc, rep_name, rep_role,
                         q_amt, req.vendor_or_courier.strip(), sched_text, sla_due,
-                        req.resolution_notes.strip(), now, now, res_at, tok, rc_cause, paused_at,
+                        req.resolution_notes.strip(), req.completion_remarks.strip(), req.customer_closure_notes.strip(),
+                        now, now, res_at, tok, rc_cause, paused_at,
                         req.customer_lat, req.customer_lng,
                         req.customer_gstin.strip().upper(), req.customer_state_code.strip() or "24",
                         pay_st, pay_mode, paid_amt, req.payment_ref.strip(),
@@ -3973,6 +5227,10 @@ async def create_field_complaint(
                         now,
                     ),
                 )
+                pending_evt = _emit_field_sync_event(
+                    conn, ws, "complaint.created", "complaint", cid,
+                    rep_code=rc, actor_name=actor, payload={"ticket_no": tno, "status": st, "customer_name": c_name}, created_at=now,
+                )
                 conn.commit()
                 break
             except sqlite3.IntegrityError:
@@ -3988,10 +5246,13 @@ async def create_field_complaint(
             "complaint_counts": counts,
             "possible_duplicates": dupes,
             "schedule_conflicts": schedule_conflicts,
+            "sync_seq": pending_evt["seq"] if pending_evt else 0,
         }
         if x_idempotency_key:
             _save_idempotency(conn, x_idempotency_key, ws, "create_complaint", out, now)
             conn.commit()
+    if pending_evt:
+        _broadcast_field_sync_event(ws, pending_evt)
     return out
 
 
@@ -4000,6 +5261,7 @@ async def update_field_complaint(
     complaint_id: str,
     req: FieldComplaintUpdateRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+    if_match: str = Header("", alias="If-Match"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     if _is_tech_role(auth.get("role")):
@@ -4014,6 +5276,7 @@ async def update_field_complaint(
     cid = complaint_id.strip().upper()
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
+    exp_ver = _parse_expected_version(req.expected_version, if_match)
 
     with _connect() as conn:
         cur = conn.execute(
@@ -4023,9 +5286,24 @@ async def update_field_complaint(
         if not cur:
             raise HTTPException(status_code=404, detail="Complaint not found")
         _assert_ticket_access(auth, cur)
+        cur_ver = int(cur["version"] or 1)
+        if exp_ver is not None and exp_ver != cur_ver:
+            srv_c = dict(cur)
+            if _is_tech_role(auth.get("role")):
+                srv_c["closure_otp"] = ""
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "VERSION_CONFLICT",
+                    "message": f"{cur['ticket_no']} was modified by another user (v{cur_ver}). Review latest changes before saving.",
+                    "server_version": cur_ver,
+                    "server_updated_at": cur["updated_at"],
+                    "server_complaint": srv_c,
+                },
+            )
 
         old_status = str(cur["status"] or "")
-        new_status = _normalize_complaint_status(req.status) if req.status is not None else old_status
+        new_status = _normalize_complaint_status_ws(conn, ws, req.status) if req.status is not None else old_status
 
         new_prio = str(cur["priority"] or "NORMAL")
         if req.priority is not None:
@@ -4036,23 +5314,27 @@ async def update_field_complaint(
 
         new_root_cause = str(cur["root_cause"] or "")
         if req.root_cause is not None:
-            cand_rc = req.root_cause.strip().upper()
-            if cand_rc not in VALID_ROOT_CAUSES:
-                raise HTTPException(status_code=400, detail=f"root_cause must be one of {VALID_ROOT_CAUSES}")
-            new_root_cause = cand_rc
+            new_root_cause = _validate_root_cause_ws(conn, ws, req.root_cause)
 
         rep_code = cur["assigned_rep_code"]
         rep_name = cur["assigned_rep_name"]
+        rep_role = cur["assigned_rep_role"] if "assigned_rep_role" in cur.keys() else ""
         if req.assigned_rep_code is not None:
             rep_code = req.assigned_rep_code.strip().upper()
             if rep_code:
                 rep = conn.execute(
-                    "SELECT full_name FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
+                    "SELECT full_name, role_title FROM field_reps WHERE workspace_id = ? AND rep_code = ?",
                     (ws, rep_code),
                 ).fetchone()
-                rep_name = rep["full_name"] if rep else rep_code
+                tm_r = conn.execute(
+                    "SELECT full_name, role_title, role FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+                    (ws, rep_code),
+                ).fetchone()
+                rep_name = rep["full_name"] if rep else (tm_r["full_name"] if tm_r else rep_code)
+                rep_role = str((tm_r["role_title"] if tm_r else (rep["role_title"] if rep else "")) or "Field Service Engineer")
             else:
                 rep_name = ""
+                rep_role = ""
 
         q_amt = cur["quotation_amount_inr"]
         if req.quotation_amount_inr is not None:
@@ -4102,11 +5384,15 @@ async def update_field_complaint(
             "customer_address": req.customer_address.strip() if req.customer_address is not None else cur["customer_address"],
             "city": req.city.strip() if req.city is not None else cur["city"],
             "product_name": req.product_name.strip() if req.product_name is not None else cur["product_name"],
+            "device_category": req.device_category.strip() if req.device_category is not None else (cur["device_category"] if "device_category" in cur.keys() else ""),
+            "service_category": req.service_category.strip() if req.service_category is not None else (cur["service_category"] if "service_category" in cur.keys() else ""),
             "serial_no": req.serial_no.strip() if req.serial_no is not None else cur["serial_no"],
             "issue_summary": req.issue_summary.strip() if req.issue_summary is not None else cur["issue_summary"],
             "vendor_or_courier": req.vendor_or_courier.strip() if req.vendor_or_courier is not None else cur["vendor_or_courier"],
             "scheduled_at": sched_txt,
             "resolution_notes": req.resolution_notes.strip() if req.resolution_notes is not None else cur["resolution_notes"],
+            "completion_remarks": req.completion_remarks.strip() if req.completion_remarks is not None else (cur["completion_remarks"] if "completion_remarks" in cur.keys() else ""),
+            "customer_closure_notes": req.customer_closure_notes.strip() if req.customer_closure_notes is not None else (cur["customer_closure_notes"] if "customer_closure_notes" in cur.keys() else ""),
             "signature_data": _validate_image_data_url(req.signature_data, "signature") if req.signature_data is not None else cur["signature_data"],
             "signed_by_name": req.signed_by_name.strip() if req.signed_by_name is not None else (cur["signed_by_name"] if "signed_by_name" in cur.keys() else ""),
             "checklist_json": req.checklist_json if req.checklist_json is not None else (cur["checklist_json"] if "checklist_json" in cur.keys() else "[]"),
@@ -4124,10 +5410,7 @@ async def update_field_complaint(
             pay_st = cand_ps
         pay_mode = str(cur["payment_mode"] or "")
         if req.payment_mode is not None:
-            cand_pm = req.payment_mode.strip().upper()
-            if cand_pm not in VALID_PAYMENT_MODES:
-                raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
-            pay_mode = cand_pm
+            pay_mode = _validate_payment_mode_ws(conn, ws, req.payment_mode)
         paid_amt = str(_dec2(req.paid_amount_inr)) if req.paid_amount_inr is not None else (cur["paid_amount_inr"] or "0.00")
 
         schedule_conflicts = _find_schedule_conflicts(conn, ws, rep_code, norm_start, sched_dur, exclude_cid=cid)
@@ -4136,15 +5419,15 @@ async def update_field_complaint(
             """
             UPDATE field_complaints
             SET customer_name=?, customer_phone=?, customer_address=?, city=?,
-                product_name=?, serial_no=?, issue_summary=?, status=?, priority=?,
-                assigned_rep_code=?, assigned_rep_name=?, quotation_amount_inr=?,
+                product_name=?, device_category=?, service_category=?, serial_no=?, issue_summary=?, status=?, priority=?,
+                assigned_rep_code=?, assigned_rep_name=?, assigned_rep_role=?, quotation_amount_inr=?,
                 vendor_or_courier=?, scheduled_at=?, sla_due_at=?, sla_paused_at=?,
-                sla_paused_minutes=?, resolution_notes=?, root_cause=?, signature_data=?,
-                signed_by_name=?, checklist_json=?,
+                sla_paused_minutes=?, resolution_notes=?, completion_remarks=?, customer_closure_notes=?,
+                root_cause=?, signature_data=?, signed_by_name=?, checklist_json=?,
                 customer_lat=?, customer_lng=?, customer_gstin=?, customer_state_code=?,
                 payment_status=?, payment_mode=?, paid_amount_inr=?, payment_ref=?,
                 billing_type=?, asset_id=?, scheduled_start_at=?, scheduled_duration_min=?,
-                updated_at=?, resolved_at=?
+                version=COALESCE(version, 1)+1, updated_at=?, resolved_at=?
             WHERE complaint_id=?
             """,
             (
@@ -4153,12 +5436,15 @@ async def update_field_complaint(
                 upd["customer_address"],
                 upd["city"],
                 upd["product_name"],
+                upd["device_category"],
+                upd["service_category"],
                 upd["serial_no"],
                 upd["issue_summary"],
                 new_status,
                 new_prio,
                 rep_code,
                 rep_name,
+                rep_role,
                 q_amt,
                 upd["vendor_or_courier"],
                 upd["scheduled_at"],
@@ -4166,6 +5452,8 @@ async def update_field_complaint(
                 sla_paused_at,
                 paused_minutes,
                 upd["resolution_notes"],
+                upd["completion_remarks"],
+                upd["customer_closure_notes"],
                 new_root_cause,
                 upd["signature_data"],
                 upd["signed_by_name"],
@@ -4194,6 +5482,8 @@ async def update_field_complaint(
                 hist_note = f"Moved from {old_status} to {new_status}"
             elif new_prio != cur["priority"]:
                 hist_note = f"Priority changed {cur['priority']} -> {new_prio}"
+            elif upd["completion_remarks"] != (cur["completion_remarks"] if "completion_remarks" in cur.keys() else ""):
+                hist_note = upd["completion_remarks"]
             elif upd["resolution_notes"] != cur["resolution_notes"]:
                 hist_note = upd["resolution_notes"]
             else:
@@ -4215,10 +5505,17 @@ async def update_field_complaint(
                 now,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.updated", "complaint", cid,
+            rep_code=rep_code, actor_name=actor,
+            payload={"ticket_no": cur["ticket_no"], "status": new_status, "version": cur_ver + 1},
+            created_at=now,
+        )
         conn.commit()
         row = conn.execute("SELECT * FROM field_complaints WHERE complaint_id = ?", (cid,)).fetchone()
         counts = _compute_complaint_counts(conn, ws)
-    return {"updated": True, "complaint": dict(row), "complaint_counts": counts, "schedule_conflicts": schedule_conflicts}
+    _broadcast_field_sync_event(ws, evt)
+    return {"updated": True, "complaint": dict(row), "complaint_counts": counts, "schedule_conflicts": schedule_conflicts, "sync_seq": evt["seq"]}
 
 
 @router.delete("/complaints/{complaint_id}")
@@ -4262,9 +5559,15 @@ async def delete_or_archive_complaint(
                 """,
                 (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, cur["status"], cur["status"], actor, now),
             )
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.deleted", "complaint", cid,
+            rep_code=str(cur["assigned_rep_code"] or ""), actor_name=actor,
+            payload={"complaint_id": cid, "hard_delete": hard_delete}, created_at=now,
+        )
         conn.commit()
         counts = _compute_complaint_counts(conn, ws)
-    return {"deleted": True, "hard_delete": hard_delete, "complaint_id": cid, "complaint_counts": counts}
+    _broadcast_field_sync_event(ws, evt)
+    return {"deleted": True, "hard_delete": hard_delete, "complaint_id": cid, "complaint_counts": counts, "sync_seq": evt["seq"]}
 
 
 @router.post("/complaints/{complaint_id}/merge")
@@ -4326,14 +5629,21 @@ async def merge_duplicate_complaint(
                 now,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.merged", "complaint", tgt["complaint_id"],
+            rep_code=str(tgt["assigned_rep_code"] or ""), actor_name=actor,
+            payload={"source_complaint_id": src_id, "target_complaint_id": tgt["complaint_id"]}, created_at=now,
+        )
         conn.commit()
         counts = _compute_complaint_counts(conn, ws)
+    _broadcast_field_sync_event(ws, evt)
     return {
         "merged": True,
         "source_complaint_id": src_id,
         "target_complaint_id": tgt["complaint_id"],
         "target_ticket_no": tgt["ticket_no"],
         "complaint_counts": counts,
+        "sync_seq": evt["seq"],
     }
 
 
@@ -4342,11 +5652,13 @@ async def replace_complaint_items(
     complaint_id: str,
     req: FieldComplaintItemsReplaceRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
+    if_match: str = Header("", alias="If-Match"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     actor = _safe_actor(req.actor_name, auth)
     cid = complaint_id.strip().upper()
     now = datetime.now(timezone.utc).isoformat()
+    exp_ver = _parse_expected_version(req.expected_version, if_match)
     with _connect() as conn:
         cur = conn.execute(
             "SELECT * FROM field_complaints WHERE complaint_id = ? AND workspace_id = ?",
@@ -4355,12 +5667,27 @@ async def replace_complaint_items(
         if not cur:
             raise HTTPException(status_code=404, detail="Complaint not found")
         _assert_ticket_access(auth, cur)
+        cur_ver = int(cur["version"] or 1)
+        if exp_ver is not None and exp_ver != cur_ver:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "VERSION_CONFLICT",
+                    "message": f"{cur['ticket_no']} was updated by another user (v{cur_ver}). Refresh before editing parts.",
+                    "server_version": cur_ver,
+                },
+            )
         conn.execute("DELETE FROM field_complaint_items WHERE complaint_id = ? AND workspace_id = ?", (cid, ws))
         total = _insert_complaint_items(conn, ws, cid, req.items, now)
         if req.sync_quotation:
             conn.execute(
-                "UPDATE field_complaints SET quotation_amount_inr = ?, updated_at = ? WHERE complaint_id = ?",
+                "UPDATE field_complaints SET quotation_amount_inr = ?, version = COALESCE(version, 1) + 1, updated_at = ? WHERE complaint_id = ?",
                 (str(total), now, cid),
+            )
+        else:
+            conn.execute(
+                "UPDATE field_complaints SET version = COALESCE(version, 1) + 1, updated_at = ? WHERE complaint_id = ?",
+                (now, cid),
             )
         conn.execute(
             """
@@ -4379,6 +5706,11 @@ async def replace_complaint_items(
                 now,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.items_updated", "complaint", cid,
+            rep_code=str(cur["assigned_rep_code"] or ""), actor_name=actor,
+            payload={"ticket_no": cur["ticket_no"], "total_inr": str(total)}, created_at=now,
+        )
         conn.commit()
         items = [
             dict(r)
@@ -4388,7 +5720,8 @@ async def replace_complaint_items(
             ).fetchall()
         ]
         comp = dict(conn.execute("SELECT * FROM field_complaints WHERE complaint_id = ?", (cid,)).fetchone())
-    return {"updated": True, "total_inr": str(total), "items": items, "complaint": comp}
+    _broadcast_field_sync_event(ws, evt)
+    return {"updated": True, "total_inr": str(total), "items": items, "complaint": comp, "sync_seq": evt["seq"]}
 
 
 @router.delete("/complaints/{complaint_id}/items/{item_id}")
@@ -4635,6 +5968,7 @@ async def record_complaint_visit_event(
     req: FieldComplaintVisitEventRequest,
     x_algorise_key: str = Header("", alias="X-Algorise-Key"),
     x_idempotency_key: str = Header("", alias="X-Idempotency-Key"),
+    if_match: str = Header("", alias="If-Match"),
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     actor = _safe_actor(req.actor_name, auth)
@@ -4644,6 +5978,7 @@ async def record_complaint_visit_event(
         raise HTTPException(status_code=400, detail=f"event_action must be one of {VALID_VISIT_ACTIONS}")
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
+    exp_ver = _parse_expected_version(req.expected_version, if_match)
 
     with _connect() as conn:
         if x_idempotency_key:
@@ -4657,6 +5992,16 @@ async def record_complaint_visit_event(
         if not cur:
             raise HTTPException(status_code=404, detail="Complaint not found")
         _assert_ticket_access(auth, cur)
+        cur_ver = int(cur["version"] or 1)
+        if exp_ver is not None and exp_ver != cur_ver:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "VERSION_CONFLICT",
+                    "message": f"{cur['ticket_no']} changed while you were offline (v{cur_ver}). Sync latest details before submitting.",
+                    "server_version": cur_ver,
+                },
+            )
 
         caller_rep = str(auth.get("rep_code") or "").strip().upper()
         rc = caller_rep if (_is_tech_role(auth.get("role")) and caller_rep) else (req.rep_code or cur["assigned_rep_code"] or "").strip().upper()
@@ -4686,9 +6031,18 @@ async def record_complaint_visit_event(
             next_status = "VISIT" if old_status in ("PENDING", "QUOTATION_GIVEN") else old_status
             sla_due, sla_paused_at, paused_min = _apply_sla_transition(cur, old_status, next_status, now_dt, sla_cfg)
             conn.execute(
-                "UPDATE field_complaints SET status = ?, sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, updated_at = ? WHERE complaint_id = ?",
-                (next_status, sla_due, sla_paused_at, paused_min, now, cid),
+                "UPDATE field_complaints SET status = ?, en_route_at = ?, sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, version = COALESCE(version, 1) + 1, updated_at = ? WHERE complaint_id = ?",
+                (next_status, now, sla_due, sla_paused_at, paused_min, now, cid),
             )
+            if rc:
+                conn.execute(
+                    "UPDATE field_team_members SET presence_state = 'EN_ROUTE', last_seen_at = ?, current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ? WHERE workspace_id = ? AND user_code = ?",
+                    (now, cid, cur["ticket_no"], cur["customer_name"], ws, rc),
+                )
+                conn.execute(
+                    "UPDATE field_reps SET presence_state = 'EN_ROUTE', last_seen_at = ?, current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ? WHERE workspace_id = ? AND rep_code = ?",
+                    (now, cid, cur["ticket_no"], cur["customer_name"], ws, rc),
+                )
             hist_note = f"Engineer {rc or actor} started travel (En Route)" + (f" [GPS {ping_obj['verification_status']}]" if ping_obj else "")
         elif action == "CHECK_IN":
             next_status = "VISIT" if old_status in ("PENDING", "QUOTATION_GIVEN") else old_status
@@ -4696,11 +6050,20 @@ async def record_complaint_visit_event(
             conn.execute(
                 """
                 UPDATE field_complaints
-                SET status = ?, checkin_at = ?, checkin_ping_id = ?, sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, updated_at = ?
+                SET status = ?, checkin_at = ?, checkin_ping_id = ?, sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, version = COALESCE(version, 1) + 1, updated_at = ?
                 WHERE complaint_id = ?
                 """,
                 (next_status, now, ping_id or cur["checkin_ping_id"], sla_due, sla_paused_at, paused_min, now, cid),
             )
+            if rc:
+                conn.execute(
+                    "UPDATE field_team_members SET presence_state = 'ON_JOB', last_seen_at = ?, current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ? WHERE workspace_id = ? AND user_code = ?",
+                    (now, cid, cur["ticket_no"], cur["customer_name"], ws, rc),
+                )
+                conn.execute(
+                    "UPDATE field_reps SET presence_state = 'ON_JOB', last_seen_at = ?, current_complaint_id = ?, current_ticket_no = ?, current_customer_name = ? WHERE workspace_id = ? AND rep_code = ?",
+                    (now, cid, cur["ticket_no"], cur["customer_name"], ws, rc),
+                )
             geo_txt = f" · {geofence_status}" if geofence_km is not None else ""
             hist_note = f"Technician checked in on-site ({rc or actor})" + (f" [GPS {ping_obj['verification_status']}{geo_txt}]" if ping_obj else " [No GPS fix]")
         elif action == "CHECK_OUT":
@@ -4712,24 +6075,46 @@ async def record_complaint_visit_event(
                 """
                 UPDATE field_complaints
                 SET status = ?, checkout_at = ?, checkout_ping_id = ?, checklist_json = ?, resolution_notes = ?,
-                    sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, updated_at = ?
+                    sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?, version = COALESCE(version, 1) + 1, updated_at = ?
                 WHERE complaint_id = ?
                 """,
                 (next_status, now, ping_id or cur["checkout_ping_id"], chk_json, res_notes, sla_due, sla_paused_at, paused_min, now, cid),
             )
+            if rc:
+                conn.execute(
+                    "UPDATE field_team_members SET presence_state = 'ON_DUTY', last_seen_at = ? WHERE workspace_id = ? AND user_code = ?",
+                    (now, ws, rc),
+                )
+                conn.execute(
+                    "UPDATE field_reps SET presence_state = 'ON_DUTY', last_seen_at = ? WHERE workspace_id = ? AND rep_code = ?",
+                    (now, ws, rc),
+                )
             hist_note = f"Engineer checked out from site ({rc or actor})" + (f" · {res_notes}" if res_notes else "")
         else:
             expected_otp = str(cur["closure_otp"] or "").strip()
-            if expected_otp and req.closure_otp.strip() != expected_otp:
-                raise HTTPException(status_code=400, detail="Invalid 4-digit customer closure OTP")
+            otp_lock_key = f"otp_verify:{ws}:{cid}"
+            if expected_otp:
+                _assert_not_login_locked(conn, otp_lock_key, now_dt)
+                if req.closure_otp.strip() != expected_otp:
+                    _record_login_failure(conn, otp_lock_key, now_dt)
+                    raise HTTPException(status_code=400, detail="Invalid 4-digit customer closure OTP")
+                _clear_login_failures(conn, otp_lock_key)
             next_status = "RESOLVED"
-            rc_cause = (req.root_cause if req.root_cause is not None else cur["root_cause"] or "").strip().upper()
-            if rc_cause not in VALID_ROOT_CAUSES:
-                raise HTTPException(status_code=400, detail=f"root_cause must be one of {VALID_ROOT_CAUSES}")
+            rc_cause = _validate_root_cause_ws(conn, ws, req.root_cause if req.root_cause is not None else (cur["root_cause"] or ""))
             sig = _validate_image_data_url(req.signature_data, "signature") if req.signature_data is not None else cur["signature_data"]
             s_name = req.signed_by_name.strip() if req.signed_by_name is not None else (cur["signed_by_name"] if "signed_by_name" in cur.keys() else "")
             chk_json = req.checklist_json if req.checklist_json is not None else (cur["checklist_json"] if "checklist_json" in cur.keys() else "[]")
             res_notes = req.resolution_notes.strip() if req.resolution_notes is not None else cur["resolution_notes"]
+            comp_rem = req.completion_remarks.strip() if req.completion_remarks is not None else (cur["completion_remarks"] if "completion_remarks" in cur.keys() else "")
+            cust_notes = req.customer_closure_notes.strip() if req.customer_closure_notes is not None else (cur["customer_closure_notes"] if "customer_closure_notes" in cur.keys() else "")
+            eff_remarks = comp_rem or res_notes
+            if req.enforce_signoff:
+                if not sig:
+                    raise HTTPException(status_code=400, detail="Customer signature on screen is required before completion.")
+                if len(s_name) < 2:
+                    raise HTTPException(status_code=400, detail="Signed By (customer/receiver name) is required for Challan/Bill sign-off.")
+                if len(eff_remarks) < 3:
+                    raise HTTPException(status_code=400, detail="Completion Remarks / Work Done note is required.")
             pay_st = str(cur["payment_status"] or "UNPAID")
             if req.payment_status is not None:
                 cand_ps = req.payment_status.strip().upper()
@@ -4738,10 +6123,7 @@ async def record_complaint_visit_event(
                 pay_st = cand_ps
             pay_mode = str(cur["payment_mode"] or "")
             if req.payment_mode is not None:
-                cand_pm = req.payment_mode.strip().upper()
-                if cand_pm not in VALID_PAYMENT_MODES:
-                    raise HTTPException(status_code=400, detail=f"payment_mode must be one of {VALID_PAYMENT_MODES}")
-                pay_mode = cand_pm
+                pay_mode = _validate_payment_mode_ws(conn, ws, req.payment_mode)
             paid_amt = str(_dec2(req.paid_amount_inr)) if req.paid_amount_inr is not None else (cur["paid_amount_inr"] or "0.00")
             pay_ref = req.payment_ref.strip() if req.payment_ref is not None else (cur["payment_ref"] or "")
             stock_ded = int(cur["stock_deducted"] or 0)
@@ -4759,12 +6141,22 @@ async def record_complaint_visit_event(
                 SET status = 'RESOLVED', checkout_at = ?, checkout_ping_id = ?, resolved_at = ?,
                     sla_due_at = ?, sla_paused_at = ?, sla_paused_minutes = ?,
                     root_cause = ?, signature_data = ?, signed_by_name = ?, checklist_json = ?,
-                    resolution_notes = ?, payment_status = ?, payment_mode = ?, paid_amount_inr = ?,
-                    payment_ref = ?, stock_deducted = ?, updated_at = ?
+                    resolution_notes = ?, completion_remarks = ?, customer_closure_notes = ?,
+                    payment_status = ?, payment_mode = ?, paid_amount_inr = ?,
+                    payment_ref = ?, stock_deducted = ?, version = COALESCE(version, 1) + 1, updated_at = ?
                 WHERE complaint_id = ?
                 """,
-                (now, ping_id or cur["checkout_ping_id"], now, sla_due, sla_paused_at, paused_min, rc_cause, sig, s_name, chk_json, res_notes, pay_st, pay_mode, paid_amt, pay_ref, stock_ded, now, cid),
+                (now, ping_id or cur["checkout_ping_id"], now, sla_due, sla_paused_at, paused_min, rc_cause, sig, s_name, chk_json, res_notes, comp_rem, cust_notes, pay_st, pay_mode, paid_amt, pay_ref, stock_ded, now, cid),
             )
+            if rc:
+                conn.execute(
+                    "UPDATE field_team_members SET presence_state = 'ON_DUTY', last_seen_at = ?, current_complaint_id = '', current_ticket_no = '', current_customer_name = ? WHERE workspace_id = ? AND user_code = ?",
+                    (now, "", ws, rc),
+                )
+                conn.execute(
+                    "UPDATE field_reps SET presence_state = 'ON_DUTY', last_seen_at = ?, current_complaint_id = '', current_ticket_no = '', current_customer_name = ? WHERE workspace_id = ? AND rep_code = ?",
+                    (now, "", ws, rc),
+                )
             hist_note = f"Visit completed & closed by {rc or actor}" + (f" [Paid ₹{paid_amt} {pay_mode}]" if Decimal(paid_amt) > Decimal("0") else "")
 
         conn.execute(
@@ -4774,6 +6166,11 @@ async def record_complaint_visit_event(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (f"HIS-{uuid.uuid4().hex[:8].upper()}", ws, cid, old_status, next_status, actor, hist_note, now),
+        )
+        evt = _emit_field_sync_event(
+            conn, ws, f"complaint.visit_{action.lower()}", "complaint", cid,
+            rep_code=rc or str(cur["assigned_rep_code"] or ""), actor_name=actor,
+            payload={"ticket_no": cur["ticket_no"], "action": action, "status": next_status}, created_at=now,
         )
         conn.commit()
         comp = dict(conn.execute("SELECT * FROM field_complaints WHERE complaint_id = ?", (cid,)).fetchone())
@@ -4789,12 +6186,14 @@ async def record_complaint_visit_event(
             "ping": ping_obj,
             "complaint": comp,
             "complaint_counts": counts,
+            "sync_seq": evt["seq"],
         }
         if action == "COMPLETE" and stock_res is not None:
             out["stock_sync"] = stock_res
         if x_idempotency_key:
             _save_idempotency(conn, x_idempotency_key, ws, f"visit_event:{cid}:{action}", out, now)
             conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return out
 
 
@@ -4823,6 +6222,13 @@ async def push_complaint_to_books_invoice(
                 status_code=409,
                 detail=f"Invoice {cur['books_voucher_no'] or cur['books_voucher_id']} already posted to BooksOS",
             )
+        lock_cur = conn.execute(
+            "UPDATE field_complaints SET books_voucher_id = 'PENDING_LOCK', updated_at = ? WHERE complaint_id = ? AND workspace_id = ? AND COALESCE(books_voucher_id, '') = ''",
+            (now, cid, ws),
+        )
+        if lock_cur.rowcount != 1:
+            raise HTTPException(status_code=409, detail="BooksOS invoice push already in progress or posted")
+        conn.commit()
         line_rows = conn.execute(
             "SELECT * FROM field_complaint_items WHERE complaint_id = ? AND workspace_id = ?",
             (cid, ws),
@@ -4887,7 +6293,21 @@ async def push_complaint_to_books_invoice(
             actor=actor,
         )
     except AccountingError as exc:
+        with _connect() as conn:
+            conn.execute(
+                "UPDATE field_complaints SET books_voucher_id = '' WHERE complaint_id = ? AND books_voucher_id = 'PENDING_LOCK'",
+                (cid,),
+            )
+            conn.commit()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        with _connect() as conn:
+            conn.execute(
+                "UPDATE field_complaints SET books_voucher_id = '' WHERE complaint_id = ? AND books_voucher_id = 'PENDING_LOCK'",
+                (cid,),
+            )
+            conn.commit()
+        raise
 
     v_obj = res.get("voucher") or res
     v_id = str(v_obj.get("voucher_id") or "")
@@ -4920,7 +6340,7 @@ async def push_complaint_to_books_invoice(
     hist_msg = f"Posted BooksOS GST Sales Invoice {v_num}" + (f" + Payment Receipt {receipt_no}" if receipt_no else "")
     with _connect() as conn:
         conn.execute(
-            "UPDATE field_complaints SET books_voucher_id = ?, books_voucher_no = ?, books_receipt_id = ?, books_receipt_no = ?, updated_at = ? WHERE complaint_id = ?",
+            "UPDATE field_complaints SET books_voucher_id = ?, books_voucher_no = ?, books_receipt_id = ?, books_receipt_no = ?, version = COALESCE(version, 1) + 1, updated_at = ? WHERE complaint_id = ?",
             (v_id, v_num, receipt_id, receipt_no, now, cid),
         )
         conn.execute(
@@ -4940,7 +6360,13 @@ async def push_complaint_to_books_invoice(
                 now,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "complaint.invoice_pushed", "complaint", cid,
+            rep_code=str(cur["assigned_rep_code"] or ""), actor_name=actor,
+            payload={"ticket_no": cur["ticket_no"], "voucher_no": v_num}, created_at=now,
+        )
         conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return {
         "pushed": True,
         "books_company_id": target_books_cid,
@@ -5014,7 +6440,16 @@ async def send_or_log_complaint_notification(
             (ws,),
         ).fetchone()
         comp_name = (ws_row["company_name"] if ws_row else "Algorise FieldCRM") or "Algorise FieldCRM"
-        track_url = f"{req.public_base_url.rstrip('/')}?track={cur['tracking_token']}"
+        raw_base = (req.public_base_url or "https://algorise-ai.com/crm.html").strip().rstrip("/")
+        parsed_base = urlsplit(raw_base)
+        allowed_hosts = {"algorise-ai.com", "www.algorise-ai.com", "localhost", "127.0.0.1", "app.localtest.me"}
+        if parsed_base.scheme and (parsed_base.hostname or "").lower() not in allowed_hosts:
+            safe_base = "https://algorise-ai.com/crm.html"
+        elif not raw_base.startswith(("http://", "https://", "/")):
+            safe_base = "https://algorise-ai.com/crm.html"
+        else:
+            safe_base = raw_base
+        track_url = f"{safe_base}?track={cur['tracking_token']}"
         rep_txt = cur["assigned_rep_name"] or "Assigned Service Engineer"
         amt_txt = cur["quotation_amount_inr"] or "0.00"
         otp_txt = "(Verify on live track link)" if is_tech else (cur["closure_otp"] or "(Pending OTP)")
@@ -5173,6 +6608,14 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
 
     ph_norm = _normalize_phone_digits(str(row["customer_phone"] or ""))
     ph_masked = f"******{ph_norm[-4:]}" if len(ph_norm) >= 4 else ""
+    assigned_role = str((row["assigned_rep_role"] if "assigned_rep_role" in row.keys() else "") or "").strip()
+    if not assigned_role and row["assigned_rep_code"]:
+        with _connect() as conn:
+            tm_r = conn.execute(
+                "SELECT role_title, role FROM field_team_members WHERE workspace_id = ? AND user_code = ?",
+                (row["workspace_id"], str(row["assigned_rep_code"]).strip().upper()),
+            ).fetchone()
+            assigned_role = (tm_r["role_title"] or tm_r["role"]) if tm_r else "Field Service Engineer"
     return {
         "ticket_no": row["ticket_no"],
         "company_name": ws_row["company_name"] if ws_row else "Algorise FieldCRM Service Desk",
@@ -5182,23 +6625,41 @@ async def get_public_complaint_status(tracking_token: str) -> Dict[str, Any]:
         "company_upi_vpa": (ws_row["company_upi_vpa"] or "") if ws_row else "",
         "invoice_terms": (ws_row["invoice_terms"] or "") if ws_row else "",
         "customer_name": row["customer_name"],
+        "customer_address": row["customer_address"] or "",
         "customer_phone_masked": ph_masked,
         "requires_phone_verification": bool(len(ph_norm) >= 4),
         "city": row["city"],
         "product_name": row["product_name"],
+        "device_category": row["device_category"] if "device_category" in row.keys() else "",
+        "service_category": row["service_category"] if "service_category" in row.keys() else "",
         "serial_no": row["serial_no"],
         "billing_type": row["billing_type"] or "PAID_REPAIR",
         "issue_summary": row["issue_summary"],
         "status": row["status"],
         "priority": row["priority"],
+        "root_cause": row["root_cause"] or "",
+        "assigned_rep_code": row["assigned_rep_code"] or "",
         "assigned_rep_name": row["assigned_rep_name"] or "Service Desk Queue",
+        "assigned_rep_role": assigned_role or "Service Desk",
         "scheduled_at": row["scheduled_at"],
         "scheduled_start_at": row["scheduled_start_at"] if "scheduled_start_at" in row.keys() else "",
+        "checkin_at": row["checkin_at"] if "checkin_at" in row.keys() else "",
+        "checkout_at": row["checkout_at"] if "checkout_at" in row.keys() else "",
+        "en_route_at": row["en_route_at"] if "en_route_at" in row.keys() else "",
         "sla_due_at": row["sla_due_at"],
         "otp_active": bool(row["closure_otp"]),
         "quotation_amount_inr": row["quotation_amount_inr"],
         "payment_status": row["payment_status"] or "UNPAID",
+        "payment_mode": row["payment_mode"] or "",
         "paid_amount_inr": row["paid_amount_inr"] or "0.00",
+        "payment_ref": row["payment_ref"] or "",
+        "resolution_notes": row["resolution_notes"] or "",
+        "completion_remarks": row["completion_remarks"] if "completion_remarks" in row.keys() else "",
+        "customer_closure_notes": row["customer_closure_notes"] if "customer_closure_notes" in row.keys() else "",
+        "checklist_json": row["checklist_json"] if "checklist_json" in row.keys() else "[]",
+        "signature_data": row["signature_data"] or "",
+        "signed_by_name": row["signed_by_name"] if "signed_by_name" in row.keys() else "",
+        "books_voucher_no": row["books_voucher_no"] or "",
         "quote_approved_at": row["quote_approved_at"],
         "quote_approved_by": row["quote_approved_by"],
         "csat_score": int(row["csat_score"] or 0),
@@ -5224,9 +6685,14 @@ def _verify_public_phone_last4(row: sqlite3.Row, phone_last4: str) -> None:
 async def public_reveal_closure_otp(
     tracking_token: str,
     req: FieldPublicOtpRevealRequest,
+    request: Request,
 ) -> Dict[str, Any]:
     """Allow verified customer on ?track= portal to view their 4-digit Closure OTP."""
     tok = tracking_token.strip()
+    client_host = _get_client_ip(request)
+    allowed, info = await rate_limiter.check_rate_limit(f"otp_reveal:{tok}:{client_host}", limit=5, window=900)
+    if not allowed:
+        raise HTTPException(status_code=429, detail=f"Too many OTP verification attempts. Try again in {info.get('retry_after', 60)}s.")
     with _connect() as conn:
         row = conn.execute(
             "SELECT * FROM field_complaints WHERE tracking_token = ? AND COALESCE(archived_at, '') = ''",
@@ -5495,6 +6961,11 @@ async def create_service_product(
 ) -> Dict[str, Any]:
     ws, auth = await _resolve_auth(req.workspace_id, x_algorise_key, write=True)
     _require_non_tech(auth, "register or edit AMC & service product assets")
+    c_name = req.customer_name.strip()
+    p_name = req.product_name.strip()
+    if len(c_name) < 2 or len(p_name) < 2:
+        raise HTTPException(status_code=400, detail="Customer Name and Product/Equipment Name must each be at least 2 characters.")
+    ser = req.serial_no.strip() or f"SN-{uuid.uuid4().hex[:6].upper()}"
     amc = req.amc_status.strip().upper()
     if amc not in VALID_AMC_STATUSES:
         raise HTTPException(status_code=400, detail=f"amc_status must be one of {VALID_AMC_STATUSES}")
@@ -5512,17 +6983,18 @@ async def create_service_product(
         conn.execute(
             """
             INSERT INTO field_service_products
-            (asset_id, workspace_id, customer_name, customer_phone, product_name, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, pm_frequency, next_pm_date, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (asset_id, workspace_id, customer_name, customer_phone, product_name, device_category, brand_model, serial_no, amc_status, expiry_date, site_address, amc_value_inr, notes, pm_frequency, next_pm_date, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 aid,
                 ws,
-                req.customer_name.strip(),
+                c_name,
                 req.customer_phone.strip(),
-                req.product_name.strip(),
+                p_name,
+                req.device_category.strip(),
                 req.brand_model.strip(),
-                req.serial_no.strip(),
+                ser,
                 amc,
                 req.expiry_date.strip(),
                 req.site_address.strip(),
@@ -5534,9 +7006,14 @@ async def create_service_product(
                 now,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "service_product.created", "service_product", aid,
+            actor_name=str(auth.get("actor_name") or "Operator"), payload={"product_name": p_name, "serial_no": ser}, created_at=now,
+        )
         conn.commit()
         row = conn.execute("SELECT * FROM field_service_products WHERE asset_id = ?", (aid,)).fetchone()
-    return {"created": True, "service_product": dict(row)}
+    _broadcast_field_sync_event(ws, evt)
+    return {"created": True, "service_product": dict(row), "sync_seq": evt["seq"]}
 
 
 @router.patch("/service-products/{asset_id}")
@@ -5567,10 +7044,11 @@ async def update_service_product(
             if pm_freq not in VALID_PM_FREQUENCIES:
                 raise HTTPException(status_code=400, detail=f"pm_frequency must be one of {VALID_PM_FREQUENCIES}")
         val_str = str(_dec2(req.amc_value_inr)) if req.amc_value_inr is not None else cur["amc_value_inr"]
+        ser_val = (req.serial_no.strip() or cur["serial_no"]) if req.serial_no is not None else cur["serial_no"]
         conn.execute(
             """
             UPDATE field_service_products
-            SET customer_name=?, customer_phone=?, product_name=?, brand_model=?, serial_no=?,
+            SET customer_name=?, customer_phone=?, product_name=?, device_category=?, brand_model=?, serial_no=?,
                 amc_status=?, expiry_date=?, site_address=?, amc_value_inr=?, notes=?,
                 pm_frequency=?, next_pm_date=?, last_pm_date=?, updated_at=?
             WHERE asset_id=?
@@ -5579,8 +7057,9 @@ async def update_service_product(
                 req.customer_name.strip() if req.customer_name is not None else cur["customer_name"],
                 req.customer_phone.strip() if req.customer_phone is not None else cur["customer_phone"],
                 req.product_name.strip() if req.product_name is not None else cur["product_name"],
+                req.device_category.strip() if req.device_category is not None else (cur["device_category"] if "device_category" in cur.keys() else ""),
                 req.brand_model.strip() if req.brand_model is not None else cur["brand_model"],
-                req.serial_no.strip() if req.serial_no is not None else cur["serial_no"],
+                ser_val,
                 amc,
                 req.expiry_date.strip() if req.expiry_date is not None else cur["expiry_date"],
                 req.site_address.strip() if req.site_address is not None else cur["site_address"],
@@ -5593,9 +7072,14 @@ async def update_service_product(
                 aid,
             ),
         )
+        evt = _emit_field_sync_event(
+            conn, ws, "service_product.updated", "service_product", aid,
+            actor_name=str(auth.get("actor_name") or "Operator"), payload={"asset_id": aid}, created_at=now,
+        )
         conn.commit()
         row = conn.execute("SELECT * FROM field_service_products WHERE asset_id = ?", (aid,)).fetchone()
-    return {"updated": True, "service_product": dict(row)}
+    _broadcast_field_sync_event(ws, evt)
+    return {"updated": True, "service_product": dict(row), "sync_seq": evt["seq"]}
 
 
 @router.delete("/service-products/{asset_id}")
@@ -5607,6 +7091,7 @@ async def delete_service_product(
     ws, auth = await _resolve_auth(workspace_id, x_algorise_key, write=True)
     _require_non_tech(auth, "delete AMC or service product assets")
     aid = asset_id.strip().upper()
+    now = datetime.now(timezone.utc).isoformat()
     with _connect() as conn:
         cur = conn.execute(
             "SELECT 1 FROM field_service_products WHERE asset_id = ? AND workspace_id = ?",
@@ -5615,8 +7100,13 @@ async def delete_service_product(
         if not cur:
             raise HTTPException(status_code=404, detail="Service product asset not found")
         conn.execute("DELETE FROM field_service_products WHERE asset_id = ?", (aid,))
+        evt = _emit_field_sync_event(
+            conn, ws, "service_product.deleted", "service_product", aid,
+            actor_name=str(auth.get("actor_name") or "Operator"), payload={"asset_id": aid}, created_at=now,
+        )
         conn.commit()
-    return {"deleted": True, "asset_id": aid}
+    _broadcast_field_sync_event(ws, evt)
+    return {"deleted": True, "asset_id": aid, "sync_seq": evt["seq"]}
 
 
 # ---------------------------------------------------------------------------
@@ -5813,10 +7303,16 @@ async def record_field_ping(
         _, new_duty, ping_dict = _record_gps_ping_tx(
             conn, ws, rep, ev, req.lat, req.lng, req.accuracy_m, req.location_label, req.notes, now
         )
-        out = {"recorded": True, "duty_status": new_duty, "ping": ping_dict}
+        evt = _emit_field_sync_event(
+            conn, ws, "presence.ping", "presence", code,
+            rep_code=code, actor_name=rep["full_name"],
+            payload={"user_code": code, "duty_status": new_duty, "ping": ping_dict}, created_at=now,
+        )
+        out = {"recorded": True, "duty_status": new_duty, "ping": ping_dict, "sync_seq": evt["seq"]}
         if x_idempotency_key:
             _save_idempotency(conn, x_idempotency_key, ws, f"ping:{code}:{ev}", out, now)
         conn.commit()
+    _broadcast_field_sync_event(ws, evt)
     return out
 
 

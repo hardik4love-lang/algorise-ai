@@ -937,3 +937,218 @@ def test_mobile_hardening_otp_mask_rbac_idempotency_restore(isolated_crm):
     assert ov_b["complaint_counts"]["ALL_COMPLAINS"] == 2
 
 
+def test_epson_manual_entry_custom_options_live_presence_security_and_challan(isolated_crm):
+    """Covers manual Epson workflows, + Custom types, live presence & TA/DA guard, mobile auth security, 409 conflict & challan receipt."""
+    client, _, _ = isolated_crm
+    ws = "live_epson_ops"
+    reg = client.post(
+        "/api/v1/field/workspace/register",
+        json={
+            "workspace_id": ws,
+            "company_name": "Epson Service Partners",
+            "operator_name": "Ritesh Desai",
+            "pin": "1111",
+            "team_members": [
+                {"workspace_id": ws, "user_code": "ADM-01", "full_name": "Ritesh Desai", "role": "ADMIN", "role_title": "Admin Head", "pin": "1111"},
+                {"workspace_id": ws, "user_code": "OFF-01", "full_name": "Yash Sharma", "role": "OFFICE", "role_title": "Office Desk", "pin": "2222"},
+                {"workspace_id": ws, "user_code": "ENG-01", "full_name": "Shivam", "role": "ENGINEER", "role_title": "Lead Engineer", "pin": "3333"},
+                {"workspace_id": ws, "user_code": "ENG-02", "full_name": "Hardik", "role": "ENGINEER", "role_title": "Field Engineer"},
+            ],
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    adm_hdr = {"X-Algorise-Key": reg.json()["session_key"]}
+
+    # Matrix D: Directory non-PII, no master-PIN fallback on staff without PIN, DB name anti-spoof, lockout & switch-user
+    dir_res = client.get(f"/api/v1/field/workspace/directory?workspace_id={ws}")
+    assert dir_res.status_code == 200
+    dir_data = dir_res.json()
+    staff_by_code = {s["staff_code"]: s for s in dir_data["staff"]}
+    assert staff_by_code["ADM-01"]["has_pin"] is True and staff_by_code["ENG-02"]["has_pin"] is False
+    for s in dir_data["staff"]:
+        assert "phone" not in s and "pin_hash" not in s
+
+    # ENG-02 has NO personal PIN configured -> must NOT fall back to owner master PIN "1111"
+    no_fallback = client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "ENG-02", "pin": "1111"})
+    assert no_fallback.status_code == 403
+
+    # Assign Hardik's personal PIN & test operator_name spoofing prevention + switch-user
+    assert client.patch(f"/api/v1/field/team/ENG-02", headers=adm_hdr, json={"workspace_id": ws, "pin": "4444"}).status_code == 200
+    spoof_try = client.post(
+        "/api/v1/field/workspace/login",
+        json={"workspace_id": ws, "staff_code": "ENG-01", "pin": "3333", "operator_name": "FakeSpoofer"},
+    )
+    assert spoof_try.status_code == 200
+    assert spoof_try.json()["operator_name"] == "Shivam"
+    eng1_key = spoof_try.json()["session_key"]
+
+    sw = client.post(
+        "/api/v1/field/workspace/switch-user",
+        headers={"X-Algorise-Key": eng1_key},
+        json={"workspace_id": ws, "staff_code": "ENG-02", "pin": "4444"},
+    )
+    assert sw.status_code == 200
+    assert sw.json()["operator_name"] == "Hardik"
+    eng2_key = sw.json()["session_key"]
+    eng2_hdr = {"X-Algorise-Key": eng2_key}
+    # Old ENG-01 session was revoked cleanly by switch-user
+    assert client.get(f"/api/v1/field/overview?workspace_id={ws}", headers={"X-Algorise-Key": eng1_key}).status_code == 401
+
+    # Progressive lockout on 5 wrong attempts for OFF-01
+    for attempt in range(4):
+        assert client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "OFF-01", "pin": "9999"}).status_code == 401
+    assert client.post("/api/v1/field/workspace/login", json={"workspace_id": ws, "staff_code": "OFF-01", "pin": "9999"}).status_code == 429
+
+    # Logout must succeed even with expired/revoked token
+    assert client.post(f"/api/v1/field/workspace/logout?workspace_id={ws}", headers={"X-Algorise-Key": eng1_key}).status_code == 200
+
+    # Matrix A: Manual Epson printer complaint + optional-serial service product & matching by brand_model
+    blank_cmp = client.post(
+        "/api/v1/field/complaints",
+        headers=adm_hdr,
+        json={"workspace_id": ws, "customer_name": "   ", "product_name": "Epson", "issue_summary": "Paper jam"},
+    )
+    assert blank_cmp.status_code == 400
+
+    epson_asset = client.post(
+        "/api/v1/field/service-products",
+        headers=adm_hdr,
+        json={
+            "workspace_id": ws,
+            "customer_name": "Sunrise Digital Print",
+            "customer_phone": "9825011122",
+            "product_name": "Printer",
+            "device_category": "Epson Printer",
+            "brand_model": "Epson EcoTank L3250",
+            "serial_no": "",
+            "amc_status": "ACTIVE_AMC",
+            "expiry_date": "2027-12-31",
+            "amc_value_inr": 1500.50,
+        },
+    )
+    assert epson_asset.status_code == 200, epson_asset.text
+    asset_obj = epson_asset.json()["service_product"]
+    assert asset_obj["serial_no"].startswith("SN-")
+    assert asset_obj["device_category"] == "Epson Printer"
+
+    # Matrix B: Create custom status, device category, root cause, payment mode -> use in complaint
+    for grp, lbl in (
+        ("COMPLAINT_STATUS", "Epson Head Cleaning"),
+        ("DEVICE_CATEGORY", "Epson Plotter"),
+        ("ROOT_CAUSE", "Ink Pad Full"),
+        ("PAYMENT_MODE", "GPay Business"),
+    ):
+        co = client.post(
+            "/api/v1/field/custom-options",
+            headers=adm_hdr,
+            json={"workspace_id": ws, "option_group": grp, "label": lbl, "color_tone": "indigo"},
+        )
+        assert co.status_code == 200, co.text
+
+    epson_cmp = client.post(
+        "/api/v1/field/complaints",
+        headers=adm_hdr,
+        json={
+            "workspace_id": ws,
+            "customer_name": "Sunrise Digital Print",
+            "customer_phone": "9825011122",
+            "product_name": "Epson EcoTank L3250",
+            "device_category": "Epson Plotter",
+            "service_category": "Head Maintenance",
+            "issue_summary": "Ink waste pad counter reset needed",
+            "status": "EPSON_HEAD_CLEANING",
+            "root_cause": "INK_PAD_FULL",
+            "payment_mode": "GPAY_BUSINESS",
+            "assigned_rep_code": "ENG-02",
+        },
+    )
+    assert epson_cmp.status_code == 200, epson_cmp.text
+    comp_d = epson_cmp.json()["complaint"]
+    assert comp_d["status"] == "EPSON_HEAD_CLEANING"
+    assert comp_d["billing_type"] == "ACTIVE_AMC"
+    assert epson_cmp.json()["complaint_counts"]["EPSON_HEAD_CLEANING"] == 1
+    assert comp_d["version"] == 1
+
+    # Matrix C: Live presence heartbeat & TA/DA GPS jitter guard + /delta RBAC filter
+    hb1 = client.post(
+        "/api/v1/field/presence/heartbeat",
+        headers=eng2_hdr,
+        json={"workspace_id": ws, "presence_state": "ON_DUTY", "gps_sharing_enabled": True, "lat": 21.1702, "lng": 72.8311, "accuracy_m": 15.0, "current_complaint_id": comp_d["complaint_id"]},
+    )
+    assert hb1.status_code == 200 and hb1.json()["ta_da_ping_logged"] is True
+    # Tiny ~25m jitter drift must update live coordinates WITHOUT logging TA/DA billable ping
+    hb_jitter = client.post(
+        "/api/v1/field/presence/heartbeat",
+        headers=eng2_hdr,
+        json={"workspace_id": ws, "presence_state": "ON_DUTY", "gps_sharing_enabled": True, "lat": 21.1704, "lng": 72.8312, "accuracy_m": 12.0},
+    )
+    assert hb_jitter.status_code == 200 and hb_jitter.json()["ta_da_ping_logged"] is False
+    # Real ~500m movement logs billable ping
+    hb_move = client.post(
+        "/api/v1/field/presence/heartbeat",
+        headers=eng2_hdr,
+        json={"workspace_id": ws, "presence_state": "EN_ROUTE", "gps_sharing_enabled": True, "lat": 21.1755, "lng": 72.8311, "accuracy_m": 12.0},
+    )
+    assert hb_move.status_code == 200 and hb_move.json()["ta_da_ping_logged"] is True
+
+    delta_adm = client.get(f"/api/v1/field/delta?workspace_id={ws}&since_seq=0", headers=adm_hdr).json()
+    assert len(delta_adm["team_presence"]) >= 4
+    assert any(e["entity_id"] == comp_d["complaint_id"] for e in delta_adm["events"])
+
+    # Matrix E: Concurrency 409 conflict & enforced sign-off & public portal Challan receipt
+    p_ok = client.patch(
+        f"/api/v1/field/complaints/{comp_d['complaint_id']}",
+        headers=adm_hdr,
+        json={"workspace_id": ws, "quotation_amount_inr": 650.0, "expected_version": 1},
+    )
+    assert p_ok.status_code == 200 and p_ok.json()["complaint"]["version"] == 2
+
+    # Stale expected_version=1 must fail with 409 VERSION_CONFLICT
+    p_stale = client.patch(
+        f"/api/v1/field/complaints/{comp_d['complaint_id']}",
+        headers=eng2_hdr,
+        json={"workspace_id": ws, "resolution_notes": "Stale overwrite attempt", "expected_version": 1},
+    )
+    assert p_stale.status_code == 409 and p_stale.json()["detail"]["code"] == "VERSION_CONFLICT"
+
+    # Enforced sign-off without signature rejected 400
+    bad_comp = client.post(
+        f"/api/v1/field/complaints/{comp_d['complaint_id']}/visit-event",
+        headers=eng2_hdr,
+        json={"workspace_id": ws, "event_action": "COMPLETE", "enforce_signoff": True, "signed_by_name": "Ramesh", "completion_remarks": "Cleaned head"},
+    )
+    assert bad_comp.status_code == 400
+
+    good_comp = client.post(
+        f"/api/v1/field/complaints/{comp_d['complaint_id']}/visit-event",
+        headers=eng2_hdr,
+        json={
+            "workspace_id": ws,
+            "event_action": "COMPLETE",
+            "enforce_signoff": True,
+            "expected_version": 2,
+            "signature_data": "data:image/png;base64,iVBORw0KGgo=",
+            "signed_by_name": "Ramesh Patel",
+            "completion_remarks": "Replaced waste ink pad and tested Epson L3250",
+            "customer_closure_notes": "Customer verified print nozzle check",
+            "payment_status": "PAID",
+            "payment_mode": "GPAY_BUSINESS",
+            "paid_amount_inr": 650.0,
+        },
+    )
+    assert good_comp.status_code == 200, good_comp.text
+    done_c = good_comp.json()["complaint"]
+    assert done_c["status"] == "RESOLVED" and done_c["signed_by_name"] == "Ramesh Patel"
+
+    trk = client.get(f"/api/v1/field/public/track/{done_c['tracking_token']}").json()
+    assert trk["completion_remarks"] == "Replaced waste ink pad and tested Epson L3250"
+    assert trk["customer_closure_notes"] == "Customer verified print nozzle check"
+    assert trk["signed_by_name"] == "Ramesh Patel"
+    assert trk["signature_data"].startswith("data:image/png;base64,")
+    assert trk["assigned_rep_name"] == "Hardik"
+
+    bkp_out = client.get(f"/api/v1/field/workspace/backup?workspace_id={ws}", headers=adm_hdr).json()
+    assert len(bkp_out["custom_options"]) >= 4
+
+
+

@@ -293,6 +293,31 @@ def gate_deploy_drift() -> Gate:
                 continue
         except Exception:  # noqa: BLE001
             continue
+
+    field_probes = [
+        ("GET", "/api/v1/field/workspace/directory?workspace_id=demo_field_team"),
+        ("GET", "/api/v1/field/custom-options?workspace_id=demo_field_team"),
+        ("GET", "/api/v1/field/delta?workspace_id=demo_field_team&since_seq=0"),
+        ("POST", "/api/v1/field/presence/heartbeat"),
+    ]
+    for method, route in field_probes:
+        try:
+            req = urllib.request.Request(
+                f"{GATEWAY}{route}",
+                method=method,
+                data=b"{}" if method == "POST" else None,
+                headers={"Content-Type": "application/json"} if method == "POST" else {},
+            )
+            with urllib.request.urlopen(req, timeout=20) as r:
+                checked += 1
+                if r.status == 404:
+                    missing.append(route)
+        except urllib.error.HTTPError as e:
+            checked += 1
+            if e.code == 404:
+                missing.append(route)
+        except Exception:  # noqa: BLE001
+            continue
         # A gate that checked nothing must not report success. When every probe
     # errored out, checked == 0 and missing == [], which previously produced
     # "PASS all 0 checked routes" — the exact silent-pass failure this
@@ -478,9 +503,75 @@ def gate_no_hardcoded_merchant_data() -> Gate:
     )
 
 
+def gate_cors_header_contract() -> Gate:
+    """Every custom header sent by CRM JS must be allowed in engine/security.py CORS config."""
+    import re
+    sys_path_added = False
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+        sys_path_added = True
+    try:
+        from engine.security import get_cors_config
+        allowed = {h.strip().lower() for h in get_cors_config().get("allow_headers", [])}
+    except Exception as exc:
+        return Gate("cors header contract", False, f"failed to inspect get_cors_config: {exc}")
+    finally:
+        if sys_path_added and str(ROOT) in sys.path:
+            sys.path.remove(str(ROOT))
+
+    used = set()
+    for rel in ("crm.html", "assets/algorise-shell.js"):
+        p = ROOT / rel
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for m in re.findall(r'["\'](X-[A-Za-z0-9-]+|If-Match|Last-Event-ID|Authorization|Content-Type|Accept)["\']', text):
+            used.add(m.lower())
+        for m in re.findall(r'(?:^|[\s{,])(Accept)\s*:', text, flags=re.MULTILINE):
+            used.add(m.lower())
+    missing = sorted(used - allowed)
+    return Gate(
+        "cors header contract",
+        not missing,
+        f"missing CORS allow_headers: {', '.join(missing)}" if missing else f"all {len(used)} client headers permitted",
+    )
+
+
+def gate_cors_preflight_live() -> Gate:
+    """Live cross-origin OPTIONS preflight on production backend must return 200 with X-Idempotency-Key."""
+    import urllib.error
+    import urllib.request
+
+    url = f"{GATEWAY}/api/v1/field/complaints"
+    req = urllib.request.Request(
+        url,
+        method="OPTIONS",
+        headers={
+            "Origin": "https://algorise-ai.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-algorise-key,x-idempotency-key",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            aco = resp.headers.get("Access-Control-Allow-Origin", "")
+            ach = (resp.headers.get("Access-Control-Allow-Headers") or "").lower()
+            ok = resp.status in (200, 204) and aco == "https://algorise-ai.com" and ("x-idempotency-key" in ach or "*" in ach)
+            return Gate(
+                "CORS live preflight",
+                ok,
+                f"HTTP {resp.status} Allow-Origin={aco} Allow-Headers={ach}" if ok else f"unexpected CORS headers: {aco} / {ach}",
+            )
+    except urllib.error.HTTPError as e:
+        return Gate("CORS live preflight", False, f"HTTP {e.code} on OPTIONS {url}")
+    except Exception as exc:
+        return Gate("CORS live preflight", False, f"preflight error: {exc}")
+
+
 GATES = [
     gate_nothing_unpushed,
     gate_no_hardcoded_hosts,
+    gate_cors_header_contract,
     gate_config_injected,
     gate_no_credentials_in_client,
     gate_no_token_persistence,
@@ -488,6 +579,7 @@ GATES = [
     gate_single_domain,
     gate_dist_not_tracked,
     gate_api_healthy,
+    gate_cors_preflight_live,
     gate_deploy_drift,
 ]
 

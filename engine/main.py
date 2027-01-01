@@ -243,13 +243,26 @@ app = FastAPI(
     redoc_url="/redoc" if settings.environment != "production" else None,
 )
 
-# CORS & GZip Compression
-cors_config = get_cors_config()
-app.add_middleware(
-    CORSMiddleware,
-    **cors_config,
-)
-app.add_middleware(GZipMiddleware, minimum_size=500)
+class _StreamSafeGZipMiddleware:
+    """Apply GZip compression while leaving SSE /stream responses unbuffered."""
+
+    def __init__(self, app_inner, minimum_size: int = 500):
+        self.app_inner = app_inner
+        self.gzip = GZipMiddleware(app_inner, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = (scope.get("path") or "").lower()
+            headers = dict(scope.get("headers") or [])
+            accept = headers.get(b"accept", b"").decode("latin1").lower()
+            if path.endswith("/stream") or "text/event-stream" in accept:
+                await self.app_inner(scope, receive, send)
+                return
+        await self.gzip(scope, receive, send)
+
+
+# GZip Compression (CORSMiddleware is added last so Starlette keeps it outermost)
+app.add_middleware(_StreamSafeGZipMiddleware, minimum_size=500)
 
 # Security & static cache headers middleware
 @app.middleware("http")
@@ -308,6 +321,13 @@ async def record_http_metrics(request: Request, call_next):
     ).observe(duration)
     return response
 
+
+# Register CORSMiddleware LAST so Starlette executes it OUTERMOST on every request/error.
+cors_config = get_cors_config()
+app.add_middleware(
+    CORSMiddleware,
+    **cors_config,
+)
 
 # Instrument FastAPI
 instrument_fastapi(app)

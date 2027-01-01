@@ -1,5 +1,5 @@
 /* Algorise FieldCRM Offline App-Shell Service Worker (Network-First, Zero API Interference) */
-const CRM_CACHE = "algorise-fieldcrm-shell-v3";
+const CRM_CACHE = "algorise-fieldcrm-shell-v4";
 const CRM_ASSETS = [
   "/crm.html",
   "/crm/",
@@ -37,7 +37,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/") || (req.headers.get("accept") || "").includes("text/event-stream")) return;
 
   const isCrmResource =
     url.pathname === "/crm.html" ||

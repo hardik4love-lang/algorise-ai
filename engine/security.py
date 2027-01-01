@@ -328,14 +328,39 @@ def get_cors_config() -> Dict[str, Any]:
             
             'https://hardik4love-lang.github.io', 'https://algorise.ai', 'https://app.algorise.ai',
             'http://localhost:3000', 'http://localhost:8000', 'http://127.0.0.1:8000',
+            'http://localhost:8011', 'http://127.0.0.1:8011',
             'http://localhost:8090', 'http://localhost:8095', 'http://localhost:5173',
         ]
 
+    normalized_origins = []
+    seen_origins = set()
+    for o in origins:
+        cleaned = str(o or '').strip().rstrip('/')
+        if cleaned and cleaned not in seen_origins:
+            seen_origins.add(cleaned)
+            normalized_origins.append(cleaned)
     return {
-        'allow_origins': origins,
+        'allow_origins': normalized_origins,
         'allow_credentials': True,
         'allow_methods': ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-        'allow_headers': ['Authorization', 'Content-Type', 'X-Algorise-Key', 'X-Algorise-API-Key', 'X-Employer-ID'],
+        'allow_headers': [
+            'Authorization',
+            'Content-Type',
+            'Accept',
+            'Cache-Control',
+            'If-Match',
+            'Last-Event-ID',
+            'X-Request-ID',
+            'X-Algorise-Key',
+            'X-Algorise-API-Key',
+            'X-API-Key',
+            'X-Admin-Key',
+            'X-Employer-ID',
+            'X-Idempotency-Key',
+            'Idempotency-Key',
+        ],
+        'expose_headers': ['ETag', 'X-Idempotency-Key', 'X-Request-ID', 'Content-Disposition'],
+        'max_age': 3600,
     }
 
 @dataclass
